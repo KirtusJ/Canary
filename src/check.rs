@@ -897,37 +897,44 @@ impl<'a, H: Helper> Checker<'a, H> {
                 let (x, y) = (self.lin(&x)?, self.lin(&y)?);
                 let (x, y) = if w == 64 { (x, y) } else { (self.exact_or_new(&x, w)?, self.exact_or_new(&y, w)?) };
                 self.compare(c)?;
-                let (x0, y0) = (x.clone(), y.clone());
+                // Values a fixed distance apart: the second, and that distance once or not at all, as the condition holds or not.
+                let apart = x.sub(&y).filter(Sum::is_number).map(|d| d.c);
                 let asked = match &self.s.bit { Some((b, v)) if *b == c => Some(v.clone()), Some((b, v)) if *b == c.not() => Some(self.sum(Sum::number(1).sub(v))?), _ => None };
-                let v = if x == y { x } else if let (Some(b), true) = (asked, x.is_number() && y.is_number()) {
+                let v = match (apart, asked) {
+                    (Some(0), _) => x,
                     // The same question has the same answer.
-                    self.sum(y.plus(&b, x.c - y.c))?
-                } else {
-                    let new = self.s.names;
-                    let v = Sum::name(new);
-                    self.s.names = self.some(new.checked_add(1))?;
-                    let numbers = x.is_number() && y.is_number();
-                    if numbers { for f in [v.shift(-x.c.min(y.c)), Sum::number(x.c.max(y.c)).sub(&v)] { let f = self.sum(f)?; let _ = self.s.know(f); } }
-                    match self.h.choice(&self.s, c, &x, &y) {
-                        None if numbers => v,
-                        None => { let w = self.s.fresh(0, (1 << w) - 1); self.sum(w)? }
-                        Some(facts) => {
-                            // Each fact holds for both values, each under what the condition says then.
-                            let known = self.s.facts.len();
-                            for (value, c) in [(&x, c), (&y, c.not())] {
-                                for f in self.learn(c)? { let _ = self.s.know(f); }
-                                for f in &facts {
-                                    let g = self.sum(f.replace(|n| Some(if n == new { value.clone() } else { Sum::name(n) })))?;
-                                    self.show(&g)?;
+                    (Some(d), Some(b)) => self.sum(y.plus(&b, d))?,
+                    _ => {
+                        let new = self.s.names;
+                        let v = Sum::name(new);
+                        self.s.names = self.some(new.checked_add(1))?;
+                        let chosen = match apart { Some(d) => Some(self.sum(y.plus(&v, d))?), None => None };
+                        if chosen.is_some() {
+                            for f in [v.clone(), self.sum(Sum::number(1).sub(&v))?] { let _ = self.s.know(f); }
+                            if c != Cond::Unknown && self.s.flags.is_some() { self.s.bit = Some((c, v.clone())) }
+                        }
+                        // The helper speaks of the value that was chosen as if it were the newest name.
+                        match (self.h.choice(&self.s, c, &x, &y), chosen) {
+                            (None, Some(v)) => v,
+                            (None, None) => { let w = self.s.fresh(0, (1 << w) - 1); self.sum(w)? }
+                            (Some(facts), chosen) => {
+                                // Each fact holds for both values, each under what the condition says then.
+                                let known = self.s.facts.len();
+                                for (value, c) in [(&x, c), (&y, c.not())] {
+                                    for f in self.learn(c)? { let _ = self.s.know(f); }
+                                    for f in &facts {
+                                        let g = self.sum(f.replace(|n| Some(if n == new { value.clone() } else { Sum::name(n) })))?;
+                                        self.show(&g)?;
+                                    }
+                                    self.s.facts.truncate(known);
                                 }
-                                self.s.facts.truncate(known);
+                                let v = chosen.unwrap_or(v);
+                                for f in facts { let f = self.sum(f.replace(|n| Some(if n == new { v.clone() } else { Sum::name(n) })))?; let _ = self.s.know(f); }
+                                v
                             }
-                            for f in facts { let _ = self.s.know(f); }
-                            v
                         }
                     }
                 };
-                if let (Some(d), true) = (x0.sub(&y0), c != Cond::Unknown) { if d.is_number() && d.c.abs() == 1 && self.s.bit.is_none() && self.s.flags.is_some() { let b = self.sum(v.sub(&y0).and_then(|b| b.times(d.c)))?; self.s.bit = Some((c, b)) } }
                 self.put(r, v);
             }
             Op::Zero(x, w) => {
