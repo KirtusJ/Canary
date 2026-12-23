@@ -85,7 +85,7 @@ pub fn reason(facts: &[Sum], goal: &Sum) -> Option<Reason> {
     // Often a single fact is enough.
     for (i, f) in facts.iter().enumerate() { if f.t == goal.t && f.c <= goal.c { return Some(Reason { times: 1, facts: vec![(i as u32, 1)] }) } }
     // Most reasons are near.
-    for (t, deep) in [(TRIES[0], 1), (TRIES[1], 1)].into_iter().chain(TRIES.iter().map(|t| (*t, ALL))).chain([(TRIES[2], 1), (TRIES[0], 2), (TRIES[1], 2)]) {
+    for (t, deep) in [(TRIES[0], 1), (TRIES[1], 1)].into_iter().chain(TRIES.iter().map(|t| (*t, ALL))).chain([(TRIES[2], 1), (TRIES[3], 1), (TRIES[0], 2), (TRIES[1], 2), (TRIES[2], 2), (TRIES[3], 2)]) {
         match solve(facts, goal, t, deep) {
             Least::Is(_, r) | Least::Never(r) => if let Some(r) = good(r) { return Some(r) },
             Least::Open => {}
@@ -218,7 +218,7 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) 
     let mut list: Vec<(u32, i128)> = vec![];
     for i in 0..m { if base[i] < n && t[i][width - 1] != 0 { list.push((cols[base[i]] as u32, over(t[i][width - 1], i)?)) } }
     let value = goal.c.checked_mul(whole)?.checked_add(over(t[m][width - 1], m)?)?;
-    Some(Least::Is(-(-value).div_euclid(whole), small(whole, list)))
+    Some(Least::Is(value.div_euclid(whole) + (value.rem_euclid(whole) != 0) as i128, small(whole, list)))
 }
 } }
 fn gcd_(a: i128, b: i128) -> i128 { if b == 0 { a.abs() } else { gcd_(b, a % b) } }
@@ -289,4 +289,13 @@ fn quotient() {
     for (n, g) in [s(0, &[(13, -1)]), s(0, &[(13, 1)]), s(full, &[(13, 1)])].iter().enumerate() {
         for deep in [ALL, 2, 1] { for t in TRIES { println!("{n} {deep} {t:?} {:?} {:?}", match solve_small(&f, g, t.0, t.1, deep) { Some(Least::Is(v, _)) => format!("{v}"), Some(Least::Never(_)) => "never".into(), Some(Least::Open) => "open".into(), None => "too large".into() }, match solve_large(&f, g, t.0, t.1, deep) { Some(Least::Is(v, _)) => format!("{v}"), Some(Least::Never(_)) => "never".into(), Some(Least::Open) => "open".into(), None => "too large".into() }) } }
     }
+}
+#[cfg(test)]
+#[test]
+fn wrong() {
+    let text = r#"+1x12+9223372036854775808|-1x12+9223372036854775807|+1x15+0|+1x10-1x14-1|+1x14-1x15+0|+1x16+0|-1x16+18446744073709551615|+1x16-18446744073709551616x17+9223372036854775808|-1x16+18446744073709551616x17+9223372036854775807|+1x12-1x16+18446744073709551616x17+0|+1x18+0|-1x18+18446744073709551615|+1x18-18446744073709551616x19+9223372036854775808|-1x18+18446744073709551616x19+9223372036854775807"#;
+    let p = |t: &str| { let mut s = Sum::default(); let c: Vec<char> = t.chars().collect(); let mut i = 0; while i < c.len() { let mut k = String::from(c[i]); i += 1; while i < c.len() && c[i] != '+' && c[i] != '-' { k.push(c[i]); i += 1 } if let Some((a, x)) = k.split_once('x') { s = s.plus(&Sum::name(x.parse().unwrap()), a.parse().unwrap()).unwrap() } else { s = s.shift(k.parse().unwrap()).unwrap() } } s };
+    let f: Vec<Sum> = text.split('|').map(p).collect();
+    let g = Sum::name(12);
+    assert!(matches!(solve_large(&f, &g, i128::MAX, i128::MAX, ALL), Some(Least::Is(v, _)) if v == -(1 << 63)));
 }

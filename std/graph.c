@@ -11,17 +11,15 @@ size_t canary_alive(const i64 *R life, size_t n, i64 t, u32 *R out) {
 }
 /* The nodes that are there at time t and touch a box, given like a node. Gives how many. */
 size_t canary_within(const f32 *R place, const i64 *R life, size_t n, const f32 *R box, i64 t, u32 *R out) {
+    const f32 x = box[0], y = box[1], z = box[2], xx = x + box[3], yy = y + box[4], zz = z + box[5];
     size_t k = 0;
     for (size_t i = 0; i < n; i++) {
+        if (t < life[2 * i] || t >= life[2 * i + 1]) continue;
         const f32 *p = place + 6 * i;
-        int in = (life[2 * i] <= t) & (t < life[2 * i + 1]);
-        in &= (p[0] < box[0] + box[3]) & (box[0] < p[0] + p[3]);
-        in &= (p[1] < box[1] + box[4]) & (box[1] < p[1] + p[4]);
-        in &= (p[2] < box[2] + box[5]) & (box[2] < p[2] + p[5]);
-        if (k <= i) out[k] = (u32)i;
-        k += (size_t)in;
+        if (!(p[0] < xx) || !(x < p[0] + p[3]) || !(p[1] < yy) || !(y < p[1] + p[4]) || !(p[2] < zz) || !(z < p[2] + p[5])) continue;
+        out[k++] = (u32)i;
     }
-    return k <= n ? k : n;
+    return k;
 }
 /* Groups links by where they start: those of node i are to[first[i]] up to first[i + 1]. 1 if all nodes exist, else 0. */
 int canary_links(const u32 *R from, const u32 *R target, size_t m, u32 *R first, size_t n, u32 *R to) {

@@ -724,8 +724,10 @@ impl<'a> Scout<'a> {
         for a in v.iter().chain(&p) { add(Some(a.clone())); add(a.times(-1)) }
         for a in &p { for b in &p { if a != b { add(a.sub(b)) } } }
         for a in &v {
-            for b in v.iter().chain(&p) {
+            for (n, b) in v.iter().chain(&p).enumerate() {
                 if a == b { continue }
+                // Each value is there in its own unit already. More combinations only if these do not do.
+                if !self.rich { add(a.sub(b)); add(b.sub(a)); if n >= v.len() { for &k in &factors { if k != 1 && a.t.len() + b.t.len() < 3 { add(a.plus(b, -k)); add(b.times(k).and_then(|b| b.sub(a))) } } } continue }
                 for &k in &factors { if k != 1 && a.t.len() + b.t.len() > 2 { continue } add(a.times(k).and_then(|a| a.sub(b))); add(b.plus(a, -k)); if k != 1 { add(a.plus(b, -k)); add(b.times(k).and_then(|b| b.sub(a))) } }
             }
         }

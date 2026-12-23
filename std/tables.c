@@ -75,13 +75,13 @@ size_t canary_sum_by_u32(const u32 *R values, const u32 *R group, size_t n, u64 
 }
 /* Both sorted. The pairs of places with the same key, in order. Gives how many pairs; room if there may be more. */
 size_t canary_join_u32(const u32 *R a, size_t n, const u32 *R b, size_t m, u32 *R out, size_t room) {
-    size_t i = 0, j = 0, k = 0;
-    while (i < n && j < m && k < room) {
-        u32 x = a[i], y = b[j];
-        if (x < y) { i++; continue; }
-        if (x > y) { j++; continue; }
-        for (size_t l = j; l < m && k < room && b[l] == x; l++) { out[2 * k] = (u32)i; out[2 * k + 1] = (u32)l; k++; }
+    size_t i = 0, j = 0, k = 0, l = 0;
+    /* l runs through the part of b with the key of a[i], which starts at j. */
+    while (i < n && k < room) {
+        if (l < m && b[l] == a[i]) { out[2 * k] = (u32)i; out[2 * k + 1] = (u32)l; k++; l++; continue; }
+        if (l < m && b[l] < a[i]) { l++; j = l; continue; }
         i++;
+        l = j;
     }
     return k;
 }
