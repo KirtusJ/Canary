@@ -112,7 +112,7 @@ fn solve(facts: &[Sum], goal: &Sum, t: (i128, i128), deep: usize) -> Least { who
 /// Nothing: the numbers became too large.
 fn whole(facts: &[Sum], goal: &Sum, (most, factor): (i128, i128), deep: usize) -> Option<Least> { solve_small(facts, goal, most, factor, deep).or_else(|| solve_large(facts, goal, most, factor, deep)) }
 macro_rules! simplex { ($name:ident, $t:ty) => {
-fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) -> Option<Least> {
+pub fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) -> Option<Least> {
     // Rows are names, columns are facts. Only what is connected with the goal matters.
     let mut rows: BTreeMap<u32, usize> = BTreeMap::new();
     for t in &goal.t { let n = rows.len(); rows.entry(t.0).or_insert(n); }
@@ -227,7 +227,9 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) 
 }
 } }
 fn gcd_(a: i128, b: i128) -> i128 { if b == 0 { a.abs() } else { gcd_(b, a % b) } }
-simplex!(solve_small, i64);
+#[allow(irrefutable_let_patterns)]
+mod small_numbers { use super::*; simplex!(solve_small, i64); }
+use small_numbers::solve_small;
 simplex!(solve_large, i128);
 /// The same reason in smaller numbers.
 fn small(times: i128, facts: Vec<(u32, i128)>) -> Reason {

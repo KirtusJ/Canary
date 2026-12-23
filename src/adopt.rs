@@ -1,11 +1,12 @@
 //! From an object file and contracts to a module: takes the functions, orders them so that each comes after those it calls,
 //! brings in what is called from other modules, and lets the scout explain each one.
-use crate::{contract::{self, Named}, elf, json::Json, lp, scout::{Hint, Scout}};
+use crate::{contract::{self, Named}, elf, json::Json, lp, scout::{self, Hint, Scout}};
 use canary::{check::*, module::*, sum::Sum};
 
 /// What compilers call on their own, and what does it here.
 pub const OWN: [(&str, &str); 6] = [("memcpy", "canary_move"), ("memmove", "canary_move"), ("memset", "canary_set"), ("memcmp", "canary_compare"), ("bcmp", "canary_compare"), ("__memcpy_chk", "canary_move")];
 
+#[derive(Default)]
 pub struct Contracts { pub list: Vec<Named>, pub given: Vec<bool>, pub hints: Vec<Vec<Hint>> }
 impl Contracts {
     pub fn read(text: &str) -> Result<Contracts, String> {
@@ -35,7 +36,7 @@ fn hint(h: &Json, n: &Named) -> Result<Hint, String> {
     Ok(Hint { at, regs: b.iter().map(|t| ((t.0 as usize - count) as Reg, t.1)).collect(), names: a.iter().map(|t| (t.0, t.1)).collect(), c: s.c })
 }
 
-pub struct Report { pub name: String, pub refusal: Option<String>, /** Where, and what is missing, in the names of the contract and of registers */ pub at: usize, pub kind: String, pub work: u64, pub time: std::time::Duration }
+pub struct Report { /** Which of the object files */ pub object: usize, pub name: String, pub refusal: Option<String>, /** Where, and what is missing, in the names of the contract and of registers */ pub at: usize, pub kind: String, pub work: u64, pub time: std::time::Duration }
 thread_local! { static SPENT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
 pub struct Adopted { pub module: Module, pub reports: Vec<Report> }
 
@@ -52,62 +53,69 @@ pub fn bring(to: &mut Module, from: &Module, name: &str) -> Option<usize> {
 }
 
 /// `with`: modules other functions may be taken from.
-pub fn adopt(object: &[u8], c: &Contracts, number: u8, with: &[Module], limit: u64, tell: &dyn Fn(&Report, &Module)) -> Result<Adopted, String> {
+/// Of several object files the first one counts from which a function is accepted that always ends, or else the first that is accepted.
+pub fn adopt(objects: &[Vec<u8>], c: &Contracts, number: u8, with: &[Module], limit: u64, tell: &dyn Fn(&Report, &Module)) -> Result<Adopted, String> {
     let m = machine(number).ok_or("no such machine")?;
     let mut out = Adopted { module: Module { machine: number, ..Default::default() }, reports: vec![] };
     let mut state = vec![0u8; c.list.len()];
-    for i in 0..c.list.len() { one(i, object, c, m, with, limit, &mut state, &mut out, tell); }
+    for i in 0..c.list.len() { one(i, objects, c, m, with, limit, &mut state, &mut out, tell); }
     Ok(out)
 }
 #[allow(clippy::too_many_arguments)]
-fn one(i: usize, object: &[u8], c: &Contracts, m: &'static Machine, with: &[Module], limit: u64, state: &mut [u8], out: &mut Adopted, tell: &dyn Fn(&Report, &Module)) -> Option<usize> {
+fn one(i: usize, objects: &[Vec<u8>], c: &Contracts, m: &'static Machine, with: &[Module], limit: u64, state: &mut [u8], out: &mut Adopted, tell: &dyn Fn(&Report, &Module)) -> Option<usize> {
     let n = &c.list[i];
     let place = |o: &Adopted| o.module.names.iter().position(|x| *x == n.name);
     match state[i] { 2 => return place(out), 1 => return None, _ => state[i] = 1 }
     let start = std::time::Instant::now();
     lp::WORK.set(0);
-    let say = |out: &mut Adopted, at: usize, kind: &str, r: Option<String>| { out.reports.push(Report { name: n.name.clone(), refusal: r, at, kind: kind.into(), work: lp::WORK.get() + SPENT.replace(0), time: start.elapsed() }); tell(out.reports.last().unwrap(), &out.module) };
+    let say = |out: &mut Adopted, object: usize, at: usize, kind: &str, r: Option<String>| { out.reports.push(Report { object, name: n.name.clone(), refusal: r, at, kind: kind.into(), work: lp::WORK.get() + SPENT.replace(0), time: start.elapsed() }); tell(out.reports.last().unwrap(), &out.module) };
+    let put = |out: &mut Adopted, f: Function, p: Vec<u8>| { out.module.names.push(n.name.clone()); out.module.functions.push(f); out.module.proofs.push(p) };
     if c.given[i] {
-        out.module.names.push(n.name.clone());
-        out.module.functions.push(Function { contract: n.contract.clone(), body: None });
-        out.module.proofs.push(vec![]);
+        put(out, Function { contract: n.contract.clone(), body: None }, vec![]);
         state[i] = 2;
         return Some(out.module.names.len() - 1);
     }
-    let t = match elf::take(object, &n.name) { Ok(t) => t, Err(e) => { state[i] = 2; say(out, 0, "Object", Some(e)); return None } };
-    if t.machine != out.module.machine { state[i] = 2; say(out, 0, "Object", Some("the object file is for another kind of processor".into())); return None }
-    let mut calls = vec![];
-    for (at, name) in &t.calls {
-        let own = c.list.iter().position(|x| x.name == *name);
-        let found = match own {
-            Some(k) => one(k, object, c, m, with, limit, state, out, tell),
-            None => { let name = OWN.iter().find(|o| o.0 == name).map_or(name.as_str(), |o| o.1); with.iter().find_map(|w| bring(&mut out.module, w, name)) }
-        };
-        let Some(k) = found else {
-            state[i] = 2;
-            let why = if own.is_some_and(|k| state[k] == 1) { format!("it calls {name}, which calls it again. Nothing may call itself: the stack would have no limit") } else if own.is_some() { format!("it calls {name}, which was refused") } else { format!("it calls {name}, which has no contract. Give one, or a module that contains it") };
-            say(out, *at, "Call", Some(why));
-            return None
-        };
-        calls.push((*at, k));
-    }
-    let mut all = out.module.functions.clone();
-    all.push(Function { contract: n.contract.clone(), body: Some(Body { code: t.code, data: t.data, calls, ..Default::default() }) });
-    let mut s = Scout::new(m, &all, all.len() - 1, c.hints[i].clone());
-    s.limit = limit;
-    state[i] = 2;
-    let found = s.run();
-    SPENT.set(s.spent);
-    match found {
-        Ok(f) => {
-            out.module.names.push(n.name.clone());
-            out.module.functions.push(Function { contract: n.contract.clone(), body: Some(f.body) });
-            out.module.proofs.push(f.proof);
-            say(out, 0, "", None);
-            Some(out.module.names.len() - 1)
+    let mut first: Option<(usize, usize, String, String)> = None;
+    let mut no = |object: usize, at: usize, kind: &str, why: String| if first.is_none() || kind != "Object" && first.as_ref().is_some_and(|f| f.2 == "Object") { first = Some((object, at, kind.into(), why)) };
+    let mut second: Option<(usize, scout::Found)> = None;
+    'object: for (o, object) in objects.iter().enumerate() {
+        let t = match elf::take(object, &n.name) { Ok(t) => t, Err(e) => { no(o, 0, "Object", e); continue } };
+        if t.machine != out.module.machine { no(o, 0, "Object", "the object file is for another kind of processor".into()); continue }
+        let mut calls = vec![];
+        for (at, name) in &t.calls {
+            let own = c.list.iter().position(|x| x.name == *name);
+            let found = match own {
+                Some(k) => one(k, objects, c, m, with, limit, state, out, tell),
+                None => { let name = OWN.iter().find(|o| o.0 == name).map_or(name.as_str(), |o| o.1); if let Some(k) = c.list.iter().position(|x| x.name == name) { one(k, objects, c, m, with, limit, state, out, tell) } else { with.iter().find_map(|w| bring(&mut out.module, w, name)) } }
+            };
+            let Some(k) = found else {
+                let why = if own.is_some_and(|k| state[k] == 1) { format!("it calls {name}, which calls it again. Nothing may call itself: the stack would have no limit") } else if own.is_some() { format!("it calls {name}, which was refused") } else { format!("it calls {name}, which has no contract. Give one, or a module that contains it") };
+                no(o, *at, "Call", why);
+                continue 'object
+            };
+            calls.push((*at, k));
         }
-        Err(e) => { let text = explain(&e, m, n, s.round != (0, 0)); say(out, e.at, &format!("{:?}", e.why), Some(text)); None }
+        let mut all = out.module.functions.clone();
+        all.push(Function { contract: n.contract.clone(), body: Some(Body { code: t.code, data: t.data, calls, ..Default::default() }) });
+        let mut s = Scout::new(m, &all, all.len() - 1, c.hints[i].clone());
+        s.limit = limit;
+        let found = s.run();
+        SPENT.set(SPENT.get() + s.spent);
+        match found {
+            Ok(f) if f.body.ends => { second = Some((o, f)); break }
+            Ok(f) => if second.is_none() { second = Some((o, f)) },
+            Err(e) => no(o, e.at, &format!("{:?}", e.why), explain(&e, m, n, s.round != (0, 0))),
+        }
     }
+    state[i] = 2;
+    if let Some((o, f)) = second {
+        put(out, Function { contract: n.contract.clone(), body: Some(f.body) }, f.proof);
+        say(out, o, 0, "", None);
+        return Some(out.module.names.len() - 1);
+    }
+    let (o, at, kind, why) = first.unwrap_or_default();
+    say(out, o, at, &kind, Some(why));
+    None
 }
 /// The names of a function's own numbers, as the checker counts them.
 pub fn names(m: &Machine, n: &Named, round: bool) -> Vec<String> {

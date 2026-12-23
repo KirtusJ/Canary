@@ -4,7 +4,7 @@ use crate::json::Json;
 
 /// A contract and the names used in it: inputs, free names, `result`.
 #[derive(Clone, Debug)]
-pub struct Named { pub name: String, pub contract: Contract, pub names: Vec<String>, pub types: Vec<String>, pub out: String, pub about: String }
+pub struct Named { pub name: String, pub contract: Contract, pub names: Vec<String>, pub types: Vec<String>, pub out: String, pub about: String, pub needs: Vec<String>, pub gives: Vec<String> }
 
 pub fn read(j: &Json) -> Result<Named, String> {
     let name = j.get("name").and_then(Json::text).ok_or("a function has a name")?.to_string();
@@ -26,8 +26,9 @@ pub fn read(j: &Json) -> Result<Named, String> {
     let output = if out.is_empty() { None } else if let Some(i) = names[..inputs.len()].iter().position(|n| *n == out) { Some(Kind::Same(i as u32)) } else { Some(kind(&out, &names).map_err(&say)?) };
     let rules = |k: &str| -> Result<Vec<Sum>, String> { let mut v = vec![]; for r in list(k)? { v.extend(rule(r.text().ok_or(say(format!("{k} holds texts")))?, &names).map_err(&say)?) } Ok(v) };
     let contract = Contract { needs: rules("needs")?, gives: rules("gives")?, inputs, free, output };
+    let texts = |k: &str| list(k).unwrap_or_default().iter().filter_map(|t| t.text().map(|t| t.to_string())).collect();
     let about = j.get("about").and_then(Json::text).unwrap_or("").to_string();
-    Ok(Named { name: name.clone(), contract, names, types, out, about })
+    Ok(Named { name: name.clone(), contract, names, types, out, about, needs: texts("needs"), gives: texts("gives") })
 }
 fn kind(t: &str, names: &[String]) -> Result<Kind, String> {
     let number = |t: &str| Some(match t { "u8" => (8, false), "u16" => (16, false), "u32" => (32, false), "u64" | "size" => (64, false), "i8" => (8, true), "i16" => (16, true), "i32" => (32, true), "i64" => (64, true), _ => return None });

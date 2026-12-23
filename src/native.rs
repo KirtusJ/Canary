@@ -91,7 +91,7 @@ impl Loaded {
             for &(place, g) in &b.calls {
                 let from = at[i].unwrap() + place;
                 let to = at[g].or(stubs[g]).unwrap();
-                call_site(&mut image[from..], to as i64 - from as i64);
+                distance(m.machine, &mut image[from..], to as i64 - from as i64);
             }
         }
         let mut memory = Fenced::new(image.len(), 64, false);
@@ -108,8 +108,8 @@ impl Loaded {
     pub fn intact(&self) -> bool { canary::module::sha256(unsafe { std::slice::from_raw_parts(self.memory.at, self.size) }) == self.print }
 }
 /// The one place where bytes differ from the file: the distance of a call to another function. `b` starts with the call.
-pub fn call_site(b: &mut [u8], distance: i64) {
-    if HERE == 1 || b[0] & 0xfe == 0xe8 && b.len() >= 5 && cfg!(target_arch = "x86_64") { b[1..5].copy_from_slice(&(distance as i32 - 5).to_le_bytes()) }
+pub fn distance(machine: u8, b: &mut [u8], distance: i64) {
+    if machine == 1 { b[1..5].copy_from_slice(&(distance as i32 - 5).to_le_bytes()) }
     else { let w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) & 0xfc00_0000 | (distance as i32 >> 2) as u32 & 0x03ff_ffff; b[..4].copy_from_slice(&w.to_le_bytes()) }
 }
 #[cfg(target_arch = "aarch64")]

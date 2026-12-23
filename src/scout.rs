@@ -46,7 +46,7 @@ impl Finder {
         use Cond::*;
         let Some((x, y, w, full)) = s.flags.clone() else { return vec![] };
         let c = match c { Minus if full && y == Sum::number(0) => Less, Plus if full && y == Sum::number(0) => GreaterEq, Minus | Plus => Unknown, c => c };
-        let mut all = || Some(match c {
+        let all = || Some(match c {
             Unknown => vec![],
             Eq | Ne => {
                 let d = y.sub(&x)?;
