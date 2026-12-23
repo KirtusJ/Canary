@@ -71,31 +71,39 @@ size_t canary_base64_write(const u8 *R a, size_t n, u8 *R out, size_t m) {
     return k;
 }
 /* Gives the length, or -1 if this is not base64 as canary_base64_write writes it. There is one way to write everything. */
+#define X4 255, 255, 255, 255
+#define X16 X4, X4, X4, X4
+static const u8 values[256] = {
+    X16, X16, X4, X4, 255, 255, 255, 62, 255, 255, 255, 63, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 255, 255, X4,
+    255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 255, X4,
+    255, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 255, X4,
+    X16, X16, X16, X16, X16, X16, X16, X16};
 i64 canary_base64_read(const u8 *R a, size_t n, u8 *R out, size_t m) {
     size_t i = 0, k = 0;
     if (n % 4) return -1;
-    while (i + 4 <= n) {
-        u32 v = 0, bad = 0;
-        size_t drop = 0;
-        if (i + 4 == n) drop = a[i + 3] == '=' ? a[i + 2] == '=' ? 2 : 1 : 0;
-        for (size_t j = 0; j < 4; j++) {
-            u32 c = a[i + j], d;
-            if (j >= 4 - drop) d = 0;
-            else {
-                u32 up = c - 'A', low = c - 'a', num = c - '0';
-                d = up < 26 ? up : low < 26 ? low + 26 : num < 10 ? num + 52 : c == '+' ? 62 : c == '/' ? 63 : 64;
-            }
-            bad |= d >> 6;
-            v = v << 6 | (d & 63);
-        }
-        size_t bytes = 3 - drop;
-        if (bad || m - k < bytes || (drop && v << (32 - 8 * drop))) return -1;
-        out[k] = (u8)(v >> 16);
-        if (bytes > 1) out[k + 1] = (u8)(v >> 8);
-        if (bytes > 2) out[k + 2] = (u8)v;
-        k += bytes; i += 4;
+    if (n == 0) return 0;
+    while (n - i > 4 && m - k >= 3) {
+        u32 p = values[a[i]], q = values[a[i + 1]], r = values[a[i + 2]], s = values[a[i + 3]];
+        if ((p | q | r | s) & 0x80) return -1;
+        u32 v = p << 18 | q << 12 | r << 6 | s;
+        out[k] = (u8)(v >> 16); out[k + 1] = (u8)(v >> 8); out[k + 2] = (u8)v;
+        i += 4; k += 3;
     }
-    return (i64)k;
+    if (n - i != 4 || m - k < 1) return -1;
+    u32 p = values[a[i]], q = values[a[i + 1]];
+    if ((p | q) & 0x80) return -1;
+    out[k] = (u8)(p << 2 | q >> 4);
+    if (a[i + 3] == '=') {
+        if (a[i + 2] == '=') return q & 15 ? -1 : (i64)k + 1;
+        u32 r = values[a[i + 2]];
+        if (r & 0x80 || r & 3 || m - k < 2) return -1;
+        out[k + 1] = (u8)(q << 4 | r >> 2);
+        return (i64)k + 2;
+    }
+    u32 r = values[a[i + 2]], s = values[a[i + 3]];
+    if ((r | s) & 0x80 || m - k < 3) return -1;
+    out[k + 1] = (u8)(q << 4 | r >> 2); out[k + 2] = (u8)(r << 6 | s);
+    return (i64)k + 3;
 }
 /* Reads digits from the start. Gives how many bytes were read, 0 if there is no number or it does not fit in 64 bits. */
 size_t canary_number_read(const u8 *R a, size_t n, u64 *R out) {

@@ -22,3 +22,4 @@ static inline void wr32(u8 *p, u32 v) { __builtin_memcpy(p, &v, 4); }
 typedef u8 b16 __attribute__((vector_size(16)));
 static inline b16 rd16(const u8 *p) { b16 v; __builtin_memcpy(&v, p, 16); return v; }
 static inline void wr16(u8 *p, b16 v) { __builtin_memcpy(p, &v, 16); }
+void canary_sort_u64(u64 *R a, size_t n, u64 *R w);

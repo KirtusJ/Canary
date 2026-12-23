@@ -8,7 +8,7 @@ use canary::{check::*, module::Recorded, module::Writer, sum::Sum};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum Place { Reg(Reg), Slot(i64, u32) }
+enum Place { Reg(Reg), Slot(i64, u32), /** What stands above a narrow input in this register, and means nothing */ Above(Reg) }
 #[derive(Clone)]
 struct Arrival { values: BTreeMap<Place, Sum>, facts: Vec<Sum>, known: HashMap<Sum, Option<i128>>, /** How many of the facts were only assumed at the landing it comes from */ own: usize, /** How many there were before rounding */ plain: usize, /** Comes from a time when the landing looked different */ stale: bool }
 #[derive(Clone, Default)]
@@ -21,7 +21,7 @@ pub struct Hint { pub at: usize, pub regs: Vec<(Reg, i128)>, pub names: Vec<(u32
 
 /// Answers questions about the present state. Used while exploring and for the final record.
 #[derive(Default)]
-struct Finder { /** Where in the code, and the landings, for keeping track of what is needed */ now: usize, lands: Vec<usize>, waiting: VecDeque<(Sum, usize, usize)>, uses: Vec<(Option<(usize, usize)>, Option<usize>, Vec<u32>)>, facts_of: Vec<Vec<Sum>>, regions: Vec<Region>, shapes: Vec<Shape>, shared: u32, tables: bool, memo: HashMap<Sum, Proof>, memo_for: Vec<Sum>, values: Vec<Sum>, contracts: Vec<Contract>, /** Places in the stack that addresses are counted from */ lent: BTreeSet<i64>, round: Option<(u32, i64)> }
+struct Finder { /** The landing where the way being walked began */ here: Option<usize>, /** Where in the code, and the landings, for keeping track of what is needed */ now: usize, lands: Vec<usize>, waiting: VecDeque<(Sum, usize, usize)>, uses: Vec<(Option<(usize, usize)>, Option<usize>, Vec<u32>)>, facts_of: Vec<Vec<Sum>>, regions: Vec<Region>, shapes: Vec<Shape>, shared: u32, tables: bool, memo: HashMap<Sum, Proof>, memo_for: Vec<Sum>, values: Vec<Sum>, contracts: Vec<Contract>, /** Names for what stands above narrow inputs */ above: Vec<u32>, /** Places in the stack that addresses are counted from */ lent: BTreeSet<i64>, round: Option<(u32, i64)> }
 impl Finder {
     fn low(&mut self, f: &[Sum], g: &Sum) -> Option<i128> { if g.is_number() { return Some(g.c) } match least(f, g) { Least::Is(v, _) => Some(v), Least::Never(_) => Some(1 << 80), Least::Open => None } }
     fn sure(&mut self, f: &[Sum], g: &Sum) -> bool { if g.is_number() { g.c >= 0 } else { prove(f, g).is_some() } }
@@ -143,7 +143,7 @@ impl Helper for Finder {
     fn arrive(&mut self, s: &State, i: Option<usize>) -> Option<Way> {
         if self.dead(s) { let p = prove(&s.facts, &Sum::number(-1))?; self.used(None, &p); return Some(Way::Never(p)) }
         let i = i?;
-        let names = self.sigma(i, &s.facts, |p| match p { Place::Reg(r) => s.regs[*r as usize].clone(), Place::Slot(at, n) => s.slots.iter().find(|x| x.at == *at && x.size == *n).map(|x| x.value.clone()) })?;
+        let names = self.sigma(i, &s.facts, |p| match p { Place::Reg(r) => Some(self.split(s.regs[*r as usize].as_ref()?).0), Place::Above(r) => Some(self.split(s.regs[*r as usize].as_ref()?).1), Place::Slot(at, n) => s.slots.iter().find(|x| x.at == *at && x.size == *n).map(|x| x.value.clone()) })?;
         self.waiting.clear();
         if let Some(facts) = self.facts_of.get(i) {
             for (k, f) in facts.iter().enumerate() { if let Some(g) = f.replace(|n| if n < self.shared { Some(Sum::name(n)) } else { names.get((n - self.shared) as usize).cloned() }) { let g = g.tight(); if !(g.is_number() && g.c >= 0) { self.waiting.push_back((g, i, k)) } } }
@@ -195,6 +195,13 @@ impl Helper for Finder {
     }
 }
 impl Finder {
+    /// The number, and what stands above a narrow input
+    fn split(&self, v: &Sum) -> (Sum, Sum) {
+        // Such names can also come from the landing where this way began.
+        let from = if self.facts_of.is_empty() { self.here } else { self.lands.iter().rposition(|l| *l <= self.now) };
+        let (above, low): (Vec<_>, Vec<_>) = v.t.iter().partition(|t| self.above.contains(&t.0) || t.0 >= self.shared && from.and_then(|f| self.shapes[f].names.get((t.0 - self.shared) as usize)).is_some_and(|n| matches!(n.0, Place::Above(_))));
+        (Sum { c: v.c, t: low }, Sum { c: 0, t: above })
+    }
     fn used(&mut self, what: Option<(usize, usize)>, p: &Proof) {
         if self.facts_of.is_empty() { return }
         let way = self.lands.iter().rposition(|l| *l <= self.now);
@@ -434,6 +441,7 @@ impl<'a> Scout<'a> {
     }
     fn walk_with(&mut self, from: Option<usize>, all: &[Function], finder: Finder) -> Result<Vec<usize>, Refusal> {
         let mut c = Checker::new(self.m, all, self.which, finder)?;
+        c.h.here = from;
         let body = all[self.which].body.as_ref().unwrap();
         let mut at = 0;
         if let Some(i) = from {
@@ -522,7 +530,7 @@ impl<'a> Scout<'a> {
         let at = c.body.landings[i].at;
         let live = if self.everything { !0 } else { self.live.get(&at).copied().unwrap_or(0) | 1 << self.m.stack };
         let mut values = BTreeMap::new();
-        for r in 0..TEMP { if live >> r & 1 == 1 { if let Some(v) = &c.s.regs[r as usize] { values.insert(Place::Reg(r), v.clone()); } } }
+        for r in 0..TEMP { if live >> r & 1 == 1 { if let Some(v) = &c.s.regs[r as usize] { if c.h.above.is_empty() { values.insert(Place::Reg(r), v.clone()); } else { let (v, a) = c.h.split(v); values.insert(Place::Reg(r), v); values.insert(Place::Above(r), a); } } } }
         let zero = c.h.round.map_or(0, |r| r.1);
         for s in &c.s.slots {
             let bit = self.places.iter().position(|p| *p == if c.h.round.is_some() && s.at < zero { (1, s.at - zero) } else { (0, s.at) });
@@ -702,7 +710,8 @@ impl<'a> Scout<'a> {
         let mut add = |s: Option<Sum>| if let Some(s) = s { let s = Sum { c: 0, ..s }.tight(); if !s.is_number() && s.t.iter().all(|t| t.1.abs() < 1 << 40) { out.insert(s.t); } };
         let bases: Vec<u32> = self.finder.regions.iter().filter_map(|r| r.base.t.first().map(|t| t.0)).collect();
         let mut v: Vec<Sum> = vec![];
-        for (_, s) in values {
+        for (p, s) in values {
+            if let Place::Above(_) = p { continue }
             let s = Sum { c: 0, t: s.t.iter().filter(|t| !(bases.contains(&t.0) && t.1 == 1)).cloned().collect() };
             // As it is, to compare with numbers, and in its own units, to compare with elements.
             for s in [s.clone().tight(), s] { if s.t.iter().any(|t| t.0 >= shared) && !v.contains(&s) { v.push(s) } }
@@ -764,7 +773,7 @@ impl<'a> Scout<'a> {
         let s = self.finder.shapes[i].clone();
         let l = &mut self.body_mut().landings[i];
         l.names = s.names.len() as u32;
-        l.regs = s.values.iter().filter_map(|(p, v)| if let Place::Reg(r) = p { Some((*r, v.clone())) } else { None }).collect();
+        l.regs = s.values.iter().filter_map(|(p, v)| if let Place::Reg(r) = p { Some((*r, s.values.iter().find(|a| a.0 == Place::Above(*r)).and_then(|a| v.add(&a.1)).unwrap_or(v.clone()))) } else { None }).collect();
         l.slots = s.values.iter().filter_map(|(p, v)| if let Place::Slot(at, size) = p { Some(Slot { at: *at, size: *size, value: v.clone() }) } else { None }).collect();
         let all: Vec<Sum> = s.facts.iter().map(|(t, (low, _))| Sum { c: -low, t: t.clone() }).collect();
         let kept = prune(&self.start, all);
@@ -881,6 +890,8 @@ impl<'a> Scout<'a> {
             self.finder.values.push(q);
         }
         self.turn = self.turns();
+        self.finder.above.clear();
+        for (k, n) in c.inputs.iter().zip(&f.names) { if let Kind::Number(8..=32, _) = k { self.finder.above.push(n.t[0].0 + 1) } }
         let mut queue: BTreeSet<(usize, Option<usize>)> = BTreeSet::from([(0, None)]);
         let most = 40 * (self.body().landings.len() + 2);
         for turn in 0.. {
