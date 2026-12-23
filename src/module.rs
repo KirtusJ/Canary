@@ -52,6 +52,7 @@ impl<'a> Reader<'a> {
             0 => Kind::Number(self.byte()? as u32, false),
             1 => Kind::Number(self.byte()? as u32, true),
             2 => Kind::Fraction(self.byte()? as u32),
+            6 => Kind::Same(self.size()? as u32),
             n @ 3..=5 => Kind::Memory { element: self.byte()? as u32, bytes: self.sum()?, mode: [Mode::Read, Mode::Write, Mode::Shared][n as usize - 3] },
             _ => return None,
         })
@@ -66,6 +67,7 @@ impl<'a> Reader<'a> {
         let (code, data) = (self.bytes()?.to_vec(), self.bytes()?.to_vec());
         let calls = self.list(|r| Some((r.size()?, r.size()?)))?;
         let locals = (-(self.size()? as i64), -(self.size()? as i64));
+        let round = (-(self.size()? as i64), self.byte()? as u32);
         let parts = self.list(|r| Some((r.sum()?, r.byte()? as u32)))?;
         let stack = self.size()? as i64;
         let features = self.size()? as u32;
@@ -76,7 +78,7 @@ impl<'a> Reader<'a> {
             slots: r.list(|r| Some(Slot { at: -(r.size()? as i64), size: r.byte()? as u32, value: r.sum()? }))?,
             facts: r.list(|r| r.sum())?, rank: r.list(|r| r.sum())?,
         }))?;
-        Some(Body { code, data, calls, locals, parts, features, stack, ends, landings })
+        Some(Body { code, data, calls, locals, round, parts, features, stack, ends, landings })
     }
 }
 #[derive(Default)]
@@ -94,6 +96,7 @@ impl Writer {
         match k {
             Kind::Number(w, s) => self.b.extend([*s as u8, *w as u8]),
             Kind::Fraction(n) => self.b.extend([2, *n as u8]),
+            Kind::Same(i) => { self.b.push(6); self.size(*i as usize) }
             Kind::Memory { element, bytes, mode } => { self.b.extend([3 + *mode as u8, *element as u8]); self.sum(bytes) }
         }
     }
@@ -110,6 +113,8 @@ impl Writer {
         self.list(&b.calls, |w, c| { w.size(c.0); w.size(c.1) });
         self.size(-b.locals.0 as usize);
         self.size(-b.locals.1 as usize);
+        self.size(-b.round.0 as usize);
+        self.b.push(b.round.1 as u8);
         self.list(&b.parts, |w, p| { w.sum(&p.0); w.b.push(p.1 as u8) });
         self.size(b.stack as usize);
         self.size(b.features as usize);

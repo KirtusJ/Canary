@@ -109,6 +109,8 @@ pub enum Kind {
     Fraction(u32),
     /// The size of an element, the number of bytes as a sum of the function's names, what may be done with it
     Memory { element: u32, bytes: Sum, mode: Mode },
+    /// Only as an output: the address that was given as this input
+    Same(u32),
 }
 /// The names in a contract: input i is name i, then the free names, then the output.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -147,6 +149,8 @@ pub struct Body {
     pub calls: Vec<(usize, usize)>,
     /// A part of the stack used as memory: from and to, both counted from the stack pointer at the start.
     pub locals: (i64, i64),
+    /// Where the stack pointer is rounded down to a multiple of 2^k, and k. 0, 0: nowhere.
+    pub round: (i64, u32),
     /// Numbers that exist because the inputs do: x divided by 2^k, rounded down. Each gets a name after the free ones.
     pub parts: Vec<(Sum, u32)>,
     /// What the processor must have beyond the basics, a bit for each.
@@ -222,6 +226,8 @@ pub struct Frame {
     pub regions: Vec<Region>,
     /// The names of the contract in the function: inputs, free names
     pub names: Vec<Sum>,
+    /// The rounded stack pointer has a name of its own. Places below it are counted as if it had been moved as far as possible.
+    pub round: Option<(u32, i64)>,
 }
 pub const STACK_NAME: u32 = 0;
 pub const DATA_NAME: u32 = 1;
@@ -253,11 +259,19 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
     let bytes = |k: &Kind| match k { Kind::Memory { bytes, .. } => number(bytes, false), _ => true };
     if inputs > 64 || c.free > 64 || !c.inputs.iter().all(bytes) || !c.needs.iter().all(|x| number(x, false)) || !c.gives.iter().all(|x| number(x, true)) { return None }
     if let Some(Kind::Memory { .. } | Kind::Number(0..=7 | 9..=15 | 17..=31 | 33..=63 | 65.., _)) = c.output { return None }
+    if let Some(Kind::Same(i)) = c.output { if !matches!(c.inputs.get(i as usize), Some(Kind::Memory { .. })) { return None } }
     let mut s = State { regs: vec![None; REGS], slots: Vec::new(), facts: Vec::new(), names: 0, flags: None, plain: None, bit: None, parts: Vec::new() };
     let stack = s.fresh(0, FULL)?;
     s.regs[m.stack as usize] = Some(stack.clone());
     let data = s.fresh(0, FULL)?;
     for &r in m.kept { let v = s.fresh(0, FULL)?; s.regs[r as usize] = Some(v); }
+    let mut round = None;
+    if b.round != (0, 0) {
+        let (at, k) = b.round;
+        if !(5..=12).contains(&k) || at > 0 || at < -(1 << 20) { return None }
+        let x = s.fresh(0, FULL)?;
+        round = Some((x.t[0].0, at - (1 << k) + 16 - (at + m.entry & 15)));
+    }
     let mut at = 0;
     let mut names = Vec::new();
     for k in &c.inputs {
@@ -301,10 +315,10 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
     }
     let (from, to) = b.locals;
     if !(from <= to && to <= 0) || from < -(1 << 30) || from & 15 != -m.entry & 15 && from != to { return None }
-    let place = stack.shift(from as i128)?;
+    let place = match round { Some((x, zero)) if to > zero || from > zero => { if from != to { return None } Sum::name(x) } Some((x, zero)) => Sum::name(x).shift((from - zero) as i128)?, None => stack.shift(from as i128)? };
     regions.push(Region { base: place, bytes: Sum::number((to - from) as i128), element: 16, mode: Mode::Write });
     regions.push(Region { base: data, bytes: Sum::number(b.data.len() as i128), element: 64, mode: Mode::Read });
-    Some(Frame { start: s, regions, names })
+    Some(Frame { start: s, regions, names, round })
 }
 
 impl State {
@@ -423,19 +437,39 @@ impl<'a, H: Helper> Checker<'a, H> {
     }
     fn stack(&mut self) -> Done<i64> {
         let v = self.s.read(self.m.stack);
-        let v = self.sum(v)?.sub(&Sum::name(STACK_NAME));
-        match v { Some(v) if v.is_number() && v.c.abs() < 1 << 40 => Ok(v.c as i64), _ => self.no(Why::Stack) }
+        let v = self.sum(v)?;
+        match self.place(&v)? { Some(v) if v.abs() < 1 << 40 => Ok(v as i64), _ => self.no(Why::Stack) }
+    }
+    /// An address at a fixed distance from the stack pointer at the start, or from the rounded one. The parts above and
+    /// below the place where it was rounded have nothing in common, and the lower one is counted as low as it can be.
+    pub fn place(&self, a: &Sum) -> Done<Option<i128>> {
+        let own = self.sum(a.sub(&Sum::name(STACK_NAME)))?;
+        let Some((x, zero)) = self.frame.round else { return Ok(if own.is_number() { Some(own.c) } else { None }) };
+        if own.is_number() { return Ok(if own.c >= self.body.round.0 as i128 { Some(own.c) } else { None }) }
+        let low = self.sum(a.sub(&Sum::name(x)))?;
+        Ok(if low.is_number() && low.c <= 0 { Some(low.c + zero as i128) } else { None })
+    }
+    /// The stack pointer has moved.
+    fn moved(&mut self) -> Done<()> {
+        let sp = self.stack()?;
+        if sp > 0 || -sp > self.body.stack { return self.no(Why::Stack) }
+        // What is below can be overwritten at any time.
+        self.s.slots.retain(|s| s.at >= sp - self.m.red);
+        Ok(())
     }
     /// Which memory? Its own stack at a known place, or a region with a reason. Gives the place in the stack.
     fn reach(&mut self, a: &Sum, size: u32, write: bool, align: u32, shared: bool) -> Done<Result<i64, (usize, Sum)>> {
         let locals = self.body.locals;
-        let own = self.sum(a.sub(&Sum::name(STACK_NAME)))?;
+        let own = self.place(a)?;
         let sp = self.stack()?;
-        if own.is_number() && !shared {
-            let (from, to) = (own.c, own.c + size as i128);
+        if let (Some(from), false) = (own, shared) {
+            let to = from + size as i128;
             if from >= locals.1 as i128 || to <= locals.0 as i128 {
-                if from < (sp - self.m.red) as i128 || to > 0 || from < -(self.body.stack as i128) { return self.no(Why::Stack) }
-                if align > 16 || (from + self.m.entry as i128) & (align.max(1) as i128 - 1) != 0 { return self.no(Why::Aligned) }
+                // The address to return to may be read. What is below the rounded pointer must not reach above it.
+                let low = self.frame.round.is_some_and(|r| from < self.body.round.0 as i128 && to > r.1 as i128);
+                if from < (sp - self.m.red) as i128 || to > if write { 0 } else { self.m.pushed as i128 } || from < -(self.body.stack as i128) || low { return self.no(Why::Stack) }
+                let zero = self.frame.round.filter(|r| from <= r.1 as i128 && align as i128 <= 1 << self.body.round.1).map(|r| r.1 as i128);
+                if align > 16 && zero.is_none() || (from - zero.unwrap_or(-(self.m.entry as i128))) & (align.max(1) as i128 - 1) != 0 { return self.no(Why::Aligned) }
                 return Ok(Ok(from as i64));
             }
         }
@@ -628,6 +662,7 @@ impl<'a, H: Helper> Checker<'a, H> {
             let r = if w < 64 { let a = self.s.fresh(0, 1 << (64 - w)); let a = self.sum(a)?; self.sum(v.plus(&a, 1 << w))? } else { v };
             self.put(self.m.output, r);
         }
+        if let Some(Kind::Same(i)) = c.output { self.put(self.m.output, names[i as usize].clone()) }
         Ok(())
     }
     fn finish(&mut self) -> Done<()> {
@@ -635,6 +670,10 @@ impl<'a, H: Helper> Checker<'a, H> {
         for &r in self.m.kept {
             let v = self.s.read(r);
             if !self.sum(v)?.same_word(self.frame.start.regs[r as usize].as_ref().unwrap_or(&Sum::default())) { return self.no(Why::Kept) }
+        }
+        if let Some(Kind::Same(i)) = self.contract.output {
+            let v = self.s.read(self.m.output);
+            if !self.sum(v)?.same_word(&self.frame.names[i as usize]) { return self.no(Why::Output) }
         }
         if let (Some(Kind::Number(w, signed)), false) = (&self.contract.output, self.contract.gives.is_empty()) {
             let v = self.s.read(self.m.output);
@@ -653,17 +692,15 @@ impl<'a, H: Helper> Checker<'a, H> {
             Op::Set(r, e, w) => {
                 let v = self.lin(&e)?;
                 let v = if w == 64 { v } else { self.exact_or_new(&v, w)? };
-                if r == self.m.stack {
-                    self.put(r, v);
-                    let sp = self.stack()?;
-                    if sp > 0 || -sp > self.body.stack { return self.no(Why::Stack) }
-                    // What is below can be overwritten at any time.
-                    self.s.slots.retain(|s| s.at >= sp - self.m.red);
-                } else { self.put(r, v) }
+                self.put(r, v);
+                if r == self.m.stack { self.moved()? }
             }
             Op::Any(r, most) => { let v = self.s.fresh(0, most as i128); let v = self.sum(v)?; self.put(r, v) }
             Op::Split(r, x, w, k, part) => {
                 let e = self.lin(&x)?;
+                if let (Some((x, _)), Part::Align, 64) = (self.frame.round, part, w) {
+                    if self.body.round.1 == k && self.sum(e.sub(&Sum::name(STACK_NAME)))? == Sum::number(self.body.round.0 as i128) { self.put(r, Sum::name(x)); if r == self.m.stack { self.moved()? } return Ok(true) }
+                }
                 // For the low part, and for the upper part in place in a full register, a multiple of 2^64 does not matter.
                 let v = match part {
                     Part::Low => e,

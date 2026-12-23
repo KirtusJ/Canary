@@ -1,0 +1,18 @@
+{"functions":[
+{"name":"canary_move","about":"Copies n bytes. The two may overlap in any way.","in":[["d","write u8[n]"],["s","read u8[n]"],["n","size"]],"out":"d"},
+{"name":"canary_set","about":"Fills n bytes with the lowest byte of v.","in":[["d","write u8[n]"],["v","i32"],["n","size"]],"out":"d"},
+{"name":"canary_compare","about":"Below, at or above 0, as the first byte that differs says.","in":[["a","read u8[n]"],["b","read u8[n]"],["n","size"]],"out":"i32"},
+{"name":"canary_same","about":"1 if all bytes are the same, else 0. The time does not depend on what they are: for secrets.","in":[["a","read u8[n]"],["b","read u8[n]"],["n","size"]],"out":"i32"},
+{"name":"canary_find_u8","about":"The first place of x, or n.","in":[["a","read u8[n]"],["n","size"],["x","u8"]],"out":"size","gives":["result <= n"]},
+{"name":"canary_count_u8","about":"How often x occurs.","in":[["a","read u8[n]"],["n","size"],["x","u8"]],"out":"size"},
+{"name":"canary_find_text","about":"The first place of the text b in a, or n.","in":[["a","read u8[n]"],["n","size"],["b","read u8[m]"],["m","size"]],"out":"size","gives":["result <= n"]},
+{"name":"canary_below_u32","about":"In a sorted array: how many are below x.","in":[["a","read u32[n]"],["n","size"],["x","u32"]],"out":"size","gives":["result <= n"]},
+{"name":"canary_below_u64","about":"In a sorted array: how many are below x.","in":[["a","read u64[n]"],["n","size"],["x","u64"]],"out":"size","gives":["result <= n"]},
+{"name":"canary_sum_u32","about":"The sum of all.","in":[["a","read u32[n]"],["n","size"]],"out":"u64"},
+{"name":"canary_sum_f64","about":"The sum of all, always added in the same order.","in":[["a","read f64[n]"],["n","size"]],"out":"f64"},
+{"name":"canary_dot_f64","about":"The sum of the products, always added in the same order.","in":[["a","read f64[n]"],["b","read f64[n]"],["n","size"]],"out":"f64"},
+{"name":"canary_dot_f32","about":"The sum of the products, always added in the same order.","in":[["a","read f32[n]"],["b","read f32[n]"],["n","size"]],"out":"f32"},
+{"name":"canary_add_f32","about":"a := a + k * b.","in":[["a","write f32[n]"],["b","read f32[n]"],["n","size"],["k","f32"]]},
+{"name":"canary_range_i32","about":"The smallest and the largest.","in":[["a","read i32[n]"],["n","size"],["out","write i32[2]"]],"needs":["n >= 1"]},
+{"name":"canary_random","about":"The next number of xoshiro256**. The state must not be all zero. Good for simulations, not for secrets.","in":[["state","write u64[4]"]],"out":"u64"}
+]}

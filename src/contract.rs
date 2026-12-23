@@ -23,7 +23,7 @@ pub fn read(j: &Json) -> Result<Named, String> {
     names.push("result".into());
     let inputs = types.iter().map(|t| kind(t, &names)).collect::<Result<Vec<_>, _>>().map_err(&say)?;
     let out = j.get("out").and_then(Json::text).unwrap_or("").to_string();
-    let output = if out.is_empty() { None } else { Some(kind(&out, &names).map_err(&say)?) };
+    let output = if out.is_empty() { None } else if let Some(i) = names[..inputs.len()].iter().position(|n| *n == out) { Some(Kind::Same(i as u32)) } else { Some(kind(&out, &names).map_err(&say)?) };
     let rules = |k: &str| -> Result<Vec<Sum>, String> { let mut v = vec![]; for r in list(k)? { v.extend(rule(r.text().ok_or(say(format!("{k} holds texts")))?, &names).map_err(&say)?) } Ok(v) };
     let contract = Contract { needs: rules("needs")?, gives: rules("gives")?, inputs, free, output };
     let about = j.get("about").and_then(Json::text).unwrap_or("").to_string();

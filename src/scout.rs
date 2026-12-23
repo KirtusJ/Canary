@@ -21,7 +21,7 @@ pub struct Hint { pub at: usize, pub regs: Vec<(Reg, i128)>, pub names: Vec<(u32
 
 /// Answers questions about the present state. Used while exploring and for the final record.
 #[derive(Default)]
-struct Finder { /** Where in the code, and the landings, for keeping track of what is needed */ now: usize, lands: Vec<usize>, waiting: VecDeque<(Sum, usize, usize)>, uses: Vec<(Option<(usize, usize)>, Option<usize>, Vec<u32>)>, facts_of: Vec<Vec<Sum>>, regions: Vec<Region>, shapes: Vec<Shape>, shared: u32, tables: bool, memo: HashMap<Sum, Proof>, memo_for: Vec<Sum>, values: Vec<Sum>, contracts: Vec<Contract>, /** Places in the stack that addresses are counted from */ lent: BTreeSet<i64> }
+struct Finder { /** Where in the code, and the landings, for keeping track of what is needed */ now: usize, lands: Vec<usize>, waiting: VecDeque<(Sum, usize, usize)>, uses: Vec<(Option<(usize, usize)>, Option<usize>, Vec<u32>)>, facts_of: Vec<Vec<Sum>>, regions: Vec<Region>, shapes: Vec<Shape>, shared: u32, tables: bool, memo: HashMap<Sum, Proof>, memo_for: Vec<Sum>, values: Vec<Sum>, contracts: Vec<Contract>, /** Places in the stack that addresses are counted from */ lent: BTreeSet<i64>, round: Option<(u32, i64)> }
 impl Finder {
     fn low(&mut self, f: &[Sum], g: &Sum) -> Option<i128> { if g.is_number() { return Some(g.c) } match least(f, g) { Least::Is(v, _) => Some(v), Least::Never(_) => Some(1 << 80), Least::Open => None } }
     fn sure(&mut self, f: &[Sum], g: &Sum) -> bool { if g.is_number() { g.c >= 0 } else { prove(f, g).is_some() } }
@@ -103,6 +103,7 @@ impl Helper for Finder {
     fn memory(&mut self, s: &State, at: &Sum, size: u32, _: bool) -> Option<(usize, Sum)> {
         let bases: Vec<u32> = self.regions.iter().filter_map(|r| r.base.t.first().map(|t| t.0)).collect();
         if at.of(STACK_NAME) == 1 { self.lent.insert(at.c as i64); }
+        if let Some((x, zero)) = self.round { if at.of(x) == 1 { self.lent.insert(at.c as i64 + zero); } }
         let mut best = None;
         for (k, r) in self.regions.clone().iter().enumerate() {
             let Some(b) = r.base.t.first() else { continue };
@@ -235,11 +236,11 @@ fn uses(op: &Op, m: &Machine, all: &[Function], calls: &[(usize, usize)], at: us
 
 pub struct Found { pub body: Body, pub proof: Vec<u8> }
 struct Step { ops: Vec<Op>, len: usize }
-pub struct Scout<'a> { m: &'a Machine, all: Vec<Function>, which: usize, steps: BTreeMap<usize, Step>, live: BTreeMap<usize, u64>, arrivals: Vec<BTreeMap<Key, Arrival>>, finder: Finder, hints: Vec<Hint>, /** Searches after which the scout gives up */ pub limit: u64, trouble: BTreeMap<usize, Refusal>, deep: i64, starts: usize, rich: bool, start: Vec<Sum>, budget: usize, parts: Vec<(Sum, u32)>, /** What stands at fixed places in the stack, and whether it is a register to be given back */ fixed: BTreeMap<i64, bool>, /** The order in which landings are visited: whoever leads to one comes first, except around circles */ turn: Vec<usize> }
+pub struct Scout<'a> { m: &'a Machine, all: Vec<Function>, which: usize, steps: BTreeMap<usize, Step>, live: BTreeMap<usize, u64>, arrivals: Vec<BTreeMap<Key, Arrival>>, finder: Finder, hints: Vec<Hint>, /** Searches after which the scout gives up */ pub limit: u64, trouble: BTreeMap<usize, Refusal>, deep: i64, starts: usize, rich: bool, start: Vec<Sum>, budget: usize, parts: Vec<(Sum, u32)>, /** What stands at fixed places in the stack, and whether it is a register to be given back */ fixed: BTreeMap<i64, bool>, /** Where the stack pointer is rounded down */ pub round: (i64, u32), /** The order in which landings are visited: whoever leads to one comes first, except around circles */ turn: Vec<usize> }
 
 impl<'a> Scout<'a> {
     pub fn new(m: &'a Machine, all: &[Function], which: usize, hints: Vec<Hint>) -> Self {
-        Scout { m, all: all.to_vec(), which, steps: BTreeMap::new(), live: BTreeMap::new(), arrivals: vec![], finder: Finder { tables: true, ..Default::default() }, hints, limit: 3_000_000, trouble: BTreeMap::new(), deep: 0, starts: 0, rich: false, start: vec![], budget: 0, parts: vec![], fixed: BTreeMap::new(), turn: vec![] }
+        Scout { m, all: all.to_vec(), which, steps: BTreeMap::new(), live: BTreeMap::new(), arrivals: vec![], finder: Finder { tables: true, ..Default::default() }, hints, limit: 3_000_000, trouble: BTreeMap::new(), deep: 0, starts: 0, rich: false, start: vec![], budget: 0, parts: vec![], fixed: BTreeMap::new(), round: (0, 0), turn: vec![] }
     }
     fn body(&self) -> &Body { self.all[self.which].body.as_ref().unwrap() }
     fn body_mut(&mut self) -> &mut Body { self.all[self.which].body.as_mut().unwrap() }
@@ -295,7 +296,7 @@ impl<'a> Scout<'a> {
         self.arrivals = vec![BTreeMap::new(); lands.len()];
         self.finder.shapes = vec![Shape::default(); lands.len()];
         // Which registers are read later?
-        let has_output = matches!(self.all[self.which].contract.output, Some(Kind::Number(..))) && !self.all[self.which].contract.gives.is_empty();
+        let has_output = match self.all[self.which].contract.output { Some(Kind::Number(..)) => !self.all[self.which].contract.gives.is_empty(), Some(Kind::Same(_)) => true, _ => false };
         let calls = self.body().calls.clone();
         loop {
             let mut changed = false;
@@ -360,7 +361,10 @@ impl<'a> Scout<'a> {
                     }
                     Op::Return | Op::Go(_) => { self.depth(&c, op, all, body, at); if let Err(e) = c.step(op) { self.trouble.insert(at, e); } else { self.trouble.remove(&at); } break 'way }
                     _ => {
-                        if let Op::Split(_, e, w, k, part) = op { self.part(&mut c, e, *w, *k, *part) }
+                        if let Op::Split(_, e, w, k, part) = op {
+                            if *e == Lin::reg(self.m.stack) && *part == Part::Align && self.round == (0, 0) { if let Some(sp) = c.s.regs[self.m.stack as usize].as_ref().and_then(|v| c.place(v).ok()?) { self.round = (sp as i64, *k) } }
+                            self.part(&mut c, e, *w, *k, *part)
+                        }
                         match c.step(op) {
                             Ok(_) => { self.trouble.remove(&at); }
                             Err(e) => {
@@ -393,7 +397,7 @@ impl<'a> Scout<'a> {
         self.parts.push((v, k));
     }
     fn depth(&mut self, c: &Checker<Finder>, op: &Op, all: &[Function], body: &Body, at: usize) {
-        let own = |s: &Sum| s.sub(&Sum::name(STACK_NAME)).filter(|s| s.is_number()).map(|s| s.c as i64);
+        let own = |s: &Sum| c.place(s).ok().flatten().map(|s| s as i64);
         let Some(sp) = c.s.regs[self.m.stack as usize].as_ref().and_then(own) else { return };
         self.deep = self.deep.max(-sp).max(-body.locals.0);
         if let Op::Call(_) | Op::Go(_) = op {
@@ -590,6 +594,11 @@ impl<'a> Scout<'a> {
                 add(d.clone());
                 add(d.and_then(|d| d.times(-1)));
             } } }
+            for a in &v { for b in &p { for c in &p {
+                if b == c || a.t.len() + b.t.len() + c.t.len() > 4 { continue }
+                add(c.sub(b).and_then(|d| d.sub(a)));
+                add(a.add(b).and_then(|d| d.sub(c)));
+            } } }
         }
         // Facts of the arrivals, said in the names of the landing where that is possible.
         for (names, facts) in ways.iter().zip(facts) {
@@ -628,12 +637,15 @@ impl<'a> Scout<'a> {
         self.body_mut().landings[i].facts = kept;
     }
 
-    pub fn run(mut self) -> Result<Found, Refusal> {
+    pub fn run(&mut self) -> Result<Found, Refusal> {
         self.read()?;
         self.finder.contracts = self.all.iter().map(|f| f.contract.clone()).collect();
         WORK.set(0);
         let mut r = self.explore();
-        if r.as_ref().is_err_and(|e| e.why == Why::NotShown) {
+        if self.round != (0, 0) { self.body_mut().round = self.round; self.body_mut().parts.clear(); self.reset(); r = self.explore() }
+        // Some things will not get better by thinking longer.
+        if let Err(e) = &r { if matches!(e.why, Why::Stack | Why::Kept | Why::Permission) && self.finder.lent.is_empty() { return r.map(|_| unreachable!()) } }
+        if r.is_err() {
             self.rich = true;
             let parts = std::mem::take(&mut self.body_mut().parts);
             self.reset();
@@ -714,6 +726,7 @@ impl<'a> Scout<'a> {
         self.start = f.start.facts.clone();
         self.finder.regions = f.regions;
         self.finder.shared = f.start.names;
+        self.finder.round = f.round;
         let c = &self.all[self.which].contract;
         let parts = self.body().parts.clone();
         let first = f.start.names - parts.len() as u32;
@@ -749,7 +762,7 @@ impl<'a> Scout<'a> {
         if let Some(e) = self.trouble.values().next() { return Err(e.clone()) }
         Ok(())
     }
-    fn finish(mut self) -> Result<Found, Refusal> {
+    fn finish(&mut self) -> Result<Found, Refusal> {
         // Landings nobody reaches go, and so does the code behind them.
         let gone: Vec<usize> = (0..self.finder.shapes.len()).filter(|&i| !self.finder.shapes[i].seen).collect();
         for i in gone.into_iter().rev() { self.finder.shapes.remove(i); self.arrivals.remove(i); self.body_mut().landings.remove(i); for a in &mut self.arrivals { *a = std::mem::take(a).into_iter().filter(|(k, _)| k.0 != Some(i)).map(|((f, at, t), v)| ((f.map(|f| if f > i { f - 1 } else { f }), at, t), v)).collect() } }

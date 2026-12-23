@@ -102,13 +102,14 @@ fn one(i: usize, object: &[u8], c: &Contracts, m: &'static Machine, with: &[Modu
             say(out, 0, "", None);
             Some(out.module.names.len() - 1)
         }
-        Err(e) => { let text = explain(&e, m, n); say(out, e.at, &format!("{:?}", e.why), Some(text)); None }
+        Err(e) => { let text = explain(&e, m, n, s.round != (0, 0)); say(out, e.at, &format!("{:?}", e.why), Some(text)); None }
     }
 }
 /// The names of a function's own numbers, as the checker counts them.
-pub fn names(m: &Machine, n: &Named) -> Vec<String> {
+pub fn names(m: &Machine, n: &Named, round: bool) -> Vec<String> {
     let mut v = vec!["the stack pointer".to_string(), "the data".into()];
     v.extend(m.kept.iter().map(|r| format!("the first {}", register(m, *r))));
+    if round { v.push("the rounded stack pointer".into()) }
     let count = n.contract.inputs.len();
     for (k, x) in n.contract.inputs.iter().zip(&n.names) { match k { Kind::Fraction(_) => {} Kind::Number(w, _) if *w < 64 => { v.push(x.clone()); v.push(format!("({x} >> {w})")) } _ => v.push(x.clone()) } }
     v.extend(n.names[count..count + n.contract.free as usize].iter().cloned());
@@ -117,8 +118,8 @@ pub fn names(m: &Machine, n: &Named) -> Vec<String> {
 pub fn register(m: &Machine, r: Reg) -> String {
     if m.pushed == 8 { ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"].get(r as usize).map_or(format!("t{r}"), |s| s.to_string()) } else if r == 31 { "sp".into() } else { format!("x{r}") }
 }
-pub fn explain(e: &Refusal, m: &Machine, n: &Named) -> String {
-    let v = names(m, n);
+pub fn explain(e: &Refusal, m: &Machine, n: &Named, round: bool) -> String {
+    let v = names(m, n, round);
     let goal = e.goal.as_ref().map(|g: &Sum| contract::show(g, &|x| v.get(x as usize).cloned().unwrap_or(format!("v{x}"))));
     match e.why {
         Why::Instruction => "this instruction is not one Canary knows".into(),
