@@ -31,3 +31,7 @@ path = "tests/tools/hunt.rs"
 [[example]]
 name = "arm"
 path = "tests/tools/arm.rs"
+
+[[example]]
+name = "attack"
+path = "tests/tools/attack.rs"

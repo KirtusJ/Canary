@@ -53,7 +53,7 @@ pub fn features() -> u32 {
         v2 as u32 | (v3 as u32) << 1 | ((is_x86_feature_detected!("aes") && is_x86_feature_detected!("pclmulqdq")) as u32) << 2 | (is_x86_feature_detected!("sha") as u32) << 3
     }
     #[cfg(target_arch = "aarch64")]
-    { std::arch::is_aarch64_feature_detected!("crc") as u32 | (std::arch::is_aarch64_feature_detected!("aes") as u32) << 1 | (std::arch::is_aarch64_feature_detected!("sha2") as u32) << 2 | (std::arch::is_aarch64_feature_detected!("lse") as u32) << 3 }
+    { use canary::arm::*; (if std::arch::is_aarch64_feature_detected!("lse") { LSE } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("crc") { CRC } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("aes") { AES } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("sha2") { SHA } else { 0 }) }
 }
 pub const HERE: u8 = if cfg!(target_arch = "aarch64") { 2 } else { 1 };
 
@@ -63,16 +63,17 @@ impl Loaded {
         if m.machine != HERE { return Err("this module is for another kind of processor".into()) }
         m.check().map_err(|(f, r)| format!("{}: {:?} at {:#x}", m.names.get(f).cloned().unwrap_or_default(), r.why, r.at))?;
         let mut image: Vec<u8> = vec![];
+        let fill = canary::module::machine(m.machine).unwrap().fill;
         let mut at = vec![None; m.functions.len()];
         let mut stubs = vec![None; m.functions.len()];
         for (i, f) in m.functions.iter().enumerate() {
             let start = image.len().div_ceil(64) * 64;
-            image.resize(start, 0xcc);
+            image.resize(start, fill);
             match &f.body {
                 Some(b) => {
                     if b.features & !features() != 0 { return Err(format!("{} needs a newer processor", m.names[i])) }
                     image.extend(&b.code);
-                    image.resize(start + b.data_at(), 0xcc);
+                    image.resize(start + b.data_at(), fill);
                     image.extend(&b.data);
                     at[i] = Some(start);
                 }
@@ -86,6 +87,8 @@ impl Loaded {
                 }
             }
         }
+        // Further than this a call on ARM64 does not reach.
+        if image.len() > 1 << 26 { return Err("the module is larger than 64 MB".into()) }
         for (i, f) in m.functions.iter().enumerate() {
             let Some(b) = &f.body else { continue };
             for &(place, g) in &b.calls {

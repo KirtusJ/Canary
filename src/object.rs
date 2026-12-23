@@ -6,7 +6,7 @@ fn pad(v: &mut Vec<u8>, n: usize) { while v.len() % n != 0 { v.push(0) } }
 fn body(m: &Module, i: usize) -> Option<Vec<u8>> {
     let b = m.functions[i].body.as_ref()?;
     let mut v = b.code.clone();
-    if !b.data.is_empty() { v.resize(b.data_at(), 0xcc); v.extend(&b.data) }
+    if !b.data.is_empty() { v.resize(b.data_at(), canary::module::machine(m.machine).unwrap().fill); v.extend(&b.data) }
     Some(v)
 }
 pub fn elf(m: &Module) -> Vec<u8> {
@@ -128,7 +128,7 @@ pub fn lines(m: &Module, mac: bool) -> String {
     let mark = if mac { "_" } else { "" };
     let mut start = vec![0usize; m.functions.len()];
     let mut image: Vec<u8> = vec![];
-    for (i, s) in start.iter_mut().enumerate() { if let Some(b) = body(m, i) { image.resize(image.len().div_ceil(64) * 64, 0xcc); *s = image.len(); image.extend(b) } }
+    for (i, s) in start.iter_mut().enumerate() { if let Some(b) = body(m, i) { image.resize(image.len().div_ceil(64) * 64, canary::module::machine(m.machine).unwrap().fill); *s = image.len(); image.extend(b) } }
     let mut out = String::from(".text\n.p2align 6\n");
     let mut at = 0;
     for (i, f) in m.functions.iter().enumerate() {

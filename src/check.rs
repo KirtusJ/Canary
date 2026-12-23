@@ -267,6 +267,8 @@ pub struct Checker<'a, H> {
     pub at: usize,
     /// The numbers of the landing the current way began at, or nothing
     rank: Vec<Sum>,
+    /// Calls seen
+    called: usize,
 }
 /// What a contract lets a function know when it starts, or why the contract makes no sense.
 pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
@@ -335,7 +337,7 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
         s.know(Sum::number((1 << k) - 1).sub(&low)?)?;
     }
     let (from, to) = b.locals;
-    if !(from <= to && to <= 0) || from < -(1 << 30) || from & 15 != -m.entry & 15 && from != to { return None }
+    if !(from <= to && to <= 0) || from < -b.stack || from & 15 != -m.entry & 15 && from != to { return None }
     let place = match round { Some((x, zero)) if to > zero || from > zero => { if from != to { return None } Sum::name(x) } Some((x, zero)) => Sum::name(x).shift((from - zero) as i128)?, None => stack.shift(from as i128)? };
     regions.push(Region { base: place, bytes: Sum::number((to - from) as i128), element: 16, mode: Mode::Write });
     regions.push(Region { base: data, bytes: Sum::number(b.data.len() as i128), element: 64, mode: Mode::Read });
@@ -364,7 +366,7 @@ impl<'a, H: Helper> Checker<'a, H> {
         let body = f.body.as_ref().ok_or(no(Why::Contract))?;
         let frame = frame(m, &f.contract, body).ok_or(no(Why::Contract))?;
         let s = frame.start.clone();
-        Ok(Checker { m, all, which, body, contract: &f.contract, frame, s, h, features: 0, at: 0, rank: Vec::new() })
+        Ok(Checker { m, all, which, body, contract: &f.contract, frame, s, h, features: 0, at: 0, rank: Vec::new(), called: 0 })
     }
     fn no<T>(&self, why: Why) -> Done<T> { Err(Refusal { at: self.at, why, goal: None }) }
     fn sum(&self, s: Option<Sum>) -> Done<Sum> { s.ok_or(Refusal { at: self.at, why: Why::TooLarge, goal: None }) }
@@ -527,9 +529,10 @@ impl<'a, H: Helper> Checker<'a, H> {
         if shared { size } else { 1 }
     }
     fn forget(&mut self, from: i64, size: i64) { self.s.slots.retain(|s| s.at + s.size as i64 <= from || s.at >= from + size) }
-    fn put(&mut self, r: Reg, v: Sum) {
+    fn put(&mut self, r: Reg, v: Sum) -> Done<()> {
         // Long sums cost time and say little.
-        self.s.regs[r as usize] = if simple(&v) { Some(v) } else { None }
+        self.s.regs[r as usize] = if simple(&v) { Some(v) } else { None };
+        if r == self.m.stack { self.moved() } else { Ok(()) }
     }
 
     /// What a condition tells about two numbers, as facts.
@@ -651,6 +654,7 @@ impl<'a, H: Helper> Checker<'a, H> {
     /// `pushed`: what the call itself puts on the stack.
     fn call(&mut self, pushed: i64) -> Done<()> {
         let Some(&(_, f)) = self.body.calls.iter().find(|c| c.0 == self.at) else { return self.no(Why::CallUnknown) };
+        self.called += 1;
         // Only functions before this one, so nothing calls itself.
         if f >= self.which { return self.no(Why::CallOrder) }
         let g = &self.all[f];
@@ -705,9 +709,9 @@ impl<'a, H: Helper> Checker<'a, H> {
             names.push(v.clone());
             for g in &c.gives { let g = self.sum(own(g, &names))?; let _ = self.s.know(g); }
             let r = if w < 64 { let a = self.s.fresh(0, 1 << (64 - w)); let a = self.sum(a)?; self.sum(v.plus(&a, 1 << w))? } else { v };
-            self.put(self.m.output, r);
+            self.put(self.m.output, r)?;
         }
-        if let Some(Kind::Same(i)) = c.output { self.put(self.m.output, names[i as usize].clone()) }
+        if let Some(Kind::Same(i)) = c.output { self.put(self.m.output, names[i as usize].clone())? }
         Ok(())
     }
     fn finish(&mut self) -> Done<()> {
@@ -737,14 +741,13 @@ impl<'a, H: Helper> Checker<'a, H> {
             Op::Set(r, e, w) => {
                 let v = self.lin(&e)?;
                 let v = if w == 64 { v } else { self.exact_or_new(&v, w)? };
-                self.put(r, v);
-                if r == self.m.stack { self.moved()? }
+                self.put(r, v)?;
             }
-            Op::Any(r, most) => { let v = self.s.fresh(0, most as i128); let v = self.sum(v)?; self.put(r, v) }
+            Op::Any(r, most) => { let v = self.s.fresh(0, most as i128); let v = self.sum(v)?; self.put(r, v)? }
             Op::Split(r, x, w, k, part) => {
                 let e = self.lin(&x)?;
                 if let (Some((x, _)), Part::Align, 64) = (self.frame.round, part, w) {
-                    if self.body.round.1 == k && self.sum(e.sub(&Sum::name(STACK_NAME)))? == Sum::number(self.body.round.0 as i128) { self.put(r, Sum::name(x)); if r == self.m.stack { self.moved()? } return Ok(true) }
+                    if self.body.round.1 == k && self.sum(e.sub(&Sum::name(STACK_NAME)))? == Sum::number(self.body.round.0 as i128) { self.put(r, Sum::name(x))?; return Ok(true) }
                 }
                 // For the low part, and for the upper part in place in a full register, a multiple of 2^64 does not matter.
                 let v = match part {
@@ -755,13 +758,13 @@ impl<'a, H: Helper> Checker<'a, H> {
                 };
                 let (q, low) = self.split(&v, k)?;
                 let v = match part { Part::Shift => q, Part::Low if low.t.iter().any(|t| self.frame.regions.iter().any(|r| r.base.of(t.0) != 0)) => self.named(&low, k)?, Part::Low => low, Part::Align => self.sum(q.times(1 << k))?, Part::Signed if w == 64 => q, Part::Signed => self.exact_or_new(&q, w)? };
-                self.put(r, v);
+                self.put(r, v)?;
             }
             Op::Sign(r, x, w, to) => {
                 let x = self.lin(&x)?;
                 let v = self.signed_or_new(&x, w)?;
                 let v = if to == 64 { v } else { self.exact_or_new(&v, to)? };
-                self.put(r, v);
+                self.put(r, v)?;
             }
             Op::Bits(r, x, y, w, join) => {
                 let (x, y) = (self.lin(&x)?, self.lin(&y)?);
@@ -771,26 +774,26 @@ impl<'a, H: Helper> Checker<'a, H> {
                     // Only bits below 2^k are set. If those of x are known, so is the result.
                     let k = 128 - (y.c as u128).leading_zeros();
                     let (_, low) = self.split(&x, k)?;
-                    if low.is_number() { let v = self.sum(x.shift((low.c | y.c) - low.c))?; self.put(r, v); return Ok(true) }
+                    if low.is_number() { let v = self.sum(x.shift((low.c | y.c) - low.c))?; self.put(r, v)?; return Ok(true) }
                 }
                 if join == Join::Xor && y.is_number() && y.c > 0 && y.c & (y.c + 1) == 0 {
                     // All of the lowest bits are turned over: what they were is taken from the largest number they can be.
                     let k = 128 - (y.c as u128).leading_zeros();
-                    if let Some(low) = self.exact(&x, k, false)? { let v = self.sum(x.plus(&low, -2).and_then(|v| v.shift(y.c)))?; self.put(r, v); return Ok(true) }
+                    if let Some(low) = self.exact(&x, k, false)? { let v = self.sum(x.plus(&low, -2).and_then(|v| v.shift(y.c)))?; self.put(r, v)?; return Ok(true) }
                 }
                 let v = self.s.fresh(0, (1 << w) - 1);
                 let v = self.sum(v)?;
                 // and: at most each. or: at least each. or, exclusive or: at most the sum.
                 let facts = match join { Join::And | Join::Under => vec![x.sub(&v), y.sub(&v)], Join::Or => vec![v.sub(&x), v.sub(&y), x.add(&y).and_then(|s| s.sub(&v))], Join::Xor => vec![x.add(&y).and_then(|s| s.sub(&v))] };
                 for f in facts { let f = self.sum(f)?; let _ = self.s.know(f); }
-                self.put(r, v);
+                self.put(r, v)?;
             }
             Op::Times(r, x, y, w) => {
                 let (x, y) = (self.lin(&x)?, self.lin(&y)?);
                 let known = self.s.products.iter().find(|p| p.0 == x && p.1 == y || p.0 == y && p.1 == x).map(|p| p.2.clone());
                 let v = if known.is_some() { known } else if y.is_number() { x.times(y.c) } else if x.is_number() { y.times(x.c) } else { None };
                 let v = match v { Some(v) if w == 64 => v, Some(v) => self.exact_or_new(&v, w)?, None => { let v = self.s.fresh(0, (1 << w) - 1); self.sum(v)? } };
-                self.put(r, v);
+                self.put(r, v)?;
             }
             Op::Find(r, x, w, defined) => {
                 let x = self.lin(&x)?;
@@ -809,7 +812,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                 let most = v.unwrap_or(if defined { w as i128 } else { (1 << w) - 1 });
                 let v = self.s.fresh(0, most);
                 let v = self.sum(v)?;
-                self.put(r, v);
+                self.put(r, v)?;
             }
             Op::Needs(f) => { self.features |= f; if self.features & !self.body.features != 0 { return self.no(Why::Feature) } }
             Op::Span(a, n, unit, write) => {
@@ -856,7 +859,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                     None if sign == 64 => { let h = 1i128 << (size * 8 - 1); let v = self.s.fresh(-h, h - 1); self.sum(v)? }
                     None => { let v = self.s.fresh(0, if sign == 32 { (1 << 32) - 1 } else { (1i128 << (size * 8)) - 1 }); self.sum(v)? }
                 };
-                self.put(r, v);
+                self.put(r, v)?;
             }
             Op::Store(a, size, v) => {
                 let a = self.lin(&a)?;
@@ -935,7 +938,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                         }
                     }
                 };
-                self.put(r, v);
+                self.put(r, v)?;
             }
             Op::Zero(x, w) => {
                 let x = self.lin(&x)?;
@@ -955,7 +958,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                     let a = self.sum(a)?;
                     let f = self.sum(x.sub(&a))?;
                     let _ = self.s.know(f);
-                    self.put(q, a);
+                    self.put(q, a)?;
                     self.s.regs[r as usize] = None;
                     return Ok(true);
                 };
@@ -972,8 +975,8 @@ impl<'a, H: Helper> Checker<'a, H> {
                 }
                 let p = self.sum(x.sub(&b))?;
                 self.s.products.push((a.clone(), d, p));
-                self.put(q, a);
-                self.put(r, b);
+                self.put(q, a)?;
+                self.put(r, b)?;
             }
             Op::Call(_) => { self.call(self.m.pushed)?; if let Some(r) = self.m.link { self.s.regs[r as usize] = None } }
             Op::Return => { self.finish()?; return Ok(false) }
@@ -1021,6 +1024,8 @@ impl<'a, H: Helper> Checker<'a, H> {
         }
         self.at = covered;
         if !b.code[covered..].iter().all(|b| *b == self.m.fill) { return self.no(Why::Padding) }
+        // Every way was gone once. The distance of a call is filled in later, so where no call is, nothing may ask for one.
+        if self.called != b.calls.len() { return self.no(Why::CallUnknown) }
         Ok(())
     }
 }
