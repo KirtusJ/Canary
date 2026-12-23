@@ -90,8 +90,11 @@ impl Helper for Finder {
             self.turn(&s.facts, &n, m, -m + 1, m - 1)?.times(-1)
         })?;
         if equal { return Some((t, true)) }
-        // Not zero helps only if the side is known. Try the neighbours too.
-        for k in [0, 1, -1] {
+        // Not zero helps only if the side is known. A number has two such readings; the one closer to zero says more.
+        let far = |k: i128, me: &mut Self| { let v = t.shift(k).and_then(|t| d.plus(&t, -m)); let n = v.as_ref().and_then(|v| v.times(-1)); [v, n].iter().flatten().filter_map(|g| me.low(&s.facts, g)).map(|v| v.abs()).min().unwrap_or(i128::MAX) };
+        let mut order: Vec<(i128, i128)> = [0, 1, -1].iter().map(|k| (far(*k, self), *k)).collect();
+        order.sort();
+        for (_, k) in order {
             let t = t.shift(k)?;
             let v = d.plus(&t, -m)?;
             let n = v.times(-1)?;
@@ -236,11 +239,11 @@ fn uses(op: &Op, m: &Machine, all: &[Function], calls: &[(usize, usize)], at: us
 
 pub struct Found { pub body: Body, pub proof: Vec<u8> }
 struct Step { ops: Vec<Op>, len: usize }
-pub struct Scout<'a> { m: &'a Machine, all: Vec<Function>, which: usize, steps: BTreeMap<usize, Step>, live: BTreeMap<usize, u64>, arrivals: Vec<BTreeMap<Key, Arrival>>, finder: Finder, hints: Vec<Hint>, /** Searches after which the scout gives up */ pub limit: u64, trouble: BTreeMap<usize, Refusal>, deep: i64, starts: usize, rich: bool, start: Vec<Sum>, budget: usize, parts: Vec<(Sum, u32)>, /** What stands at fixed places in the stack, and whether it is a register to be given back */ fixed: BTreeMap<i64, bool>, /** Where the stack pointer is rounded down */ pub round: (i64, u32), /** The order in which landings are visited: whoever leads to one comes first, except around circles */ turn: Vec<usize> }
+pub struct Scout<'a> { m: &'a Machine, all: Vec<Function>, which: usize, steps: BTreeMap<usize, Step>, live: BTreeMap<usize, u128>, /** Places in the stack, in the order of their bits. From the start, or from the rounded pointer */ places: Vec<(u8, i64)>, /** Look at everything, even at what seems not to matter */ everything: bool, /** All places a jump goes to */ lands: Vec<usize>, /** Numbers each register is compared with */ limits: BTreeMap<Reg, BTreeSet<i128>>, arrivals: Vec<BTreeMap<Key, Arrival>>, finder: Finder, hints: Vec<Hint>, /** Work after which an attempt is given up */ pub limit: u64, /** By all attempts before */ pub spent: u64, trouble: BTreeMap<usize, Refusal>, deep: i64, starts: usize, rich: bool, start: Vec<Sum>, budget: usize, parts: Vec<(Sum, u32)>, /** What stands at fixed places in the stack, and whether it is a register to be given back */ fixed: BTreeMap<i64, bool>, /** Where the stack pointer is rounded down */ pub round: (i64, u32), /** The order in which landings are visited: whoever leads to one comes first, except around circles */ turn: Vec<usize> }
 
 impl<'a> Scout<'a> {
     pub fn new(m: &'a Machine, all: &[Function], which: usize, hints: Vec<Hint>) -> Self {
-        Scout { m, all: all.to_vec(), which, steps: BTreeMap::new(), live: BTreeMap::new(), arrivals: vec![], finder: Finder { tables: true, ..Default::default() }, hints, limit: 3_000_000, trouble: BTreeMap::new(), deep: 0, starts: 0, rich: false, start: vec![], budget: 0, parts: vec![], fixed: BTreeMap::new(), round: (0, 0), turn: vec![] }
+        Scout { m, all: all.to_vec(), which, steps: BTreeMap::new(), live: BTreeMap::new(), places: vec![], everything: false, lands: vec![], limits: BTreeMap::new(), arrivals: vec![], finder: Finder { tables: true, ..Default::default() }, hints, limit: 3_000_000, spent: 0, trouble: BTreeMap::new(), deep: 0, starts: 0, rich: false, start: vec![], budget: 0, parts: vec![], fixed: BTreeMap::new(), round: (0, 0), turn: vec![] }
     }
     fn body(&self) -> &Body { self.all[self.which].body.as_ref().unwrap() }
     fn body_mut(&mut self) -> &mut Body { self.all[self.which].body.as_mut().unwrap() }
@@ -295,24 +298,130 @@ impl<'a> Scout<'a> {
         b.ends = false;
         self.arrivals = vec![BTreeMap::new(); lands.len()];
         self.finder.shapes = vec![Shape::default(); lands.len()];
-        // Which registers are read later?
-        let has_output = match self.all[self.which].contract.output { Some(Kind::Number(..)) => !self.all[self.which].contract.gives.is_empty(), Some(Kind::Same(_)) => true, _ => false };
+        self.lands = lands.into_iter().collect();
+        for s in self.steps.values() { for op in &s.ops { if let Op::Flags(x, y, ..) = op { for (x, y) in [(x, y), (y, x)] { if x.t[0].1 == 1 && x.t[1].1 == 0 && y.t[0].1 == 0 && y.t[1].1 == 0 { self.limits.entry(x.t[0].0).or_default().insert(y.c as i128 - x.c as i128); } } } } }
+        self.matters();
+        Ok(())
+    }
+
+    /// Which registers and places in the stack have to do with addresses, jumps or divisors, and which only carry data?
+    /// A wrong answer costs a fact, never safety. Bits: registers, then whether the flags are asked for, then places.
+    fn matters(&mut self) {
+        const FLAGS: u128 = 1 << 34;
+        let c = self.all[self.which].contract.clone();
+        let has_output = match c.output { Some(Kind::Number(..)) => !c.gives.is_empty(), Some(Kind::Same(_)) => true, _ => false };
         let calls = self.body().calls.clone();
+        let m = self.m;
+        // Registers at a fixed distance from the stack pointer at the start (0) or from the rounded one (1)
+        type Fixed = [Option<(u8, i64)>; REGS];
+        let mut fixed: BTreeMap<usize, Fixed> = BTreeMap::new();
+        let mut first: Fixed = [None; REGS];
+        first[m.stack as usize] = Some((0, 0));
+        let mut open = vec![(0usize, first)];
+        let find = |f: &Fixed, e: &Lin| match (e.here, e.t) { (false, [(r, 1), (_, 0)]) => f[r as usize].map(|(t, c)| (t, c + e.c)), _ => None };
+        while let Some((mut at, mut f)) = open.pop() {
+            while let Some(s) = self.steps.get(&at) {
+                match fixed.get_mut(&at) {
+                    Some(old) => { let mut new = *old; for (a, b) in new.iter_mut().zip(&f) { if *a != *b { *a = None } } if new == *old { break } *old = new; f = new }
+                    None => { fixed.insert(at, f); }
+                }
+                let mut ends = false;
+                for op in &s.ops {
+                    match op {
+                        Op::Set(r, e, 64) => f[*r as usize] = find(&f, e),
+                        Op::Split(r, e, 64, _, Part::Align) if find(&f, e).is_some() => f[*r as usize] = Some((1, 0)),
+                        Op::Go(to) if !calls.iter().any(|c| c.0 == at) => { open.push((*to as usize, f)); ends = true }
+                        Op::Jump(_, to) => open.push((*to as usize, f)),
+                        Op::Go(_) | Op::Return => ends = true,
+                        _ => { let (_, w) = uses(op, m, &self.all, &calls, at, true); for (r, v) in f.iter_mut().enumerate() { if w >> r & 1 == 1 && r != m.stack as usize { *v = None } } }
+                    }
+                }
+                if ends { break }
+                at += s.len;
+            }
+        }
+        let mut places: Vec<(u8, i64)> = vec![];
+        let mut place = |f: &Fixed, e: &Lin| -> Option<u128> { let p = find(f, e)?; let i = places.iter().position(|q| *q == p).unwrap_or_else(|| { places.push(p); places.len() - 1 }); if i < 90 { Some(1 << (35 + i)) } else { None } };
+        // Every operation with the place in the stack it reads or writes
+        let mut list: BTreeMap<usize, Vec<(Op, Option<u128>)>> = BTreeMap::new();
+        for (&at, s) in &self.steps {
+            let Some(mut f) = fixed.get(&at).copied() else { continue };
+            let l = s.ops.iter().map(|op| {
+                let p = match op { Op::Load(_, a, ..) | Op::Store(a, ..) => place(&f, a), _ => None };
+                match op { Op::Set(r, e, 64) => f[*r as usize] = find(&f, e), Op::Split(r, e, 64, _, Part::Align) if find(&f, e).is_some() => f[*r as usize] = Some((1, 0)), _ => { let (_, w) = uses(op, m, &self.all, &calls, at, true); for (r, v) in f.iter_mut().enumerate() { if w >> r & 1 == 1 && r != m.stack as usize { *v = None } } } }
+                (*op, p)
+            }).collect();
+            list.insert(at, l);
+        }
+        let regs = |e: &Lin| e.t.iter().filter(|t| t.1 != 0).fold(0u128, |v, t| v | 1 << t.0);
+        // Forward: what can be data, read from memory or made of it
+        let mut data: BTreeMap<usize, u128> = BTreeMap::from([(0, 0)]);
+        let mut before: BTreeMap<usize, Vec<u128>> = BTreeMap::new();
         loop {
             let mut changed = false;
-            for (&at, s) in self.steps.iter().rev() {
+            let mut join = |data: &mut BTreeMap<usize, u128>, at: usize, v: u128| { let o = data.get(&at).copied(); if o.is_none_or(|o| o | v != o) { data.insert(at, o.unwrap_or(0) | v); changed = true } };
+            for (&at, l) in &list {
+                let Some(mut d) = data.get(&at).copied() else { continue };
+                let mut ends = false;
+                let each = before.entry(at).or_default();
+                each.clear();
+                for (op, p) in l {
+                    each.push(d);
+                    let mut set = |r: Reg, v: bool| if v { d |= 1 << r } else { d &= !(1 << r) };
+                    match op {
+                        Op::Set(r, e, _) | Op::Split(r, e, ..) | Op::Sign(r, e, ..) | Op::Find(r, e, ..) => { let v = d & regs(e) != 0; if v { d |= 1 << r } else { d &= !(1 << r) } }
+                        Op::Bits(r, x, y, ..) | Op::Times(r, x, y, _) | Op::Pick(r, _, x, y, _) => { let v = d & (regs(x) | regs(y)) != 0; if v { d |= 1 << r } else { d &= !(1 << r) } }
+                        Op::Any(r, _) => set(*r, true),
+                        Op::Load(r, ..) => { let v = p.is_none_or(|p| d & p != 0); if v { d |= 1 << r } else { d &= !(1 << r) } }
+                        Op::Store(_, _, v) => if let Some(p) = p { if v.as_ref().is_none_or(|v| d & regs(v) != 0) { d |= p } else { d &= !p } },
+                        Op::Divide(q, r, x, y, _) => { let v = d & (regs(x) | regs(y)) != 0; for r in [q, r] { if v { d |= 1 << r } else { d &= !(1 << r) } } }
+                        Op::Call(_) => for r in 0..32 { if r != m.stack && !m.kept.contains(&r) { d |= 1 << r } if r == m.output { d &= !(1 << r) } },
+                        Op::Go(to) if !calls.iter().any(|c| c.0 == at) => { join(&mut data, *to as usize, d); ends = true }
+                        Op::Jump(_, to) => join(&mut data, *to as usize, d),
+                        Op::Go(_) | Op::Return => ends = true,
+                        _ => {}
+                    }
+                }
+                if !ends { join(&mut data, at + self.steps[&at].len, d) }
+            }
+            if !changed { break }
+        }
+        // Backward: what matters
+        loop {
+            let mut changed = false;
+            for (&at, l) in list.iter().rev() {
                 let next = |a: usize| self.live.get(&a).copied().unwrap_or(0);
-                let mut v = if s.ops.iter().any(|o| matches!(o, Op::Go(_) | Op::Return)) { 0 } else { next(at + s.len) };
-                for op in s.ops.iter().rev() {
-                    if let Op::Go(to) | Op::Jump(_, to) = op { if !(self.calls(at) && matches!(op, Op::Go(_))) { v |= next(*to as usize) } }
-                    let (r, w) = uses(op, self.m, &self.all, &calls, at, has_output);
-                    v = v & !w | r;
+                let mut v = if l.iter().any(|o| matches!(o.0, Op::Go(_) | Op::Return)) { 0 } else { next(at + self.steps[&at].len) };
+                let each = before.get(&at).cloned().unwrap_or_default();
+                for (k, (op, p)) in l.iter().enumerate().rev() {
+                    let d = each.get(k).copied().unwrap_or(0);
+                    let bit = |r: &Reg| 1u128 << r;
+                    match op {
+                        Op::Set(r, e, _) | Op::Split(r, e, ..) | Op::Sign(r, e, ..) | Op::Find(r, e, ..) => if v & bit(r) != 0 { v = v & !bit(r) | regs(e) },
+                        Op::Any(r, _) => v &= !bit(r),
+                        Op::Bits(r, x, y, ..) | Op::Times(r, x, y, _) => if v & bit(r) != 0 { v = v & !bit(r) | regs(x) | regs(y) },
+                        Op::Pick(r, _, x, y, _) => if v & bit(r) != 0 { v = v & !bit(r) | regs(x) | regs(y) | FLAGS },
+                        Op::Load(r, a, ..) => { let was = v & bit(r) != 0; v &= !bit(r); match p { Some(p) => if was { v |= p }, None => v |= regs(a) } }
+                        Op::Store(a, _, x) => match p { Some(p) => if v & p != 0 { v &= !p; if let Some(x) = x { v |= regs(x) } }, None => v |= regs(a) },
+                        Op::Touch { at, .. } => v |= regs(at),
+                        Op::Atomic(a, _) => v |= regs(a),
+                        // A comparison of nothing but data tells nothing that is needed.
+                        Op::Flags(x, y, ..) => { if v & FLAGS != 0 { let r = regs(x) | regs(y); if r & !d != 0 || r & v != 0 { v |= r } } v &= !FLAGS }
+                        Op::NoFlags => v &= !FLAGS,
+                        Op::Go(to) if !calls.iter().any(|c| c.0 == at) => v |= next(*to as usize),
+                        Op::Jump(_, to) => v |= next(*to as usize) | FLAGS,
+                        Op::Divide(q, r, x, y, _) => { if v & (bit(q) | bit(r)) != 0 { v = v & !bit(q) & !bit(r) | regs(x) } v |= regs(y) }
+                        Op::Zero(x, _) => v |= regs(x),
+                        Op::Span(a, n, ..) => v |= regs(a) | regs(n),
+                        Op::Call(_) | Op::Go(_) | Op::Return => { let (r, w) = uses(op, m, &self.all, &calls, at, has_output); v = v & !(w as u128) & !FLAGS | r as u128 }
+                        Op::Needs(_) => {}
+                    }
                 }
                 if self.live.get(&at) != Some(&v) { self.live.insert(at, v); changed = true }
             }
             if !changed { break }
         }
-        Ok(())
+        self.places = places;
     }
 
     /// Follow one way and note where and how it arrives. Gives the landings reached.
@@ -411,11 +520,26 @@ impl<'a> Scout<'a> {
     }
     fn note(&mut self, c: &mut Checker<Finder>, i: usize, key: Key) {
         let at = c.body.landings[i].at;
-        let live = self.live.get(&at).copied().unwrap_or(0) | 1 << self.m.stack;
+        let live = if self.everything { !0 } else { self.live.get(&at).copied().unwrap_or(0) | 1 << self.m.stack };
         let mut values = BTreeMap::new();
         for r in 0..TEMP { if live >> r & 1 == 1 { if let Some(v) = &c.s.regs[r as usize] { values.insert(Place::Reg(r), v.clone()); } } }
-        for s in &c.s.slots { values.insert(Place::Slot(s.at, s.size), s.value.clone()); }
-        let new = Arrival { values, facts: c.s.facts.clone(), known: HashMap::new(), own: key.0.map_or(0, |f| c.body.landings[f].facts.len()), plain: c.s.facts.len(), stale: false };
+        let zero = c.h.round.map_or(0, |r| r.1);
+        for s in &c.s.slots {
+            let bit = self.places.iter().position(|p| *p == if c.h.round.is_some() && s.at < zero { (1, s.at - zero) } else { (0, s.at) });
+            if self.everything || bit.is_none_or(|b| b >= 90 || live >> (35 + b) & 1 == 1) { values.insert(Place::Slot(s.at, s.size), s.value.clone()); }
+        }
+        // What the facts say about data that nobody asks for only costs time.
+        let own = key.0.map_or(0, |f| c.body.landings[f].facts.len());
+        let first = self.starts + own;
+        let mut near: BTreeSet<u32> = values.values().flat_map(|v| v.t.iter().map(|t| t.0)).filter(|x| *x >= c.h.shared).collect();
+        loop {
+            let n = near.len();
+            for f in &c.s.facts[first.min(c.s.facts.len())..] { if f.t.iter().any(|t| near.contains(&t.0)) { near.extend(f.t.iter().map(|t| t.0).filter(|x| *x >= c.h.shared)) } }
+            if near.len() == n { break }
+        }
+        let facts: Vec<Sum> = c.s.facts.iter().enumerate().filter(|(i, f)| *i < first || f.t.iter().any(|t| t.0 < c.h.shared || near.contains(&t.0))).map(|f| f.1.clone()).collect();
+        let plain = facts.len();
+        let new = Arrival { values, facts, known: HashMap::new(), own, plain, stale: false };
         // Bounds that hold for whole numbers only
         let mut names: Vec<u32> = ((c.h.shared - c.body.parts.len() as u32)..c.h.shared).collect();
         for v in new.values.values() { for t in &v.t { if t.0 >= c.h.shared && !names.contains(&t.0) { names.push(t.0) } } }
@@ -536,7 +660,15 @@ impl<'a> Scout<'a> {
             let (old, times) = shape.facts.get(&f).cloned().unwrap_or((low, 0));
             // A bound that keeps falling has no bottom.
             let times = if low < old { times + 1 } else { times };
-            if times > 3 { shape.dropped.insert(f.clone()); continue }
+            // Before that, the numbers the register is compared with are tried: 0, 1, then 63, because it says 64.
+            if low < old && f.len() == 1 && f[0].1.abs() == 1 {
+                if let Some((Place::Reg(r), off, by)) = names.get(f[0].0.wrapping_sub(shared) as usize) {
+                    let sign = -f[0].1;
+                    let all = self.limits.get(r).into_iter().flatten().filter(|_| off.is_number()).map(|c| sign * (c - off.c).div_euclid(*by)).flat_map(|c| [c - 1, c, c + 1]);
+                    if let Some(t) = all.filter(|c| *c >= -low).min() { low = -t }
+                }
+            }
+            if times > 8 || times > 3 && f.len() > 1 { shape.dropped.insert(f.clone()); continue }
             found.insert(f, (low.min(old), times));
         }
         let changed = new_shape || shape.facts.len() != found.len() || shape.facts.iter().any(|(k, v)| found.get(k).map(|f| f.0) != Some(v.0));
@@ -642,16 +774,10 @@ impl<'a> Scout<'a> {
         self.finder.contracts = self.all.iter().map(|f| f.contract.clone()).collect();
         WORK.set(0);
         let mut r = self.explore();
-        if self.round != (0, 0) { self.body_mut().round = self.round; self.body_mut().parts.clear(); self.reset(); r = self.explore() }
+        if self.round != (0, 0) { self.body_mut().round = self.round; r = self.again(false, false) }
         // Some things will not get better by thinking longer.
         if let Err(e) = &r { if matches!(e.why, Why::Stack | Why::Kept | Why::Permission) && self.finder.lent.is_empty() { return r.map(|_| unreachable!()) } }
-        if r.is_err() {
-            self.rich = true;
-            let parts = std::mem::take(&mut self.body_mut().parts);
-            self.reset();
-            r = self.explore();
-            if r.is_err() { self.rich = false; self.body_mut().parts = parts }
-        }
+        if r.is_err() { r = self.again(true, false) }
         if r.is_err() && !self.finder.lent.is_empty() {
             // A part of the stack is used as memory. Where it starts and ends has to be guessed.
             let round = |x: i64| (x + self.m.entry).div_euclid(16) * 16 - self.m.entry;
@@ -663,14 +789,28 @@ impl<'a> Scout<'a> {
             tries.dedup();
             for t in tries {
                 self.body_mut().locals = t;
-                self.body_mut().parts.clear();
-                self.reset();
-                r = self.explore();
+                r = self.again(false, false);
+                if r.is_err() { r = self.again(true, false) }
                 if r.is_ok() { break }
             }
         }
+        if r.is_err() { r = self.again(true, true) }
         r?;
-        self.finish()
+        let first = self.finish()?;
+        if first.body.ends || self.everything { return Ok(first) }
+        // The end can depend on what was left out.
+        self.all[self.which].body = Some(Body { landings: self.lands.iter().map(|&at| Landing { at, ..Default::default() }).collect(), ends: false, stack: 1 << 20, ..first.body.clone() });
+        self.arrivals = vec![BTreeMap::new(); self.lands.len()];
+        self.finder.shapes = vec![Shape::default(); self.lands.len()];
+        if self.again(false, true).is_ok() { if let Ok(f) = self.finish() { if f.body.ends { return Ok(f) } } }
+        Ok(first)
+    }
+    fn again(&mut self, rich: bool, everything: bool) -> Result<(), Refusal> {
+        (self.rich, self.everything) = (rich, everything);
+        self.spent += WORK.replace(0);
+        self.body_mut().parts.clear();
+        self.reset();
+        self.explore()
     }
     fn calls(&self, at: usize) -> bool { self.body().calls.iter().any(|c| c.0 == at) }
     fn explore(&mut self) -> Result<(), Refusal> {

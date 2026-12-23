@@ -105,11 +105,11 @@ pub fn reason(facts: &[Sum], goal: &Sum) -> Option<Reason> {
 /// First without what makes numbers grow and is mostly not needed: large bounds, large factors. Then with one of them, then with all.
 const ALL: usize = usize::MAX;
 const TRIES: [(i128, i128); 4] = [(1 << 50, 1 << 20), (i128::MAX, 1 << 20), (1 << 50, i128::MAX), (i128::MAX, i128::MAX)];
-thread_local! { /** How many searches so far, as a measure of work that is the same on every machine */ pub static WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
+thread_local! { /** Work done so far, a measure that is the same on every machine */ pub static WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
 /// In small numbers if they fit, in large ones if not.
 fn solve(facts: &[Sum], goal: &Sum, t: (i128, i128), deep: usize) -> Least { whole(facts, goal, t, deep).unwrap_or(Least::Open) }
 /// Nothing: the numbers became too large.
-fn whole(facts: &[Sum], goal: &Sum, (most, factor): (i128, i128), deep: usize) -> Option<Least> { WORK.set(WORK.get() + 1); solve_small(facts, goal, most, factor, deep).or_else(|| solve_large(facts, goal, most, factor, deep)) }
+fn whole(facts: &[Sum], goal: &Sum, (most, factor): (i128, i128), deep: usize) -> Option<Least> { solve_small(facts, goal, most, factor, deep).or_else(|| solve_large(facts, goal, most, factor, deep)) }
 macro_rules! simplex { ($name:ident, $t:ty) => {
 fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) -> Option<Least> {
     // Rows are names, columns are facts. Only what is connected with the goal matters.
@@ -129,6 +129,7 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) 
         if cols.len() == before { break }
     }
     let (m, n) = (rows.len(), cols.len());
+    WORK.set(WORK.get() + 1 + (m * (n + m) / 256) as u64);
     // Every row holds whole numbers and has its own denominator, which keeps them small. Columns: facts, one helper for each
     // row, right side.
     let width = n + m + 1;

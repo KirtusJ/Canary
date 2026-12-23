@@ -36,6 +36,7 @@ fn hint(h: &Json, n: &Named) -> Result<Hint, String> {
 }
 
 pub struct Report { pub name: String, pub refusal: Option<String>, /** Where, and what is missing, in the names of the contract and of registers */ pub at: usize, pub kind: String, pub work: u64, pub time: std::time::Duration }
+thread_local! { static SPENT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
 pub struct Adopted { pub module: Module, pub reports: Vec<Report> }
 
 /// Copies a function and everything it calls out of another module, unless it is there already. Gives its place.
@@ -51,20 +52,21 @@ pub fn bring(to: &mut Module, from: &Module, name: &str) -> Option<usize> {
 }
 
 /// `with`: modules other functions may be taken from.
-pub fn adopt(object: &[u8], c: &Contracts, number: u8, with: &[Module], limit: u64) -> Result<Adopted, String> {
+pub fn adopt(object: &[u8], c: &Contracts, number: u8, with: &[Module], limit: u64, tell: &dyn Fn(&Report, &Module)) -> Result<Adopted, String> {
     let m = machine(number).ok_or("no such machine")?;
     let mut out = Adopted { module: Module { machine: number, ..Default::default() }, reports: vec![] };
     let mut state = vec![0u8; c.list.len()];
-    for i in 0..c.list.len() { one(i, object, c, m, with, limit, &mut state, &mut out); }
+    for i in 0..c.list.len() { one(i, object, c, m, with, limit, &mut state, &mut out, tell); }
     Ok(out)
 }
-fn one(i: usize, object: &[u8], c: &Contracts, m: &'static Machine, with: &[Module], limit: u64, state: &mut [u8], out: &mut Adopted) -> Option<usize> {
+#[allow(clippy::too_many_arguments)]
+fn one(i: usize, object: &[u8], c: &Contracts, m: &'static Machine, with: &[Module], limit: u64, state: &mut [u8], out: &mut Adopted, tell: &dyn Fn(&Report, &Module)) -> Option<usize> {
     let n = &c.list[i];
     let place = |o: &Adopted| o.module.names.iter().position(|x| *x == n.name);
     match state[i] { 2 => return place(out), 1 => return None, _ => state[i] = 1 }
     let start = std::time::Instant::now();
     lp::WORK.set(0);
-    let say = |out: &mut Adopted, at: usize, kind: &str, r: Option<String>| { out.reports.push(Report { name: n.name.clone(), refusal: r, at, kind: kind.into(), work: lp::WORK.get(), time: start.elapsed() }) };
+    let say = |out: &mut Adopted, at: usize, kind: &str, r: Option<String>| { out.reports.push(Report { name: n.name.clone(), refusal: r, at, kind: kind.into(), work: lp::WORK.get() + SPENT.replace(0), time: start.elapsed() }); tell(out.reports.last().unwrap(), &out.module) };
     if c.given[i] {
         out.module.names.push(n.name.clone());
         out.module.functions.push(Function { contract: n.contract.clone(), body: None });
@@ -78,7 +80,7 @@ fn one(i: usize, object: &[u8], c: &Contracts, m: &'static Machine, with: &[Modu
     for (at, name) in &t.calls {
         let own = c.list.iter().position(|x| x.name == *name);
         let found = match own {
-            Some(k) => one(k, object, c, m, with, limit, state, out),
+            Some(k) => one(k, object, c, m, with, limit, state, out, tell),
             None => { let name = OWN.iter().find(|o| o.0 == name).map_or(name.as_str(), |o| o.1); with.iter().find_map(|w| bring(&mut out.module, w, name)) }
         };
         let Some(k) = found else {
@@ -94,7 +96,9 @@ fn one(i: usize, object: &[u8], c: &Contracts, m: &'static Machine, with: &[Modu
     let mut s = Scout::new(m, &all, all.len() - 1, c.hints[i].clone());
     s.limit = limit;
     state[i] = 2;
-    match s.run() {
+    let found = s.run();
+    SPENT.set(s.spent);
+    match found {
         Ok(f) => {
             out.module.names.push(n.name.clone());
             out.module.functions.push(Function { contract: n.contract.clone(), body: Some(f.body) });
