@@ -207,6 +207,8 @@ pub struct State {
     pub facts: Vec<Sum>,
     pub names: u32,
     pub flags: Option<(Sum, Sum, u32, bool)>,
+    /// Quotients that have a name already: of what, by 2^k, which name
+    pub parts: Vec<(Sum, u32, u32)>,
 }
 #[derive(Clone, Debug)]
 pub struct Region { pub base: Sum, pub bytes: Sum, pub element: u32, pub mode: Mode }
@@ -247,7 +249,7 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
     let bytes = |k: &Kind| match k { Kind::Memory { bytes, .. } => number(bytes, false), _ => true };
     if inputs > 64 || c.free > 64 || !c.inputs.iter().all(bytes) || !c.needs.iter().all(|x| number(x, false)) || !c.gives.iter().all(|x| number(x, true)) { return None }
     if let Some(Kind::Memory { .. } | Kind::Number(0..=7 | 9..=15 | 17..=31 | 33..=63 | 65.., _)) = c.output { return None }
-    let mut s = State { regs: vec![None; REGS], slots: Vec::new(), facts: Vec::new(), names: 0, flags: None };
+    let mut s = State { regs: vec![None; REGS], slots: Vec::new(), facts: Vec::new(), names: 0, flags: None, parts: Vec::new() };
     let stack = s.fresh(0, FULL)?;
     s.regs[m.stack as usize] = Some(stack.clone());
     let data = s.fresh(0, FULL)?;
@@ -287,6 +289,7 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
     for (x, k) in &b.parts {
         if *k > 63 || x.t.iter().any(|t| t.0 >= s.names) { return None }
         let q = Sum::name(s.names);
+        s.parts.push((x.clone(), *k, s.names));
         s.names += 1;
         let low = x.plus(&q, -(1 << k))?;
         s.know(low.clone())?;
@@ -368,10 +371,13 @@ impl<'a, H: Helper> Checker<'a, H> {
         let whole = Sum { c: x.c.div_euclid(z), t: x.t.iter().filter(|t| t.1 % z == 0).map(|t| (t.0, t.1 / z)).collect() };
         let open = self.sum(x.plus(&whole, -z))?;
         if open.is_number() { return Ok((whole, open)) }
-        // Perhaps this quotient has a name already.
-        let known = self.body.parts.iter().position(|p| p.1 == k && p.0 == open);
-        let q = Sum::name(known.map_or(self.s.names, |i| self.frame.start.names - (self.body.parts.len() - i) as u32));
-        if known.is_none() { self.s.names = self.some(self.s.names.checked_add(1))? }
+        if let Some(p) = self.s.parts.iter().find(|p| p.1 == k && p.0 == open) {
+            let q = Sum::name(p.2);
+            return Ok((self.sum(whole.add(&q))?, self.sum(open.plus(&q, -z))?));
+        }
+        let q = Sum::name(self.s.names);
+        self.s.parts.push((open.clone(), k, self.s.names));
+        self.s.names = self.some(self.s.names.checked_add(1))?;
         let rest = self.sum(open.plus(&q, -z))?;
         let high = self.sum(Sum::number(z - 1).sub(&rest))?;
         let _ = self.s.know(rest.clone());
@@ -533,6 +539,7 @@ impl<'a, H: Helper> Checker<'a, H> {
         self.s.facts.extend(self.frame.start.facts.iter().cloned());
         self.s.facts.extend(l.facts.iter().cloned().map(Sum::tight));
         self.s.flags = None;
+        self.s.parts.clone_from(&self.frame.start.parts);
         self.s.slots = l.slots.clone();
         for r in &mut self.s.regs { *r = None }
         for (r, v) in &l.regs { self.s.regs[*r as usize] = Some(v.clone()) }
@@ -653,6 +660,12 @@ impl<'a, H: Helper> Checker<'a, H> {
                 let (x, y) = (self.lin(&x)?, self.lin(&y)?);
                 let x = self.exact_or_new(&x, w)?;
                 let y = if x == y { x.clone() } else { self.exact_or_new(&y, w)? };
+                if join == Join::Or && y.is_number() && y.c > 0 {
+                    // Only bits below 2^k are set. If those of x are known, so is the result.
+                    let k = 128 - (y.c as u128).leading_zeros();
+                    let (_, low) = self.split(&x, k)?;
+                    if low.is_number() { let v = self.sum(x.shift((low.c | y.c) - low.c))?; self.put(r, v); return Ok(true) }
+                }
                 let v = self.s.fresh(0, (1 << w) - 1);
                 let v = self.sum(v)?;
                 // and: at most each. or: at least each. or, exclusive or: at most the sum.

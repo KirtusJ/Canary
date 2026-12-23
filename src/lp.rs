@@ -12,7 +12,8 @@ pub fn least(facts: &[Sum], goal: &Sum) -> Least {
         let k = b.1 / a.1;
         if k > 1 { return match least(facts, &one) { Least::Is(v, r) => Least::Is(v.saturating_mul(k).saturating_add(goal.c), r), l => l } }
     }
-    for t in TRIES { match solve(facts, goal, t) { Least::Open => {} l => return l } }
+    // If everything together is too much, what is close to the goal still gives a bound, if not always the best.
+    for deep in [ALL, 2, 1] { for t in TRIES { match solve(facts, goal, t, deep) { Least::Open => {} l => return l } } }
     Least::Open
 }
 /// Does the goal follow without rounding? Such conclusions can be chained: what is left out can still be concluded.
@@ -68,8 +69,9 @@ pub fn reason(facts: &[Sum], goal: &Sum) -> Option<Reason> {
     let good = |r: Reason| if holds(facts, goal, &r) { Some(r) } else { None };
     // Often a single fact is enough.
     for (i, f) in facts.iter().enumerate() { if f.t == goal.t && f.c <= goal.c { return Some(Reason { times: 1, facts: vec![(i as u32, 1)] }) } }
-    for t in TRIES {
-        match solve(facts, goal, t) {
+    // Most reasons are near.
+    for (t, deep) in [(TRIES[0], 1), (TRIES[1], 1)].into_iter().chain(TRIES.iter().map(|t| (*t, ALL))).chain([(TRIES[2], 1), (TRIES[0], 2), (TRIES[1], 2)]) {
+        match solve(facts, goal, t, deep) {
             Least::Is(_, r) | Least::Never(r) => if let Some(r) = good(r) { return Some(r) },
             Least::Open => {}
         }
@@ -86,20 +88,22 @@ pub fn reason(facts: &[Sum], goal: &Sum) -> Option<Reason> {
     good(Reason { times: a.times, facts: all.into_iter().collect() })
 }
 /// First without what makes numbers grow and is mostly not needed: large bounds, large factors. Then with one of them, then with all.
+const ALL: usize = usize::MAX;
 const TRIES: [(i128, i128); 4] = [(1 << 50, 1 << 20), (i128::MAX, 1 << 20), (1 << 50, i128::MAX), (i128::MAX, i128::MAX)];
 /// In small numbers if they fit, in large ones if not.
-fn solve(facts: &[Sum], goal: &Sum, (most, factor): (i128, i128)) -> Least { solve_small(facts, goal, most, factor).or_else(|| solve_large(facts, goal, most, factor)).unwrap_or(Least::Open) }
+fn solve(facts: &[Sum], goal: &Sum, (most, factor): (i128, i128), deep: usize) -> Least { solve_small(facts, goal, most, factor, deep).or_else(|| solve_large(facts, goal, most, factor, deep)).unwrap_or(Least::Open) }
 macro_rules! simplex { ($name:ident, $t:ty) => {
-fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128) -> Option<Least> {
+fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) -> Option<Least> {
     // Rows are names, columns are facts. Only what is connected with the goal matters.
     let mut rows: BTreeMap<u32, usize> = BTreeMap::new();
     for t in &goal.t { let n = rows.len(); rows.entry(t.0).or_insert(n); }
     let mut used = vec![false; facts.len()];
     let mut cols = vec![];
-    loop {
+    for _ in 0..deep {
         let before = cols.len();
+        let near: Vec<u32> = rows.keys().cloned().collect();
         for (i, f) in facts.iter().enumerate() {
-            if used[i] || f.c.abs() >= most || f.t.iter().any(|t| t.1.abs() > most_factor) || !(f.t.iter().any(|t| rows.contains_key(&t.0)) || goal.t.is_empty()) { continue }
+            if used[i] || f.c.abs() >= most || f.t.iter().any(|t| t.1.abs() > most_factor) || !(f.t.iter().any(|t| near.binary_search(&t.0).is_ok()) || goal.t.is_empty()) { continue }
             used[i] = true;
             cols.push(i);
             for t in &f.t { let n = rows.len(); rows.entry(t.0).or_insert(n); }
@@ -124,7 +128,7 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128) -> Option<Lea
     for phase in [m + 1, m] {
         loop {
             turns += 1;
-            if turns > 400 { return Some(Least::Open) }
+            if turns > 400 { return None }
             let column = if turns < 60 { (0..n).filter(|&j| t[phase][j] < 0).min_by_key(|&j| t[phase][j]) } else { (0..n).find(|&j| t[phase][j] < 0) };
             let Some(s) = column else { break };
             let mut row: Option<usize> = None;

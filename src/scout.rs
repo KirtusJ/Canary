@@ -536,8 +536,9 @@ impl<'a> Scout<'a> {
         let bases: Vec<u32> = self.finder.regions.iter().filter_map(|r| r.base.t.first().map(|t| t.0)).collect();
         let mut v: Vec<Sum> = vec![];
         for (_, s) in values {
-            let s = Sum { c: 0, t: s.t.iter().filter(|t| !(bases.contains(&t.0) && t.1 == 1)).cloned().collect() }.tight();
-            if s.t.iter().any(|t| t.0 >= shared) && !v.contains(&s) { v.push(s) }
+            let s = Sum { c: 0, t: s.t.iter().filter(|t| !(bases.contains(&t.0) && t.1 == 1)).cloned().collect() };
+            // As it is, to compare with numbers, and in its own units, to compare with elements.
+            for s in [s.clone().tight(), s] { if s.t.iter().any(|t| t.0 >= shared) && !v.contains(&s) { v.push(s) } }
         }
         for x in 0..self.finder.shapes[i].names.len() as u32 { let s = Sum::name(shared + x); if !v.contains(&s) { v.push(s) } }
         let mut p: Vec<Sum> = self.finder.values.clone();
