@@ -165,8 +165,14 @@ impl Module {
     }
     /// Check everything. An error names the function and the place.
     pub fn check(&self) -> Result<(), (usize, Refusal)> {
+        self.check_on(machine(self.machine).ok_or((0, Refusal { at: 0, why: Why::Contract, goal: None }))?)
+    }
+    /// The same where no byte below the stack pointer is safe: on Windows, and in code that interrupts can meet.
+    pub fn check_bare(&self) -> Result<(), (usize, Refusal)> {
+        self.check_on(&Machine { red: 0, ..*machine(self.machine).ok_or((0, Refusal { at: 0, why: Why::Contract, goal: None }))? })
+    }
+    fn check_on(&self, m: &Machine) -> Result<(), (usize, Refusal)> {
         let none = |f| (f, Refusal { at: 0, why: Why::Contract, goal: None });
-        let m = machine(self.machine).ok_or(none(0))?;
         if self.names.len() != self.functions.len() || self.proofs.len() != self.functions.len() { return Err(none(0)) }
         for (i, f) in self.functions.iter().enumerate() {
             let Some(_) = &f.body else { frame(m, &f.contract, &Body::default()).ok_or(none(i))?; continue };

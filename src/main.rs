@@ -20,7 +20,8 @@ const HELP: &str = "canary: machine code with a contract, checked before it runs
         takes functions out of object files, looks for the reasons, and writes a checked module.
         Of several object files the first that is accepted counts, for each function.
         NAME.bin: only the machine code of one function (--machine x86-64 or arm64)
-  canary check MODULE...                        checks modules and prints their fingerprints
+  canary check MODULE... [--bare]               checks modules and prints their fingerprints. --bare: also that nothing
+                                                below the stack pointer is used, for kernels and interrupts
   canary show MODULE [NAME]                     what is in it, as JSON
   canary call MODULE NAME [ARGUMENTS]           runs a function; arguments are a JSON list
   canary filter MODULE NAME < IN > OUT          runs a function with (in: read u8[n], n, out: write u8[m], m) -> size
@@ -99,9 +100,10 @@ fn run(a: &[String]) -> Result<(), String> {
             if !json { println!("{} of {} accepted, {} bytes, {}", r.reports.len() - refused, r.reports.len(), file.len(), hex(&file[file.len() - 32..])) }
             if refused > 0 { return Err(format!("{refused} refused")) }
         }
-        Some("check") if a.len() > 1 => for p in &a[1..] {
+        Some("check") if a.len() > 1 => for p in sort(&a[1..], &[], &["--bare"])?.1 {
             let t = std::time::Instant::now();
             let m = checked(p)?;
+            if a.iter().any(|x| x == "--bare") { m.check_bare().map_err(|(i, _)| format!("{p}: {} uses the bytes below the stack pointer", m.names[i]))? }
             let f = m.write();
             println!("{p}: {} functions hold, checked in {:?}, {}", m.functions.len(), t.elapsed(), hex(&f[f.len() - 32..]));
         },

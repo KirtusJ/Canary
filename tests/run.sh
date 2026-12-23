@@ -7,9 +7,10 @@ have() { command -v "$1" >/dev/null 2>&1; }
 module() { python3 -c "import $1" 2>/dev/null; }
 title() { printf '\n== %s\n' "$1"; }
 machine=$(uname -m); n=${N:-300000}; [ "$1" = quick ] && n=30000
-cargo build --release --examples --bins -q
+# `processor` holds code for x86-64.
+cargo build --release --bins --example ops --example attack --example hunt --example arm $([ "$machine" = x86_64 ] && echo --example processor) -q
 canary=target/release/canary; x=target/release/examples; d=$(mktemp -d)
-title "the search for reasons"; cargo test --release -q 2>&1 | grep "test result" | sed -n 1p
+title "the search for reasons"; cargo test --release -q --bins 2>&1 | grep "test result" | sed -n 1p
 title "hostile modules and twisted functions"; $x/attack | tail -4
 title "the library holds, on both kinds of processor"; for m in x86-64 x86-64-v3 arm64; do $canary check std/$m.canary; done
 if [ "$machine" = x86_64 ]; then

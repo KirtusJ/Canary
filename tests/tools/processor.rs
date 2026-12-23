@@ -182,7 +182,8 @@ fn main() {
             *count.entry("run").or_default() += 1;
             let mut wrong = String::new();
             if let Some((Some(t), _)) = jump { *count.entry("jumps").or_default() += 1; if (JUMPED == 1) != t { wrong = format!("jumped: {}", JUMPED == 1) } }
-            if FAULT != 0 { wrong = format!("signal {FAULT}") }
+            let fault = FAULT;
+            if fault != 0 { wrong = format!("signal {fault}") }
             else {
                 for i in 0..16 {
                     let v = OUT[i];

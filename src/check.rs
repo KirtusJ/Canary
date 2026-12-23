@@ -93,6 +93,7 @@ pub enum Op {
 }
 
 /// A processor, as far as a function has to know it.
+#[derive(Clone, Copy)]
 pub struct Machine {
     pub stack: Reg,
     /// Registers a function gives back as it found them.

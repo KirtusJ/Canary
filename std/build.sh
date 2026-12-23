@@ -9,5 +9,5 @@ case $1 in
 esac
 flags="-std=gnu11 -O2 -ftree-vectorize -fno-math-errno -ffp-contract=off -ffreestanding -fno-stack-protector -fno-jump-tables -ffunction-sections -fomit-frame-pointer -fno-asynchronous-unwind-tables -Wall -Wextra"
 case $($cc --version | head -1) in *clang*) ;; *) flags="$flags -fno-ipa-ra -fno-ipa-stack-alignment -fno-tree-loop-distribute-patterns -mno-stack-arg-probe"; flags=$(echo "$flags" | sed 's/ -mno-stack-arg-probe//');; esac
-case $1 in v*) flags="$flags -fcf-protection=none";; esac
+case $1 in v*) flags="$flags -fcf-protection=none -mno-red-zone";; esac
 $cc $flags $m -I"$here" -r -nostdlib -o "$2" "$here"/*.c

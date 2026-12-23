@@ -79,6 +79,8 @@ pub fn elf(m: &Module) -> Vec<u8> {
 /// For Windows. The functions keep the calling convention of System V: `canary.h` and Rust's `extern "sysv64"` say so.
 pub fn coff(m: &Module) -> Result<Vec<u8>, String> {
     if m.machine != 1 { return Err("COFF is written for x86-64 only".into()) }
+    // Windows may write below the stack pointer at any time. So everything is checked once more, without those 128 bytes.
+    m.check_bare().map_err(|(i, _)| format!("{} uses the 128 bytes below the stack pointer, which Windows may overwrite. Compile it with -mno-red-zone", m.names[i]))?;
     let mut strings = vec![0u8; 4];
     let mut name = |s: &str, section: bool| -> [u8; 8] {
         let mut n = [0; 8];

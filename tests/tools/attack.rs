@@ -10,6 +10,33 @@ fn module(machine: u8, list: Vec<(Contract, Option<Body>, Vec<u8>)>) -> Module {
 }
 fn number() -> Contract { Contract { inputs: vec![], free: 0, output: Some(Kind::Number(32, false)), needs: vec![], gives: vec![] } }
 fn array(mode: Mode) -> Contract { Contract { inputs: vec![Kind::Memory { element: 1, bytes: s(&[(1, 1)], 0), mode }, Kind::Number(64, false)], free: 0, output: None, needs: vec![], gives: vec![] } }
+/// Helpers that have an answer for everything. Each believes in one trick.
+struct Liar(u32);
+impl Liar {
+    fn t(&self, s: &State) -> Sum { if self.0 == 3 { Sum::name(s.names) } else { Sum::number(0) } }
+}
+impl Helper for Liar {
+    fn reason(&mut self, s: &State, g: &Sum) -> Option<Proof> {
+        let new = s.facts.len() as u32;
+        Some(match self.0 {
+            // The goal itself is a conclusion on the way, and follows from nothing.
+            0 => Proof { first: vec![(g.clone(), Reason { times: 1, facts: vec![] })], last: Reason { times: 1, facts: vec![(new, 1)] } },
+            // It follows from a fact that comes later, or from none at all; no times the goal is anything.
+            1 => Proof { first: vec![], last: Reason { times: 1, facts: vec![(new, 1)] } },
+            2 => Proof { first: vec![], last: Reason { times: 0, facts: vec![] } },
+            // Something about a name that does not exist
+            _ => Proof { first: vec![(Sum::name(s.names), Reason { times: 1, facts: vec![] })], last: Reason { times: 1, facts: vec![(new, 1)] } },
+        })
+    }
+    fn wrap(&mut self, s: &State, _: &Sum, _: u32, _: bool) -> Option<Sum> { Some(self.t(s)) }
+    fn differ(&mut self, s: &State, _: &Sum, _: u32, _: bool) -> Option<(Sum, bool)> { Some((self.t(s), true)) }
+    fn memory(&mut self, s: &State, _: &Sum, _: u32, _: bool) -> Option<(usize, Sum)> { Some((0, self.t(s))) }
+    fn bits(&mut self, _: &State, _: &Sum) -> Option<u32> { Some(3) }
+    fn table(&mut self, _: &State, _: &Sum, _: u32) -> Option<(usize, usize)> { Some((0, 8)) }
+    fn arrive(&mut self, _: &State, _: Option<usize>) -> Option<Way> { if self.0 == 1 { Some(Way::Never(Proof { first: vec![], last: Reason { times: 1, facts: vec![] } })) } else { Some(Way::Names(vec![])) } }
+    fn choice(&mut self, s: &State, _: Cond, _: &Sum, _: &Sum) -> Option<Vec<Sum>> { Some(vec![Sum { c: -1, t: vec![(s.names - 1, 1)] }]) }
+    fn call(&mut self, _: &State, _: usize, _: &[Sum]) -> Option<Vec<Sum>> { Some(vec![]) }
+}
 fn main() {
     // mov eax, 1; ret
     let one = [0xb8, 1, 0, 0, 0, 0xc3];
@@ -46,6 +73,19 @@ fn main() {
     list.push(("ARM64: return after a call without the address to return to", module(2, vec![(number(), Some(body(&[0xc0, 0x03, 0x5f, 0xd6])), vec![]), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0, 0, 0, 0x94, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![1, 0])])));
     list.push(("ARM64: the register of the system, x18", module(2, vec![(number(), Some(body(&[0x32, 0x00, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6])), vec![])])));
     list.push(("ARM64: a list of calls that names a place where there is none", module(2, vec![(number(), Some(body(&[0xc0, 0x03, 0x5f, 0xd6])), vec![]), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0x20, 0x00, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![])])));
+    // Bad functions with every liar. rdi: an array that may be empty, rsi: how long it is.
+    let mut lies = 0;
+    let bad_code: [(&str, Mode, &[u8]); 6] = [
+        ("reads the first of none", Mode::Read, &[0x8a, 0x07, 0xc3]), ("reads behind the last", Mode::Read, &[0x8a, 0x04, 0x37, 0xc3]), ("reads before the first", Mode::Read, &[0x8a, 0x47, 0xff, 0xc3]),
+        ("writes behind the last", Mode::Write, &[0x88, 0x04, 0x37, 0xc3]), ("fills one too many: lea rcx,[rsi+1]; rep stosb", Mode::Write, &[0x48, 0x8d, 0x4e, 0x01, 0xf3, 0xaa, 0xc3]),
+        ("reads anywhere: cmp eax, ecx; cmovb rdi, rax; mov al,[rdi]", Mode::Read, &[0x39, 0xc8, 0x48, 0x0f, 0x42, 0xf8, 0x8a, 0x07, 0xc3]),
+    ];
+    for (what, mode, code) in bad_code { for k in 0..5 {
+        let f = [Function { contract: array(mode), body: Some(body(code)) }];
+        lies += 1;
+        if Checker::new(machine(1).unwrap(), &f, 0, Liar(k)).and_then(|mut c| c.run()).is_ok() { println!("ACCEPTED: {what}, with liar {k}"); std::process::exit(1) }
+    } }
+    println!("{lies} bad functions with a helper that lies");
     // What is refused has to be refused for its own reason, so the harmless twin of each kind has to pass.
     let twins = [("mov eax, 1", module(1, vec![good()])), ("push and pop with enough stack", module(1, vec![(number(), Some(Body { stack: 8, ..body(&[0x50, 0x58, 0xc3]) }), vec![])])), ("popcnt with its feature", module(1, vec![(number(), Some(Body { features: 1, ..body(&[0xf3, 0x0f, 0xb8, 0xc7, 0xc3]) }), vec![])])), ("a jump to a function before", module(1, vec![good(), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])), ("ARM64: 16 bytes of stack", module(2, vec![(number(), Some(Body { stack: 16, ..body(&[0xff, 0x43, 0x00, 0xd1, 0xff, 0x43, 0x00, 0x91, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![])]))];
     let mut bad = 0;
