@@ -54,11 +54,34 @@ f64 canary_sum_f64(const f64 *a, size_t n) { FOLD(v64, f64, ONE, a[i]) }
 f64 canary_dot_f64(const f64 *a, const f64 *b, size_t n) { FOLD(v64, f64, BOTH, a[i] * b[i]) }
 f32 canary_dot_f32(const f32 *a, const f32 *b, size_t n) { FOLD(v32, f32, BOTH, a[i] * b[i]) }
 /* a := a + k · b */
-void canary_add_f32(f32 *R a, const f32 *R b, size_t n, f32 k) { for (size_t i = 0; i < n; i++) a[i] += k * b[i]; }
+void canary_add_f32(f32 *R a, const f32 *R b, size_t n, f32 k) {
+    size_t i = 0;
+#if V3
+    __m256 x = _mm256_set1_ps(k);
+#define STEP(o) _mm256_storeu_ps(a + i + o, _mm256_add_ps(_mm256_loadu_ps(a + i + o), _mm256_mul_ps(x, _mm256_loadu_ps(b + i + o))));
+    if (n >= 32) for (; i <= n - 32; i += 32) { STEP(0) STEP(8) STEP(16) STEP(24) }
+    if (n >= 8) for (; i <= n - 8; i += 8) STEP(0)
+#endif
+    for (; i < n; i++) a[i] += k * b[i];
+}
 /* The smallest and the largest */
 void canary_range_i32(const i32 *R a, size_t n, i32 *R out) {
     i32 low = a[0], high = a[0];
-    for (size_t i = 0; i < n; i++) { low = a[i] < low ? a[i] : low; high = a[i] > high ? a[i] : high; }
+    size_t i = 0;
+#if V3
+    if (n >= 8) {
+        v8 p = load(a + n - 8), q = p, r = p, s = p;
+        if (n >= 16) for (; i <= n - 16; i += 16) { v8 x = load(a + i), y = load(a + i + 8); p = _mm256_min_epi32(p, x); q = _mm256_max_epi32(q, x); r = _mm256_min_epi32(r, y); s = _mm256_max_epi32(s, y); }
+        if (i <= n - 8) { v8 x = load(a + i); p = _mm256_min_epi32(p, x); q = _mm256_max_epi32(q, x); }
+        p = _mm256_min_epi32(p, r); q = _mm256_max_epi32(q, s);
+        __m128i l = _mm_min_epi32(_mm256_castsi256_si128(p), _mm256_extracti128_si256(p, 1)), h = _mm_max_epi32(_mm256_castsi256_si128(q), _mm256_extracti128_si256(q, 1));
+        l = _mm_min_epi32(l, _mm_shuffle_epi32(l, 0x4e)); h = _mm_max_epi32(h, _mm_shuffle_epi32(h, 0x4e));
+        l = _mm_min_epi32(l, _mm_shuffle_epi32(l, 0xb1)); h = _mm_max_epi32(h, _mm_shuffle_epi32(h, 0xb1));
+        out[0] = _mm_cvtsi128_si32(l); out[1] = _mm_cvtsi128_si32(h);
+        return;
+    }
+#endif
+    for (; i < n; i++) { low = a[i] < low ? a[i] : low; high = a[i] > high ? a[i] : high; }
     out[0] = low; out[1] = high;
 }
 /* xoshiro256**: good numbers for simulations, not for secrets. */

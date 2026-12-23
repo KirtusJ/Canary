@@ -42,7 +42,23 @@ void canary_hex_write(const u8 *R a, size_t n, u8 *R out) {
 /* 1 if all were digits, else 0. No branch depends on the digits. */
 int canary_hex_read(const u8 *R a, size_t n, u8 *R out) {
     u32 bad = 0;
-    for (size_t i = 0; i < n; i++) {
+    size_t i = 0;
+#if V3
+    if (n >= 16) {
+        const v8 zero = _mm256_set1_epi8('0'), nine = _mm256_set1_epi8(9), small = _mm256_set1_epi8(32), letter = _mm256_set1_epi8('a'), five = _mm256_set1_epi8(5), ten = _mm256_set1_epi8(10), join = _mm256_set1_epi16(0x0110);
+        v8 good = _mm256_set1_epi8(-1);
+        for (; i <= n - 16; i += 16) {
+            v8 c = load(a + 2 * i), d = _mm256_sub_epi8(c, zero), l = _mm256_sub_epi8(_mm256_or_si256(c, small), letter);
+            v8 isd = _mm256_cmpeq_epi8(_mm256_min_epu8(d, nine), d), isl = _mm256_cmpeq_epi8(_mm256_min_epu8(l, five), l);
+            good = _mm256_and_si256(good, _mm256_or_si256(isd, isl));
+            v8 v = _mm256_maddubs_epi16(_mm256_or_si256(_mm256_and_si256(d, isd), _mm256_and_si256(_mm256_add_epi8(l, ten), isl)), join);
+            v = _mm256_permute4x64_epi64(_mm256_packus_epi16(v, v), 0x08);
+            _mm_storeu_si128((__m128i *)(out + i), _mm256_castsi256_si128(v));
+        }
+        bad = ~(u32)_mm256_movemask_epi8(good) != 0;
+    }
+#endif
+    for (; i < n; i++) {
         u32 v = 0;
         for (size_t j = 0; j < 2; j++) {
             u32 c = a[2 * i + j], d = c - '0', l = (c | 32) - 'a';
@@ -108,21 +124,45 @@ i64 canary_base64_read(const u8 *R a, size_t n, u8 *R out, size_t m) {
 /* Reads digits from the start. Gives how many bytes were read, 0 if there is no number or it does not fit in 64 bits. */
 size_t canary_number_read(const u8 *R a, size_t n, u64 *R out) {
     u64 v = 0;
-    size_t i = 0;
-    for (; i < n; i++) {
-        u32 d = (u32)a[i] - '0';
-        if (d > 9) break;
-        if (v >= 1844674407370955161ull && (v > 1844674407370955161ull || d > 5)) return 0;
+    size_t i = 0, zeros = 0;
+    for (; zeros < n && a[zeros] == '0'; zeros++);
+    /* Nineteen digits always fit. */
+    size_t most = n - zeros < 19 ? n - zeros : 19;
+    for (; i < most; i++) {
+        u32 d = (u32)a[zeros + i] - '0';
+        if (d > 9) { most = 0; break; }
         v = v * 10 + d;
+    }
+    i += zeros;
+    if (most == 19 && i < n) {
+        u32 d = (u32)a[i] - '0';
+        if (d <= 9) {
+            if (v > 1844674407370955161ull || (v == 1844674407370955161ull && d > 5)) return 0;
+            v = v * 10 + d;
+            i++;
+            if (i < n && (u32)a[i] - '0' <= 9) return 0;
+        }
     }
     if (i) out[0] = v;
     return i;
 }
 /* Gives the number of digits. */
 size_t canary_number_write(u64 v, u8 *R out) {
+    static const u8 two[200] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
     size_t k = 1;
-    for (u64 t = v; t >= 10 && k < 20; t /= 10) k++;
-    for (size_t i = k; i > 0; i--) { out[i - 1] = (u8)('0' + v % 10); v /= 10; }
+    for (u64 ten = 10; k < 19 && v >= ten; k++) ten *= 10;
+    if (v >= 10000000000000000000ull) k = 20;
+    size_t i = k;
+    while (v >= 100000000 && i >= 8) {
+        u32 r = (u32)(v % 100000000);
+        v /= 100000000;
+        for (int j = 0; j < 4; j++) { size_t d = r % 100 * 2; r /= 100; out[i - 2 * (size_t)j - 1] = two[d + 1]; out[i - 2 * (size_t)j - 2] = two[d]; }
+        i -= 8;
+    }
+    u32 r = (u32)v;
+    for (; r >= 100 && i >= 2; i -= 2) { size_t d = r % 100 * 2; r /= 100; out[i - 1] = two[d + 1]; out[i - 2] = two[d]; }
+    if (r >= 10 && i >= 2) { size_t d = r % 100 * 2; out[i - 1] = two[d + 1]; out[i - 2] = two[d]; }
+    else if (i >= 1) out[i - 1] = (u8)('0' + r % 10);
     return k;
 }
 /* Reads JSON into a flat list. Each entry has four numbers: kind, from, to, and the entry after everything inside it.

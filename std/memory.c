@@ -75,6 +75,13 @@ int canary_compare(const void *a_, const void *b_, size_t n) {
 #if V3
     if (n >= 32) {
         size_t last = n - 32;
+        if (n >= 128) for (; i <= n - 128; i += 128) {
+            v8 p = _mm256_xor_si256(load(a + i), load(b + i)), q = _mm256_xor_si256(load(a + i + 32), load(b + i + 32));
+            v8 r = _mm256_xor_si256(load(a + i + 64), load(b + i + 64)), s = _mm256_xor_si256(load(a + i + 96), load(b + i + 96));
+            v8 all = _mm256_or_si256(_mm256_or_si256(p, q), _mm256_or_si256(r, s));
+            if (unlikely(!_mm256_testz_si256(all, all))) break;
+        }
+        if (i > last) i = last;
         for (;;) {
             u32 m = ~(u32)_mm256_movemask_epi8(_mm256_cmpeq_epi8(load(a + i), load(b + i)));
             if (unlikely(m)) { size_t k = (size_t)__builtin_ctz(m); return a[i + k] - b[i + k]; }
@@ -84,8 +91,13 @@ int canary_compare(const void *a_, const void *b_, size_t n) {
         }
     }
 #endif
+    if (n >= 16) {
+        /* Two words at once */
+        for (; i <= n - 16; i += 16) if (unlikely((rd64(a + i) ^ rd64(b + i)) | (rd64(a + i + 8) ^ rd64(b + i + 8)))) break;
+    }
     if (n >= 8) {
         size_t last = n - 8;
+        if (i > last) i = last;
         for (;;) {
             u64 x = rd64(a + i), y = rd64(b + i);
             if (unlikely(x != y)) { x = __builtin_bswap64(x); y = __builtin_bswap64(y); return x < y ? -1 : 1; }
@@ -101,7 +113,27 @@ int canary_compare(const void *a_, const void *b_, size_t n) {
 int canary_same(const u8 *a, const u8 *b, size_t n) {
     u64 d = 0;
     size_t i = 0;
-    if (n >= 8) for (; i <= n - 8; i += 8) { d |= rd64(a + i) ^ rd64(b + i); __asm__("" : "+r"(d)); }
+#if V3
+    if (n >= 32) {
+        v8 p = _mm256_xor_si256(load(a + n - 32), load(b + n - 32));
+        if (n >= 128) for (; i <= n - 128; i += 128) {
+            v8 q = _mm256_or_si256(_mm256_xor_si256(load(a + i), load(b + i)), _mm256_xor_si256(load(a + i + 32), load(b + i + 32)));
+            v8 r = _mm256_or_si256(_mm256_xor_si256(load(a + i + 64), load(b + i + 64)), _mm256_xor_si256(load(a + i + 96), load(b + i + 96)));
+            p = _mm256_or_si256(p, _mm256_or_si256(q, r));
+        }
+        for (; i <= n - 32; i += 32) p = _mm256_or_si256(p, _mm256_xor_si256(load(a + i), load(b + i)));
+        return _mm256_testz_si256(p, p);
+    }
+#else
+    if (n >= 16) {
+        b16 p = rd16(a + n - 16) ^ rd16(b + n - 16);
+        for (; i <= n - 16; i += 16) p |= rd16(a + i) ^ rd16(b + i);
+        u64 h[2]; __builtin_memcpy(h, &p, 16);
+        d = h[0] | h[1];
+        return (int)(1 ^ ((d | (0 - d)) >> 63));
+    }
+#endif
+    if (n >= 8) { d = (rd64(a) ^ rd64(b)) | (rd64(a + n - 8) ^ rd64(b + n - 8)); return (int)(1 ^ ((d | (0 - d)) >> 63)); }
     for (; i < n; i++) { d |= (u64)(a[i] ^ b[i]); __asm__("" : "+r"(d)); }
     return (int)(1 ^ ((d | (0 - d)) >> 63));
 }

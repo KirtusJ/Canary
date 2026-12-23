@@ -65,23 +65,35 @@ size_t canary_where_u32(const u32 *R a, size_t n, u32 low, u32 high, u32 *R out)
 }
 /* out[i] = a[which[i]]. Gives how many: fewer than m if a place is not in a. */
 size_t canary_take_u32(const u32 *R a, size_t n, const u32 *R which, size_t m, u32 *R out) {
-    for (size_t i = 0; i < m; i++) { size_t j = which[i]; if (unlikely(j >= n)) return i; out[i] = a[j]; }
+    size_t i = 0;
+    if (m >= 4) for (; i <= m - 4; i += 4) {
+        size_t p = which[i], q = which[i + 1], r = which[i + 2], s = which[i + 3];
+        if (unlikely(p >= n) || unlikely(q >= n) || unlikely(r >= n) || unlikely(s >= n)) break;
+        out[i] = a[p]; out[i + 1] = a[q]; out[i + 2] = a[r]; out[i + 3] = a[s];
+    }
+    for (; i < m; i++) { size_t j = which[i]; if (unlikely(j >= n)) return i; out[i] = a[j]; }
     return m;
 }
 /* sums[group[i]] += values[i]. Gives how many: fewer than n if a group is not below groups. */
 size_t canary_sum_by_u32(const u32 *R values, const u32 *R group, size_t n, u64 *R sums, size_t groups) {
-    for (size_t i = 0; i < n; i++) { size_t j = group[i]; if (unlikely(j >= groups)) return i; sums[j] += values[i]; }
+    size_t i = 0;
+    if (n >= 4) for (; i <= n - 4; i += 4) {
+        size_t p = group[i], q = group[i + 1], r = group[i + 2], s = group[i + 3];
+        if (unlikely(p >= groups) || unlikely(q >= groups) || unlikely(r >= groups) || unlikely(s >= groups)) break;
+        sums[p] += values[i]; sums[q] += values[i + 1]; sums[r] += values[i + 2]; sums[s] += values[i + 3];
+    }
+    for (; i < n; i++) { size_t j = group[i]; if (unlikely(j >= groups)) return i; sums[j] += values[i]; }
     return n;
 }
 /* Both sorted. The pairs of places with the same key, in order. Gives how many pairs; room if there may be more. */
 size_t canary_join_u32(const u32 *R a, size_t n, const u32 *R b, size_t m, u32 *R out, size_t room) {
-    size_t i = 0, j = 0, k = 0, l = 0;
-    /* l runs through the part of b with the key of a[i], which starts at j. */
-    while (i < n && k < room) {
-        if (l < m && b[l] == a[i]) { out[2 * k] = (u32)i; out[2 * k + 1] = (u32)l; k++; l++; continue; }
-        if (l < m && b[l] < a[i]) { l++; j = l; continue; }
+    size_t i = 0, j = 0, k = 0;
+    while (i < n && j < m) {
+        u32 x = a[i], y = b[j];
+        if (x < y) { i++; continue; }
+        if (x > y) { j++; continue; }
+        for (size_t l = j; l < m && b[l] == x; l++) { if (k >= room) return room; out[2 * k] = (u32)i; out[2 * k + 1] = (u32)l; k++; }
         i++;
-        l = j;
     }
     return k;
 }

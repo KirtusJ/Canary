@@ -40,6 +40,7 @@ size_t canary_find_u8(const u8 *a, size_t n, u8 x) {
 size_t canary_count_u8(const u8 *a, size_t n, u8 x) {
     size_t c = 0, i = 0;
 #if V3
+    if (n < 32) goto rest;
     v8 y = _mm256_set1_epi8((char)x), zero = _mm256_setzero_si256(), all = zero;
     while (n - i >= 128) {
         /* 255 rounds before a byte can be full */
@@ -57,6 +58,8 @@ size_t canary_count_u8(const u8 *a, size_t n, u8 x) {
     __m128i h = _mm_add_epi64(_mm256_castsi256_si128(all), _mm256_extracti128_si256(all, 1));
     c = (u64)_mm_extract_epi64(h, 0) + (u64)_mm_extract_epi64(h, 1);
     for (; n - i >= 32; i += 32) c += (size_t)__builtin_popcount((u32)_mm256_movemask_epi8(_mm256_cmpeq_epi8(load(a + i), y)));
+    if (n - i >= 16) { __m128i z = _mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *)(a + i)), _mm_set1_epi8((char)x)); c += (size_t)__builtin_popcount((u32)_mm_movemask_epi8(z)); i += 16; }
+rest:
 #endif
     for (; i < n; i++) c += a[i] == x;
     return c;
