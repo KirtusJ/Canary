@@ -566,7 +566,7 @@ fn shift(c: Code, op: u8, m: Place, k: Option<u32>, w: u32, rex: u8, out: &mut V
         (4, Some(k)) if k < 32.max(w) && k < 63 => { let v = Lin { c: 0, t: [(d.t[0].0, 1 << k), (0, 0)], here: false }; out.push(Op::Flags(v, Lin::number(0), w, false)); write(&c, m, v, w, rex, out)?; return end(c) }
         (5, Some(k)) if k < w => out.push(Op::Split(T, d, w, k, Part::Shift)),
         (7, Some(k)) if k < w => out.push(Op::Split(T, d, w, k, Part::Signed)),
-        (5, None) => { out.extend([Op::Bits(T, d, d, w, Join::And), Op::NoFlags]); write(&c, m, reg(T), w, rex, out)?; return end(c) }
+        (5, None) => { out.extend([Op::Bits(T, d, d, w, Join::Under), Op::NoFlags]); write(&c, m, reg(T), w, rex, out)?; return end(c) }
         _ => { out.extend([Op::Any(T, full(w)), Op::NoFlags]); write(&c, m, reg(T), w, rex, out)?; return end(c) }
     }
     out.push(Op::Flags(reg(T), Lin::number(0), w, false));
@@ -593,13 +593,13 @@ fn vex(mut c: Code, o: u8, out: &mut Vec<Op>) -> Option<usize> {
         out.push(Op::Needs(V3));
         let (g, op) = match (map, o, p66, rep) {
             (3, _, _, _) => (g, Op::Any(g, full(n))),
-            (_, 0xf2, 0, 0) => (g, Op::Bits(g, s, s, n, Join::And)),          // andn
-            (_, 0xf3, 0, 0) => { two((1..4).contains(&(g & 7)) && g < 8)?; let _ = s; (e.v, if g == 2 { Op::Any(e.v, full(n)) } else { Op::Bits(e.v, s, if g == 1 { s.more(-1) } else { s }, n, Join::And) }) } // blsr, blsmsk, blsi
-            (_, 0xf5, 0, 0) => (g, Op::Bits(g, s, s, n, Join::And)),          // bzhi
+            (_, 0xf2, 0, 0) => (g, Op::Bits(g, s, s, n, Join::Under)),          // andn
+            (_, 0xf3, 0, 0) => { two((1..4).contains(&(g & 7)) && g < 8)?; let _ = s; (e.v, if g == 2 { Op::Any(e.v, full(n)) } else { Op::Bits(e.v, s, if g == 1 { s.more(-1) } else { s }, n, if g == 1 { Join::And } else { Join::Under }) }) } // blsr, blsmsk, blsi
+            (_, 0xf5, 0, 0) => (g, Op::Bits(g, s, s, n, Join::Under)),          // bzhi
             (_, 0xf5, 0, 0xf2 | 0xf3) => (g, Op::Any(g, full(n))),            // pdep, pext
             (_, 0xf6, 0, 0xf2) => { two(e.v != RSP)?; out.push(Op::Any(e.v, full(n))); (g, Op::Any(g, full(n))) } // mulx
             (_, 0xf7, 0, 0 | 0xf3) | (_, 0xf7, 1, 0) => (g, Op::Any(g, full(n))), // bextr, sarx, shlx
-            (_, 0xf7, 0, 0xf2) => (g, Op::Bits(g, s, s, n, Join::And)),       // shrx
+            (_, 0xf7, 0, 0xf2) => (g, Op::Bits(g, s, s, n, Join::Under)),       // shrx
             _ => return None,
         };
         two(g != RSP)?;

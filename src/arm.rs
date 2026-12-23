@@ -222,7 +222,7 @@ fn registers(i: u32, out: &mut Vec<Op>) -> Option<()> {
                 2 => out.extend([Op::Divide(T, U, x(rn), x(rm), w, false), Op::Set(d, Lin::reg(T), 64)]),
                 3 | 8 | 10 | 11 => out.push(Op::Any(d, full(w))),
                 // Not above what is shifted
-                9 => out.push(Op::Bits(d, x(rn), x(rn), w, Join::And)),
+                9 => out.push(Op::Bits(d, x(rn), x(rn), w, Join::Under)),
                 16..=23 => { when((o & 3 == 3) == (w == 64))?; out.extend([Op::Needs(CRC), Op::Any(d, full(32))]) }
                 _ => return None,
             }
@@ -248,7 +248,7 @@ fn registers(i: u32, out: &mut Vec<Op>) -> Option<()> {
                 5 if w == 64 => out.extend([Op::Set(T, x(rn), 32), Op::Set(U, x(rm), 32), Op::Times(T, Lin::reg(T), Lin::reg(U), 64)]),
                 2 if w == 64 && !minus && f(10, 5) == 31 => { out.push(Op::Any(d, ALL)); return Some(()) }
                 // The upper half of a product is above neither factor.
-                6 if w == 64 && !minus && f(10, 5) == 31 => { out.push(Op::Bits(d, x(rn), x(rm), 64, Join::And)); return Some(()) }
+                6 if w == 64 && !minus && f(10, 5) == 31 => { out.push(Op::Bits(d, x(rn), x(rm), 64, Join::Under)); return Some(()) }
                 _ => return None,
             }
             out.push(Op::Set(d, plus(ra, k, Lin::reg(T)), w));

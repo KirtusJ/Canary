@@ -2,6 +2,8 @@
 //! usage: processor NUMBER [SEED]        x86-64 Linux with AVX2
 //! Memory is placed so that one byte more, before or behind, would be a fault. If the reader says "reads", it is read-only.
 use canary::{check::*, x86::decode};
+mod model;
+use model::{Val::*, *};
 use std::{arch::global_asm, collections::BTreeMap, ffi::c_void};
 extern "C" {
     fn mmap(a: *mut c_void, n: usize, p: i32, f: i32, d: i32, o: i64) -> *mut c_void;
@@ -58,58 +60,6 @@ static mut FAULT: i32 = 0;
 static mut INSIDE: bool = false;
 static mut WHAT: String = String::new();
 extern "C" fn on_fault(s: i32, _: *mut c_void, ctx: *mut u64) { unsafe { if !INSIDE { eprintln!("the test itself failed {}", *&raw const WHAT); std::process::abort() } FAULT = s; *ctx.add(5 + 16) = leave_ as *const () as u64; } }
-struct Rng(u64);
-impl Rng {
-    fn next(&mut self) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; self.0.wrapping_mul(0x2545F4914F6CDD1D) }
-    fn below(&mut self, n: u64) -> u64 { (self.next() >> 20) % n }
-    fn value(&mut self) -> u64 { let v = self.next(); match self.below(8) { 0 => v & 0xff, 1 => v & 0xffff, 2 => v & 0xffff_ffff, 3 => self.below(4), 4 => (v as i64 >> 56) as u64, 5 => 1 << self.below(64), 6 => (1u64 << self.below(64)).wrapping_sub(1), _ => v } }
-}
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Val { Known(u64), Most(u64) }
-use Val::*;
-fn mask(w: u32) -> u64 { if w >= 64 { u64::MAX } else { (1 << w) - 1 } }
-struct Model<'a> { r: [Val; 34], flags: Option<(Val, Val, u32, bool)>, mem: &'a dyn Fn(u64, u32) -> u64 }
-impl Model<'_> {
-    fn lin(&self, e: &Lin) -> Val {
-        let mut v = (e.c as u64).wrapping_add(if e.here { 0x10_0000_0800 } else { 0 });
-        for (r, k) in e.t { if k != 0 { match self.r[r as usize] { Known(x) => v = v.wrapping_add(x.wrapping_mul(k as u64)), Most(m) => return if k == 1 && e.t.iter().all(|t| t.1 == 0 || t.0 == r) && e.c == 0 { Most(m) } else { Most(u64::MAX) } } } }
-        Known(v)
-    }
-    fn cut(v: Val, w: u32) -> Val { match v { Known(v) => Known(v & mask(w)), Most(m) => Most(m.min(mask(w))) } }
-    fn run(&mut self, ops: &[Op]) {
-        for op in ops {
-            match *op {
-                Op::Set(r, e, w) => self.r[r as usize] = Self::cut(self.lin(&e), w),
-                Op::Any(r, m) => self.r[r as usize] = Most(m),
-                Op::Split(r, e, w, k, p) => self.r[r as usize] = match Self::cut(self.lin(&e), w) {
-                    Known(v) => Known(match p { Part::Shift => v >> k, Part::Low => v & mask(k), Part::Align => v & !mask(k), Part::Signed => ((v << (64 - w)) as i64 >> (64 - w) >> k) as u64 & mask(w) }),
-                    Most(m) => Most(match p { Part::Shift => m >> k, Part::Low => m.min(mask(k)), Part::Align => m, Part::Signed => mask(w) }),
-                },
-                Op::Sign(r, e, w, to) => self.r[r as usize] = match self.lin(&e) { Known(v) => Known(((v << (64 - w)) as i64 >> (64 - w)) as u64 & mask(to)), _ => Most(mask(to)) },
-                Op::Bits(r, a, b, w, j) => self.r[r as usize] = match (Self::cut(self.lin(&a), w), Self::cut(self.lin(&b), w)) {
-                    // The same register twice stands for instructions that only make a number smaller.
-                    (Known(x), Known(y)) if a != b => Known(match j { Join::And => x & y, Join::Or => x | y, Join::Xor => x ^ y }),
-                    (Known(a) | Most(a), Known(b) | Most(b)) => Most(match j { Join::And => a.min(b), _ => a.saturating_add(b).min(mask(w)) }),
-                },
-                Op::Times(r, a, b, w) => self.r[r as usize] = match (self.lin(&a), self.lin(&b)) { (Known(a), Known(b)) => Known(a.wrapping_mul(b) & mask(w)), _ => Most(mask(w)) },
-                Op::Find(r, e, w, d) => self.r[r as usize] = match Self::cut(self.lin(&e), w) { Known(0) => Most(if d { w as u64 } else { u64::MAX }), Known(v) => Most(63 - v.leading_zeros() as u64), _ => Most(mask(w)) },
-                Op::Load(r, a, n, s) => self.r[r as usize] = match self.lin(&a) { Known(a) => { let v = (self.mem)(a, n); let k = 64 - 8 * n; Known(if s == 0 { v } else { ((v << k) as i64 >> k) as u64 & mask(s) }) } _ => Most(u64::MAX) },
-                Op::Flags(a, b, w, f) => self.flags = Some((Self::cut(self.lin(&a), w), Self::cut(self.lin(&b), w), w, f)),
-                Op::NoFlags => self.flags = None,
-                Op::Pick(r, c, a, b, w) => self.r[r as usize] = match self.holds(c) { Some(t) => Self::cut(self.lin(if t { &a } else { &b }), w), None => Most(mask(w)) },
-                Op::Divide(q, r, a, b, w) => { let (x, y) = (Self::cut(self.lin(&a), w), Self::cut(self.lin(&b), w)); if let (Known(x), Known(y)) = (x, y) { self.r[q as usize] = Known(x / y); self.r[r as usize] = Known(x % y) } else { self.r[q as usize] = Most(u64::MAX); self.r[r as usize] = Most(u64::MAX) } }
-                _ => {}
-            }
-        }
-    }
-    fn holds(&self, c: Cond) -> Option<bool> {
-        let (Known(x), Known(y), w, full) = self.flags? else { return None };
-        let s = |v: u64| (v << (64 - w)) as i64;
-        use Cond::*;
-        if !full && !matches!(c, Eq | Ne) { return None }
-        Some(match c { Eq => x == y, Ne => x != y, Below => x < y, BelowEq => x <= y, Above => x > y, AboveEq => x >= y, Less => s(x) < s(y), LessEq => s(x) <= s(y), Greater => s(x) > s(y), GreaterEq => s(x) >= s(y), Minus if y == 0 => s(x) < 0, Plus if y == 0 => s(x) >= 0, _ => return None })
-    }
-}
 fn sample(r: &mut Rng) -> Vec<u8> {
     let mut b = vec![];
     match r.below(10) {
@@ -201,15 +151,17 @@ fn main() {
             let (y, x) = if r.below(4) == 0 { (x, x) } else { (y, x) };
             let d = x.wrapping_sub(y);
             let entry = (x < y) as u64 | ((d == 0) as u64) << 6 | (d >> 63) << 7 | ((x ^ y) & (x ^ d)) >> 63 << 11 | ((d as u8).count_ones() as u64 & 1 ^ 1) << 2 | (x & 15 < y & 15) as u64 * 16;
-            let mut m = Model { r: std::array::from_fn(|i| if i < 16 { Known(regs[i]) } else { Most(u64::MAX) }), flags: Some((Known(x), Known(y), 64, true)), mem: &before };
-            if let Some(Op::Divide(_, _, _, y, w)) = ops.iter().find(|o| matches!(o, Op::Divide(..))) {
+            let mut m = Model::new(std::array::from_fn(|i| if i < 16 { Known(regs[i]) } else { Most(u64::MAX) }), Some((Known(x), Known(y), 64, true)), &before, 0x10_0000_0800);
+            if let Some(Op::Divide(_, _, _, y, w, _)) = ops.iter().find(|o| matches!(o, Op::Divide(..))) {
                 // The divisor may come from memory; skip zeros.
-                let mut t = Model { r: m.r, flags: m.flags, mem: &before };
+                let mut t = Model::new(m.r, m.flags, &before, 0x10_0000_0800);
                 t.run(&ops[..ops.iter().position(|o| matches!(o, Op::Divide(..))).unwrap()]);
                 if !matches!(Model::cut(t.lin(y), *w), Known(v) if v != 0) { continue }
             }
             WHAT = format!("{ops:?} {regs:x?}");
             m.run(&ops);
+            let parts = [page(1), page(5), stack];
+            let was: Vec<Vec<u8>> = parts.iter().map(|p| std::slice::from_raw_parts(*p, 4096).to_vec()).collect();
             if !write { for p in [1, 5] { mprotect(page(p).cast(), 4096, 1); } }
             let code = code.add(2048);
             std::ptr::copy_nonoverlapping(b.as_ptr(), code, len);
@@ -242,6 +194,7 @@ fn main() {
                 for (c, t) in [(Eq, zf), (Ne, !zf), (Below, cf), (AboveEq, !cf), (BelowEq, cf || zf), (Above, !cf && !zf), (Minus, sf), (Plus, !sf), (Less, sf != of), (GreaterEq, sf == of), (LessEq, zf || sf != of), (Greater, !zf && sf == of)] {
                     if m.holds(c).is_some_and(|x| x != t) { wrong += &format!(" {c:?} is {t}") }
                 }
+                for (p, w) in parts.iter().zip(&was) { wrong += &m.memory(*p as u64, w, std::slice::from_raw_parts(*p, 4096)) }
                 let touched = ops.iter().any(|o| matches!(o, Op::Flags(..) | Op::NoFlags));
                 if !touched && (f ^ IN[16]) & 0x8d5 != 0 { wrong += " flags changed" }
             }

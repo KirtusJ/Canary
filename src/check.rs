@@ -41,7 +41,7 @@ impl Cond {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Join { And, Or, Xor }
+pub enum Join { And, Or, Xor, /** Any number that is above neither */ Under }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part { Shift, Low, Align, Signed }
 /// What instructions do, as far as the rules are concerned. Widths are in bits, sizes in bytes.
@@ -56,7 +56,7 @@ pub enum Op {
     Split(Reg, Lin, u32, u32, Part),
     /// r := the lowest w bits of x with their sign, in 32 or 64 bits
     Sign(Reg, Lin, u32, u32),
-    /// r := x and y, x or y, x exclusive or y, bit by bit, both modulo 2^w. `And` also stands for any number above neither
+    /// r := x and y, x or y, x exclusive or y, bit by bit, both modulo 2^w
     Bits(Reg, Lin, Lin, u32, Join),
     Times(Reg, Lin, Lin, u32),
     /// r := the place of a bit that is set in x modulo 2^w. If none is: w, or anything
@@ -778,7 +778,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                 let v = self.s.fresh(0, (1 << w) - 1);
                 let v = self.sum(v)?;
                 // and: at most each. or: at least each. or, exclusive or: at most the sum.
-                let facts = match join { Join::And => vec![x.sub(&v), y.sub(&v)], Join::Or => vec![v.sub(&x), v.sub(&y), x.add(&y).and_then(|s| s.sub(&v))], Join::Xor => vec![x.add(&y).and_then(|s| s.sub(&v))] };
+                let facts = match join { Join::And | Join::Under => vec![x.sub(&v), y.sub(&v)], Join::Or => vec![v.sub(&x), v.sub(&y), x.add(&y).and_then(|s| s.sub(&v))], Join::Xor => vec![x.add(&y).and_then(|s| s.sub(&v))] };
                 for f in facts { let f = self.sum(f)?; let _ = self.s.know(f); }
                 self.put(r, v);
             }
