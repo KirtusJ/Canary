@@ -491,8 +491,9 @@ fn fractions(i: u32, out: &mut Vec<Op>) -> Option<()> {
         match (scalar, u, how) {
             (true, 0, 0) => true,
             (true, ..) => false,
-            (_, 1, _) => q == 1,
-            (_, _, 0 | 1) => k < 3 || q == 1,
+            (_, 1, _) => q == 1 && how & ((1 << k) - 1) == 0,
+            (_, _, 0) => k < 3 || q == 1,
+            (_, _, 1) => f(16, 5) == 1 << k && (k < 3 || q == 1),
             (_, _, 3) => q == 1,
             (_, _, 5) => { when(k < 2 + q)?; return general(out, 32 << q) }
             (_, _, 7) => { when((k == 3) == (q == 1))?; return general(out, 8 << k) }
