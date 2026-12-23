@@ -244,8 +244,8 @@ fn uses(op: &Op, m: &Machine, all: &[Function], calls: &[(usize, usize)], at: us
         Op::Store(a, _, v) => (l(a) | v.as_ref().map_or(0, l), 0),
         Op::Touch { at, .. } => (l(at), 0),
         Op::Atomic(a, _) => (l(a), 0),
-        Op::Flags(x, y, ..) => (l(x) | l(y), 0),
-        Op::Divide(q, r, x, y, _) => (l(x) | l(y), b(*q) | b(*r)),
+        Op::Flags(x, y, ..) | Op::Also(_, x, y, ..) => (l(x) | l(y), 0),
+        Op::Divide(q, r, x, y, _, _) => (l(x) | l(y), b(*q) | b(*r)),
         Op::Zero(x, _) => (l(x), 0),
         Op::Span(a, n, ..) => (l(a) | l(n), 0),
         Op::Call(_) => {
@@ -307,10 +307,10 @@ impl<'a> Scout<'a> {
         let mut clean = code.clone();
         for (&at, s) in &self.steps {
             if at < end { return Err(Self::no(at, Why::Landings)) }
-            clean[end..at].fill(0xcc);
+            clean[end..at].fill(self.m.fill);
             end = at + s.len;
         }
-        clean[end..].fill(0xcc);
+        clean[end..].fill(self.m.fill);
         clean.truncate(end);
         // After a gap nobody falls into the next instruction, so it is reached by a jump and is a landing already.
         let b = self.body_mut();
@@ -397,7 +397,7 @@ impl<'a> Scout<'a> {
                         Op::Any(r, _) => set(*r, true),
                         Op::Load(r, ..) => { let v = p.is_none_or(|p| d & p != 0); if v { d |= 1 << r } else { d &= !(1 << r) } }
                         Op::Store(_, _, v) => if let Some(p) = p { if v.as_ref().is_none_or(|v| d & regs(v) != 0) { d |= p } else { d &= !p } },
-                        Op::Divide(q, r, x, y, _) => { let v = d & (regs(x) | regs(y)) != 0; for r in [q, r] { if v { d |= 1 << r } else { d &= !(1 << r) } } }
+                        Op::Divide(q, r, x, y, _, _) => { let v = d & (regs(x) | regs(y)) != 0; for r in [q, r] { if v { d |= 1 << r } else { d &= !(1 << r) } } }
                         Op::Call(_) => for r in 0..32 { if r != m.stack && !m.kept.contains(&r) { d |= 1 << r } if r == m.output { d &= !(1 << r) } },
                         Op::Go(to) if !calls.iter().any(|c| c.0 == at) => { join(&mut data, *to as usize, d); ends = true }
                         Op::Jump(_, to) => join(&mut data, *to as usize, d),
@@ -430,10 +430,11 @@ impl<'a> Scout<'a> {
                         Op::Atomic(a, _) => v |= regs(a),
                         // A comparison of nothing but data tells nothing that is needed.
                         Op::Flags(x, y, ..) => { if v & FLAGS != 0 { let r = regs(x) | regs(y); if r & !d != 0 || r & v != 0 { v |= r } } v &= !FLAGS }
+                        Op::Also(_, x, y, ..) => if v & FLAGS != 0 { v |= regs(x) | regs(y) },
                         Op::NoFlags => v &= !FLAGS,
                         Op::Go(to) if !calls.iter().any(|c| c.0 == at) => v |= next(*to as usize),
                         Op::Jump(_, to) => v |= next(*to as usize) | FLAGS,
-                        Op::Divide(q, r, x, y, _) => { if v & (bit(q) | bit(r)) != 0 { v = v & !bit(q) & !bit(r) | regs(x) } v |= regs(y) }
+                        Op::Divide(q, r, x, y, _, _) => { if v & (bit(q) | bit(r)) != 0 { v = v & !bit(q) & !bit(r) | regs(x) } v |= regs(y) }
                         Op::Zero(x, _) => v |= regs(x),
                         Op::Span(a, n, ..) => v |= regs(a) | regs(n),
                         Op::Call(_) | Op::Go(_) | Op::Return => { let (r, w) = uses(op, m, &self.all, &calls, at, has_output); v = v & !(w as u128) & !FLAGS | r as u128 }
@@ -505,7 +506,7 @@ impl<'a> Scout<'a> {
                                 // Go on as if it had been allowed: the facts are not complete yet.
                                 let (_, w) = uses(op, self.m, all, &body.calls, at, true);
                                 for r in 0..REGS { if w >> r & 1 == 1 { c.s.regs[r] = None } }
-                                if matches!(op, Op::Call(_)) { c.s.flags = None; c.s.bit = None }
+                                if matches!(op, Op::Call(_)) { c.s.flags = None; c.s.bit = None; c.s.also = None }
                             }
                         }
                     }
@@ -972,8 +973,9 @@ impl<'a> Scout<'a> {
                 at += s.len;
             }
         }
+        let fill = self.m.fill;
         let b = self.body_mut();
-        for (c, a) in b.code.iter_mut().zip(&alive) { if !a { *c = 0xcc } }
+        for (c, a) in b.code.iter_mut().zip(&alive) { if !a { *c = fill } }
     }
     fn record(&mut self) -> Result<(Vec<u8>, Vec<(Option<(usize, usize)>, Option<usize>, Vec<u32>)>), Refusal> {
         let mut finder = std::mem::take(&mut self.finder);

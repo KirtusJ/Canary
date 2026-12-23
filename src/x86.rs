@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 /// System V: arguments in rdi, rsi, rdx, rcx, r8, r9.
 pub static MACHINE: Machine = Machine {
-    stack: 4, kept: &[3, 5, 12, 13, 14, 15], inputs: &[7, 6, 2, 1, 8, 9], output: 0, pushed: 8, red: 128, entry: 8, step: 1, decode,
+    stack: 4, kept: &[3, 5, 12, 13, 14, 15], inputs: &[7, 6, 2, 1, 8, 9], output: 0, pushed: 8, red: 128, entry: 8, step: 1, link: None, level: 1, fill: 0xcc, decode,
 };
 /// What a processor needs beyond the first x86-64: the levels v2 and v3, AES and carry-less products, SHA.
 pub const V2: u32 = 1;
@@ -331,7 +331,7 @@ pub fn decode(b: &[u8], start: usize, out: &mut Vec<Op>) -> Option<usize> {
                     4 | 5 if w > 16 && !lock => { source(&c, m, w, rex, out)?; out.extend([Op::Any(0, full(w)), Op::Any(2, full(w)), Op::NoFlags]); end(c) }
                     6 if w > 16 && !lock => {
                         let v = source(&c, m, w, rex, out)?;
-                        out.extend([Op::Zero(reg(2), w), Op::Divide(0, 2, reg(0), v, w), Op::NoFlags]);
+                        out.extend([Op::Zero(reg(2), w), Op::Divide(0, 2, reg(0), v, w, true), Op::NoFlags]);
                         end(c)
                     }
                     _ => None,
@@ -533,14 +533,7 @@ fn binary(c: Code, op: u8, m: Place, v: Lin, w: u32, lock: bool, rex: u8, out: &
         _ => {
             // and, or, xor
             match (op, bits) {
-                (4, Some(b)) if b & b.wrapping_add(1) == 0 && b != 0 && b != full(w) => out.push(Op::Split(T, d, w, b.count_ones(), Part::Low)),
-                (4, Some(b)) if (!b & full(w)) & (!b & full(w)).wrapping_add(1) == 0 && b != 0 && b != full(w) => out.push(Op::Split(T, d, w, b.trailing_zeros(), Part::Align)),
-                // Some bits in the middle: the lowest a + b bits without the lowest a.
-                (4, Some(b)) if b != 0 && b != full(w) && b >> b.trailing_zeros() & (b >> b.trailing_zeros()).wrapping_add(1) == 0 => {
-                    let a = b.trailing_zeros();
-                    out.extend([Op::Split(U, d, w, a, Part::Low), Op::Split(T, d, w, a + b.count_ones(), Part::Low), Op::Set(T, Lin::two(T, 1, U, -1, 0), 64)])
-                }
-                (4, Some(b)) => out.push(Op::Any(T, b)),
+                (4, Some(b)) => masked(T, d, b, w, out),
                 (4, None) if same => out.push(Op::Set(T, d, w)),
                 (4, None) => out.push(Op::Bits(T, d, v, w, Join::And)),
                 (1, Some(b)) if b == full(w) => out.push(Op::Set(T, Lin::number(-1), w)),
@@ -554,6 +547,16 @@ fn binary(c: Code, op: u8, m: Place, v: Lin, w: u32, lock: bool, rex: u8, out: &
         }
     }
     end(c)
+}
+/// r := those bits of d that the mask b holds
+pub(crate) fn masked(r: Reg, d: Lin, b: u64, w: u32, out: &mut Vec<Op>) {
+    let a = b.trailing_zeros();
+    let run = b != 0 && b != full(w) && b >> a & (b >> a).wrapping_add(1) == 0;
+    if run && a == 0 { out.push(Op::Split(r, d, w, b.count_ones(), Part::Low)) }
+    else if run && a + b.count_ones() == w { out.push(Op::Split(r, d, w, a, Part::Align)) }
+    // Some bits in the middle: the lowest a + b bits without the lowest a.
+    else if run { out.extend([Op::Split(U, d, w, a, Part::Low), Op::Split(T, d, w, a + b.count_ones(), Part::Low), Op::Set(r, Lin::two(T, 1, U, -1, 0), 64)]) }
+    else { out.push(Op::Any(r, b)) }
 }
 fn shift(c: Code, op: u8, m: Place, k: Option<u32>, w: u32, rex: u8, out: &mut Vec<Op>) -> Option<usize> {
     if op == 6 || op == 2 || op == 3 { return None }

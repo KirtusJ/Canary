@@ -59,10 +59,19 @@ fn take_(b: &[u8], name: &str) -> Option<Result<Taken, String>> {
             let to = (start + base + y.1) as i64 + add;
             match (machine, kind) {
                 (62, 2 | 4) => { let d = (to - o as i64) as i32; code.get_mut(o..o + 4)?.copy_from_slice(&d.to_le_bytes()) }
-                // ADRP and the low twelve bits that follow: the pair becomes ADR and no change.
-                (183, 275) => { let w = n(&code, o, 4)? as u32; let d = to - o as i64; let w = 0x1000_0000 | w & 31 | (d as u32 & 3) << 29 | (d as u32 >> 2 & 0x7ffff) << 5; code[o..o + 4].copy_from_slice(&w.to_le_bytes()) }
-                (183, 277) => { let w = n(&code, o, 4)? as u32 & !(0xfff << 10); code[o..o + 4].copy_from_slice(&w.to_le_bytes()) }
-                (183, 278 | 284 | 285 | 286 | 299) => { let w = n(&code, o, 4)? as u32 & !(0xfff << 10); code[o..o + 4].copy_from_slice(&w.to_le_bytes()) }
+                // ADRP finds a page. Here the pages are counted from the start of the data, and ADR finds them wherever the code is.
+                (183, 273 | 274 | 275) => {
+                    let to = if kind == 275 { start as i64 + (to - start as i64 & !4095) } else { to };
+                    let (w, d) = (n(&code, o, 4)? as u32, (to - o as i64) as u32);
+                    let w = if kind == 273 { w & !(0x7ffff << 5) | (d >> 2 & 0x7ffff) << 5 } else { 0x1000_0000 | w & 31 | (d & 3) << 29 | (d >> 2 & 0x7ffff) << 5 };
+                    code[o..o + 4].copy_from_slice(&w.to_le_bytes())
+                }
+                (183, 277 | 278 | 284 | 285 | 286 | 299) => {
+                    let (scale, low) = (match kind { 284 => 1, 285 => 2, 286 => 3, 299 => 4, _ => 0 }, (to - start as i64 & 4095) as u32);
+                    if low & ((1 << scale) - 1) != 0 { return Some(Err(format!("{name} reads data that is not aligned"))) }
+                    let w = n(&code, o, 4)? as u32 & !(0xfff << 10) | low >> scale << 10;
+                    code[o..o + 4].copy_from_slice(&w.to_le_bytes())
+                }
                 _ => return Some(Err(format!("{name} refers to data in a way that is not known ({kind})"))),
             }
         }

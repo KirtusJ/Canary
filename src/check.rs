@@ -33,6 +33,12 @@ impl Cond {
         use Cond::*;
         match self { Eq => Ne, Ne => Eq, Below => AboveEq, AboveEq => Below, Above => BelowEq, BelowEq => Above, Less => GreaterEq, GreaterEq => Less, Greater => LessEq, LessEq => Greater, Minus => Plus, Plus => Minus, Unknown => Unknown }
     }
+    /// Whether these four bits fulfil it: negative, zero, carry (nothing was borrowed), overflow
+    pub fn among(self, bits: u8) -> Option<bool> {
+        use Cond::*;
+        let (n, z, c, v) = (bits & 8 != 0, bits & 4 != 0, bits & 2 != 0, bits & 1 != 0);
+        Some(match self { Eq => z, Ne => !z, Below => !c, AboveEq => c, Above => c && !z, BelowEq => !c || z, Less => n != v, GreaterEq => n == v, Greater => !z && n == v, LessEq => z || n != v, Minus => n, Plus => !n, Unknown => return None })
+    }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Join { And, Or, Xor }
@@ -50,7 +56,7 @@ pub enum Op {
     Split(Reg, Lin, u32, u32, Part),
     /// r := the lowest w bits of x with their sign, in 32 or 64 bits
     Sign(Reg, Lin, u32, u32),
-    /// r := x and y, x or y, x exclusive or y, bit by bit, both modulo 2^w
+    /// r := x and y, x or y, x exclusive or y, bit by bit, both modulo 2^w. `And` also stands for any number above neither
     Bits(Reg, Lin, Lin, u32, Join),
     Times(Reg, Lin, Lin, u32),
     /// r := the place of a bit that is set in x modulo 2^w. If none is: w, or anything
@@ -64,14 +70,16 @@ pub enum Op {
     Atomic(Lin, u32),
     /// The flags hold the comparison of these, or only whether they are equal
     Flags(Lin, Lin, u32, bool),
+    /// If the condition holds, the flags become a comparison, and otherwise these four: negative, zero, carry, overflow
+    Also(Cond, Lin, Lin, u32, bool, u8),
     NoFlags,
     Go(i64),
     /// Goes there if the condition holds. The last operation of an instruction
     Jump(Cond, i64),
     /// r := x if the condition holds, else y, modulo 2^w
     Pick(Reg, Cond, Lin, Lin, u32),
-    /// Quotient and remainder of numbers below 2^w; the divisor must not be 0
-    Divide(Reg, Reg, Lin, Lin, u32),
+    /// Quotient and remainder of numbers below 2^w. The divisor must not be 0, or dividing by 0 gives 0 without a remainder
+    Divide(Reg, Reg, Lin, Lin, u32, bool),
     /// The register must be 0 or the instruction can fail
     Zero(Lin, u32),
     /// Bytes from an address on: how many units, and the size of one
@@ -95,8 +103,14 @@ pub struct Machine {
     pub red: i64,
     /// The stack pointer when a function starts is this more than a multiple of 16.
     pub entry: i64,
-    /// Smallest and largest instruction, and where one can start
+    /// Where an instruction can start
     pub step: usize,
+    /// The register a call leaves the address to return to in
+    pub link: Option<Reg>,
+    /// What the stack pointer has to be a multiple of at any time
+    pub level: i64,
+    /// What stands where nothing runs: it stops the program.
+    pub fill: u8,
     pub decode: fn(&[u8], usize, &mut Vec<Op>) -> Option<usize>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -215,6 +229,10 @@ pub struct State {
     pub plain: Option<bool>,
     /// A condition these flags were asked for, and a number that is 1 if it holds and 0 if not
     pub bit: Option<(Cond, Sum)>,
+    /// The flags hold a comparison only if these facts hold, and otherwise these four bits
+    pub also: Option<(Vec<Sum>, u8)>,
+    /// Divisions made: a quotient, a divisor, and their product
+    pub products: Vec<(Sum, Sum, Sum)>,
     /// Quotients that have a name already: of what, by 2^k, which name
     pub parts: Vec<(Sum, u32, u32)>,
 }
@@ -260,7 +278,7 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
     if inputs > 64 || c.free > 64 || !c.inputs.iter().all(bytes) || !c.needs.iter().all(|x| number(x, false)) || !c.gives.iter().all(|x| number(x, true)) { return None }
     if let Some(Kind::Memory { .. } | Kind::Number(0..=7 | 9..=15 | 17..=31 | 33..=63 | 65.., _)) = c.output { return None }
     if let Some(Kind::Same(i)) = c.output { if !matches!(c.inputs.get(i as usize), Some(Kind::Memory { .. })) { return None } }
-    let mut s = State { regs: vec![None; REGS], slots: Vec::new(), facts: Vec::new(), names: 0, flags: None, plain: None, bit: None, parts: Vec::new() };
+    let mut s = State { regs: vec![None; REGS], slots: Vec::new(), facts: Vec::new(), names: 0, flags: None, plain: None, bit: None, also: None, products: Vec::new(), parts: Vec::new() };
     let stack = s.fresh(0, FULL)?;
     s.regs[m.stack as usize] = Some(stack.clone());
     let data = s.fresh(0, FULL)?;
@@ -460,7 +478,7 @@ impl<'a, H: Helper> Checker<'a, H> {
     /// The stack pointer has moved.
     fn moved(&mut self) -> Done<()> {
         let sp = self.stack()?;
-        if sp > 0 || -sp > self.body.stack { return self.no(Why::Stack) }
+        if sp > 0 || -sp > self.body.stack || sp & (self.m.level - 1) != 0 { return self.no(Why::Stack) }
         // What is below can be overwritten at any time.
         self.s.slots.retain(|s| s.at >= sp - self.m.red);
         Ok(())
@@ -513,6 +531,14 @@ impl<'a, H: Helper> Checker<'a, H> {
 
     /// What a condition tells about two numbers, as facts.
     pub fn learn(&mut self, c: Cond) -> Done<Vec<Sum>> {
+        let Some((before, bits)) = self.s.also.clone() else { return self.told(c) };
+        // If the four bits do not fulfil the condition, both comparisons were made, and both say something.
+        if c.among(bits) != Some(false) { return Ok(Vec::new()) }
+        let mut all = self.told(c)?;
+        all.extend(before);
+        Ok(all)
+    }
+    fn told(&mut self, c: Cond) -> Done<Vec<Sum>> {
         use Cond::*;
         let Some((x, y, w, full)) = self.s.flags.clone() else { return Ok(Vec::new()) };
         let none = Ok(Vec::new());
@@ -610,6 +636,8 @@ impl<'a, H: Helper> Checker<'a, H> {
         self.s.flags = None;
         self.s.plain = None;
         self.s.bit = None;
+        self.s.also = None;
+        self.s.products.clear();
         self.s.parts.clone_from(&self.frame.start.parts);
         self.s.slots = l.slots.clone();
         for r in &mut self.s.regs { *r = None }
@@ -665,6 +693,7 @@ impl<'a, H: Helper> Checker<'a, H> {
         for r in 0..REGS { if r != self.m.stack as usize && !self.m.kept.contains(&(r as u8)) { self.s.regs[r] = None } }
         self.s.flags = None;
         self.s.bit = None;
+        self.s.also = None;
         self.s.slots.retain(|s| s.at >= sp);
         if let Some(Kind::Number(w, signed)) = c.output {
             let low = if signed { -(1 << (w - 1)) } else { 0 };
@@ -755,7 +784,8 @@ impl<'a, H: Helper> Checker<'a, H> {
             }
             Op::Times(r, x, y, w) => {
                 let (x, y) = (self.lin(&x)?, self.lin(&y)?);
-                let v = if y.is_number() { x.times(y.c) } else if x.is_number() { y.times(x.c) } else { None };
+                let known = self.s.products.iter().find(|p| p.0 == x && p.1 == y || p.0 == y && p.1 == x).map(|p| p.2.clone());
+                let v = if known.is_some() { known } else if y.is_number() { x.times(y.c) } else if x.is_number() { y.times(x.c) } else { None };
                 let v = match v { Some(v) if w == 64 => v, Some(v) => self.exact_or_new(&v, w)?, None => { let v = self.s.fresh(0, (1 << w) - 1); self.sum(v)? } };
                 self.put(r, v);
             }
@@ -839,8 +869,14 @@ impl<'a, H: Helper> Checker<'a, H> {
                 if let (Ok(at), true) = (self.reach(&a, size, write, align, false)?, write) { self.forget(at, size as i64) }
             }
             Op::Atomic(a, size) => { let a = self.lin(&a)?; let _ = self.reach(&a, size, true, size, true)?; }
-            Op::Flags(x, y, w, full) => { let (x, y) = (self.lin(&x)?, self.lin(&y)?); self.s.flags = Some((x, y, w, full)); self.s.plain = None; self.s.bit = None }
-            Op::NoFlags => { self.s.flags = None; self.s.plain = None; self.s.bit = None }
+            Op::Flags(x, y, w, full) => { let (x, y) = (self.lin(&x)?, self.lin(&y)?); self.s.flags = Some((x, y, w, full)); self.s.plain = None; self.s.bit = None; self.s.also = None }
+            Op::Also(c, x, y, w, full, bits) => {
+                self.compare(c)?;
+                let before = self.learn(c)?;
+                let (x, y) = (self.lin(&x)?, self.lin(&y)?);
+                self.s.flags = Some((x, y, w, full)); self.s.plain = None; self.s.bit = None; self.s.also = Some((before, bits));
+            }
+            Op::NoFlags => { self.s.flags = None; self.s.plain = None; self.s.bit = None; self.s.also = None }
             // The last call can be a jump: the function called returns for this one.
             Op::Go(_) if self.body.calls.iter().any(|c| c.0 == self.at) => { if self.stack()? != 0 { return self.no(Why::Stack) } self.call(0)?; self.finish()?; return Ok(false) }
             Op::Go(to) => { self.arrive(to)?; return Ok(false) }
@@ -895,12 +931,24 @@ impl<'a, H: Helper> Checker<'a, H> {
                 let x = self.lin(&x)?;
                 match self.exact(&x, w, false)? { Some(v) if v == Sum::number(0) => {} _ => return self.no(Why::Divisor) }
             }
-            Op::Divide(q, r, x, y, w) => {
+            Op::Divide(q, r, x, y, w, stops) => {
                 let (x, y) = (self.lin(&x)?, self.lin(&y)?);
-                let Some(d) = self.exact(&y, w, false)? else { return self.no(Why::Divisor) };
-                let g = self.sum(d.shift(-1))?;
-                self.show(&g)?;
                 let x = self.exact_or_new(&x, w)?;
+                let d = match self.exact(&y, w, false)? {
+                    Some(d) => { let g = self.sum(d.shift(-1))?; if stops || g.is_number() || self.h.reason(&self.s, &g).is_some() { self.show(&g)?; Some(d) } else { None } }
+                    None => None,
+                };
+                let Some(d) = d else {
+                    if stops { return self.no(Why::Divisor) }
+                    // Whatever is divided by, the quotient is not larger.
+                    let a = self.s.fresh(0, (1 << w) - 1);
+                    let a = self.sum(a)?;
+                    let f = self.sum(x.sub(&a))?;
+                    let _ = self.s.know(f);
+                    self.put(q, a);
+                    self.s.regs[r as usize] = None;
+                    return Ok(true);
+                };
                 let a = self.s.fresh(0, (1 << w) - 1);
                 let a = self.sum(a)?;
                 let b = self.s.fresh(0, (1 << w) - 1);
@@ -912,10 +960,12 @@ impl<'a, H: Helper> Checker<'a, H> {
                     let _ = self.s.know(v);
                     let _ = self.s.know(n);
                 }
+                let p = self.sum(x.sub(&b))?;
+                self.s.products.push((a.clone(), d, p));
                 self.put(q, a);
                 self.put(r, b);
             }
-            Op::Call(_) => self.call(self.m.pushed)?,
+            Op::Call(_) => { self.call(self.m.pushed)?; if let Some(r) = self.m.link { self.s.regs[r as usize] = None } }
             Op::Return => { self.finish()?; return Ok(false) }
         }
         Ok(true)
@@ -955,12 +1005,12 @@ impl<'a, H: Helper> Checker<'a, H> {
             if let Some(i) = from {
                 // Between the end of one way and the next landing nothing can run. It holds nothing that could.
                 self.at = covered;
-                if !b.code[covered..b.landings[i].at].iter().all(|b| *b == 0xcc) { return self.no(Why::Padding) }
+                if !b.code[covered..b.landings[i].at].iter().all(|b| *b == self.m.fill) { return self.no(Why::Padding) }
             }
             covered = self.way(from)?;
         }
         self.at = covered;
-        if !b.code[covered..].iter().all(|b| *b == 0xcc) { return self.no(Why::Padding) }
+        if !b.code[covered..].iter().all(|b| *b == self.m.fill) { return self.no(Why::Padding) }
         Ok(())
     }
 }
