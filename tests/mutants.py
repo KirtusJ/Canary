@@ -13,7 +13,7 @@ LIST = [
  (C, 's.is_number() && s.c > -r.times', 's.is_number()', 'the rest of a reason is not looked at'),
  (C, 's.is_number() && s.c > -r.times', 's.is_number() && s.c >= -r.times', 'the rest of a reason may be one too small'),
  (C, 's.is_number() && s.c > -r.times', 's.c > -r.times', 'names may be left over in a reason'),
- (C, 'if !holds(&self.s.facts, fact, r) { return false }', '', 'conclusions on the way are believed'),
+ (C, 'if !self.knows(fact) || !holds(&self.s.facts, fact, r) { return false }', '', 'conclusions on the way are believed'),
  (C, 'if self.follows(&goal, &p) { Ok(()) } else { self.no(Why::WrongReason) }', '{ let _ = self.follows(&goal, &p); Ok(()) }', 'reasons are asked for, but not checked'),
  (C, 'self.show(&offset)?;\n        self.show(&rest)?;\n        if align > 1', 'self.show(&rest)?;\n        if align > 1', 'an address may be below its memory'),
  (C, 'self.show(&offset)?;\n        self.show(&rest)?;\n        if align > 1', 'self.show(&offset)?;\n        if align > 1', 'an address may be above its memory'),

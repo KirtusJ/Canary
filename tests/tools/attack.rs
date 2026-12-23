@@ -34,6 +34,13 @@ fn main() {
     list.push(("a promise to end that is not kept: jmp to itself", module(1, vec![(number(), Some(Body { ends: true, landings: vec![Landing { at: 0, regs: vec![(4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0xeb, 0xfe]) }), vec![1, 0, 1, 0])])));
     list.push(("the same with a number that never falls", module(1, vec![(number(), Some(Body { ends: true, landings: vec![Landing { at: 0, regs: vec![(4, s(&[(0, 1)], 0))], rank: vec![s(&[], 5)], ..Default::default() }], ..body(&[0xeb, 0xfe]) }), vec![1, 0, 1, 0])])));
     list.push(("a landing with a lie: eax is 7", module(1, vec![(number(), Some(Body { landings: vec![Landing { at: 2, regs: vec![(0, s(&[], 7)), (4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0x31, 0xc0, 0xc3]) }), vec![1, 0])])));
+    // mov [rsp-136], rax: further below the stack pointer than the 128 bytes that are safe there
+    list.push(("memory too far below the stack pointer", module(1, vec![(number(), Some(Body { stack: 136, ..body(&[0x48, 0x89, 0x84, 0x24, 0x78, 0xff, 0xff, 0xff, 0xc3]) }), vec![])])));
+    list.push(("a stack pointer lower than is said: sub rsp, 64; add rsp, 64", module(1, vec![(number(), Some(body(&[0x48, 0x83, 0xec, 64, 0x48, 0x83, 0xc4, 64, 0xc3])), vec![])])));
+    // mov [rsp-8], edi (4 bytes) after a full store; then the old value would be believed: push rbx; mov [rsp], eax; pop rbx; ret
+    list.push(("half of a saved register overwritten: push rbx; mov [rsp], eax; pop rbx", module(1, vec![(number(), Some(Body { stack: 8, ..body(&[0x53, 0x89, 0x04, 0x24, 0x5b, 0xc3]) }), vec![])])));
+    // push rbx; pop rax; push rcx; mov rbx, [rsp]: what was popped is gone from below the pointer after a call only, but at once on ARM64
+    list.push(("ARM64: a saved register read from below the stack pointer", module(2, vec![(number(), Some(Body { stack: 16, ..body(&[0xf3, 0x0f, 0x1f, 0xf8, 0xff, 0x43, 0x00, 0x91, 0xf3, 0x03, 0x5f, 0xf8, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![])])));
     list.push(("a system call", module(1, vec![(number(), Some(body(&[0x0f, 0x05, 0xc3])), vec![])])));
     list.push(("ARM64: a stack pointer that is not a multiple of 16", module(2, vec![(number(), Some(Body { stack: 16, ..body(&[0xff, 0x23, 0x00, 0xd1, 0xff, 0x23, 0x00, 0x91, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![])])));
     list.push(("ARM64: return after a call without the address to return to", module(2, vec![(number(), Some(body(&[0xc0, 0x03, 0x5f, 0xd6])), vec![]), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0, 0, 0, 0x94, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![1, 0])])));
@@ -48,6 +55,50 @@ fn main() {
         // The file has to survive being written and read.
         if Module::read(&m.write()).as_ref() != Some(m) { bad += 1; println!("written and read, it is another: {what}") }
     }
+    // Functions that hold, each with one thing twisted. The reasons fit everything else, so only the rule in question can refuse.
+    // A shorter array, a stack or a fact a little too small could by chance be enough; so what is accepted is counted, and looked at.
+    let mut twisted = 0;
+    let std: [&[u8]; 3] = [include_bytes!("../../std/x86-64.canary"), include_bytes!("../../std/x86-64-v3.canary"), include_bytes!("../../std/arm64.canary")];
+    for file in std {
+        let m = Module::read(file).unwrap();
+        if let Err((f, r)) = m.check() { bad += 1; println!("REFUSED: {} of the standard library: {r:?}", m.names[f]); continue }
+        let mut twist = |i: usize, what: String, change: &dyn Fn(&mut Function)| {
+            let mut n = Module { machine: m.machine, names: m.names.clone(), functions: m.functions.clone(), proofs: m.proofs.clone() };
+            change(&mut n.functions[i]);
+            if n.functions[i] == m.functions[i] { return }
+            twisted += 1;
+            // Only this function: the others hold.
+            let mut c = match Checker::new(machine(n.machine).unwrap(), &n.functions, i, Stored(Reader { b: &n.proofs[i], at: 0 })) { Ok(c) => c, Err(_) => return };
+            if c.run().is_ok() { bad += 1; println!("ACCEPTED: {} with {what}", n.names[i]) }
+        };
+        for (i, f) in m.functions.iter().enumerate() {
+            let b = f.body.as_ref().unwrap();
+            // Does it write there at all? A few get memory to write that they only read.
+            for (k, x) in f.contract.inputs.iter().enumerate() {
+                if let Kind::Memory { element, bytes, mode } = x {
+                    let (element, bytes, mode) = (*element, bytes.clone(), *mode);
+                    if mode == Mode::Write { twist(i, format!("input {k} only to be read"), &|f| if let Kind::Memory { mode, .. } = &mut f.contract.inputs[k] { *mode = Mode::Read }); }
+                    // Bytes and aligned words may be shared; these use vectors.
+                    if ["canary_move", "canary_set", "canary_same", "canary_compare", "canary_sum_u32", "canary_dot_f32"].contains(&m.names[i].as_str()) { twist(i, format!("input {k} shared"), &|f| if let Kind::Memory { mode, .. } = &mut f.contract.inputs[k] { *mode = Mode::Shared }); }
+                    if m.names[i] == "canary_add" { twist(i, format!("input {k} not shared"), &|f| if let Kind::Memory { mode, .. } = &mut f.contract.inputs[k] { *mode = Mode::Write }); }
+                    // Only the one who takes out of a queue uses the last of its nine words.
+                    if !(bytes.is_number() && bytes.c == element as i128) && !(m.names[i] == "canary_queue_put" && k == 0) { twist(i, format!("input {k} one element shorter"), &|f| if let Kind::Memory { bytes, .. } = &mut f.contract.inputs[k] { bytes.c -= element as i128 }); }
+                }
+            }
+            for k in 0..f.contract.needs.len() { twist(i, format!("need {k} left out"), &|f| f.contract.needs[k] = Sum::number(0)); }
+            for k in 0..f.contract.gives.len() { twist(i, format!("promise {k} about the result one too strong"), &|f| f.contract.gives[k].c -= 1); }
+            if b.stack > 0 { twist(i, "8 bytes of stack less".into(), &|f| f.body.as_mut().unwrap().stack -= 8); }
+            if b.features != 0 { twist(i, "no features".into(), &|f| f.body.as_mut().unwrap().features = 0); }
+            for k in 0..b.landings.len() {
+                for j in (k % 3..b.landings[k].facts.len()).step_by(3) { let step = 1i128 << 90; twist(i, format!("fact {j} at landing {k} far too strong"), &|f| f.body.as_mut().unwrap().landings[k].facts[j].c -= step); }
+                for j in 0..b.landings[k].regs.len() { twist(i, format!("value {j} at landing {k} one off"), &|f| f.body.as_mut().unwrap().landings[k].regs[j].1.c += 1); }
+                for j in 0..b.landings[k].slots.len() { twist(i, format!("value {j} in the stack at landing {k} one off"), &|f| f.body.as_mut().unwrap().landings[k].slots[j].value.c += 1); }
+            }
+            // Where a number with a name falls there is a circle.
+            if b.landings.iter().any(|l| l.rank.iter().any(|r| !r.is_number())) { twist(i, "all falling numbers constant".into(), &|f| for l in &mut f.body.as_mut().unwrap().landings { l.rank = vec![Sum::number(7)] }); }
+        }
+    }
+    println!("{twisted} functions of the standard library with one thing twisted");
     // The file: there is one way to write a module, and every other byte is refused.
     let file = twins[2].1.write();
     let close = |mut b: Vec<u8>| { let h = sha256(&b); b.extend(h); b };
@@ -63,7 +114,7 @@ fn main() {
     // The one rule everything rests on, against counting: if a reason is taken, the goal has to hold wherever the facts hold.
     let mut x = 0x9E3779B97F4A7C15u64;
     let mut below = |n: i128| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 20) as i128 % n };
-    let (mut taken, mut tried) = (0, 0);
+    let (mut taken, mut tried, before) = (0, 0, bad);
     while taken < 20_000 && tried < 50_000_000 {
         tried += 1;
         let mut sum = |c: i128| { let t: Vec<(u32, i128)> = (0..3).map(|i| (i, below(7) - 3)).filter(|t| t.1 != 0).collect(); Sum { c: below(2 * c + 1) - c, t } };
@@ -81,7 +132,7 @@ fn main() {
         taken += 1;
         let at = |s: &Sum, v: &[i128; 3]| s.c + s.t.iter().map(|t| t.1 * v[t.0 as usize]).sum::<i128>();
         'all: for a in -7..8 { for b in -7..8 { for c in -7..8 { let v = [a, b, c]; if facts.iter().all(|f| at(f, &v) >= 0) && at(&goal, &v) < 0 { bad += 1; println!("ACCEPTED: {goal:?} from {facts:?} by {r:?}, but not at {v:?}"); break 'all } } } }
-        if bad > 20 { break }
+        if bad > before + 20 { break }
     }
     println!("{taken} reasons taken of {tried}, each counted out");
     println!("{} hostile modules, {} harmless ones, {bad} wrong", list.len(), twins.len());
