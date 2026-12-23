@@ -177,9 +177,9 @@ pub trait Helper {
     fn differ(&mut self, s: &State, d: &Sum, w: u32, equal: bool) -> Option<(Sum, bool)>;
     /// Which memory an address is in, and the t of the address
     fn memory(&mut self, s: &State, at: &Sum, size: u32, write: bool) -> Option<(usize, Sum)>;
-    /// Bounds of a table in the data that hold for what is read from it: from, to
     /// k, so that x is above 0 and below 2^k
     fn bits(&mut self, s: &State, x: &Sum) -> Option<u32>;
+    /// The part of the data that is read there: from, to. What stands in it bounds what is read
     fn table(&mut self, s: &State, offset: &Sum, size: u32) -> Option<(usize, usize)>;
     /// Nobody gets here, or what the names of the landing are. No landing: only the first can be said.
     fn arrive(&mut self, s: &State, landing: Option<usize>) -> Option<Way>;
@@ -207,6 +207,10 @@ pub struct State {
     pub facts: Vec<Sum>,
     pub names: u32,
     pub flags: Option<(Sum, Sum, u32, bool)>,
+    /// What the flags hold are the numbers themselves, read without a sign or with one
+    pub plain: Option<bool>,
+    /// A condition these flags were asked for, and a number that is 1 if it holds and 0 if not
+    pub bit: Option<(Cond, Sum)>,
     /// Quotients that have a name already: of what, by 2^k, which name
     pub parts: Vec<(Sum, u32, u32)>,
 }
@@ -249,7 +253,7 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
     let bytes = |k: &Kind| match k { Kind::Memory { bytes, .. } => number(bytes, false), _ => true };
     if inputs > 64 || c.free > 64 || !c.inputs.iter().all(bytes) || !c.needs.iter().all(|x| number(x, false)) || !c.gives.iter().all(|x| number(x, true)) { return None }
     if let Some(Kind::Memory { .. } | Kind::Number(0..=7 | 9..=15 | 17..=31 | 33..=63 | 65.., _)) = c.output { return None }
-    let mut s = State { regs: vec![None; REGS], slots: Vec::new(), facts: Vec::new(), names: 0, flags: None, parts: Vec::new() };
+    let mut s = State { regs: vec![None; REGS], slots: Vec::new(), facts: Vec::new(), names: 0, flags: None, plain: None, bit: None, parts: Vec::new() };
     let stack = s.fresh(0, FULL)?;
     s.regs[m.stack as usize] = Some(stack.clone());
     let data = s.fresh(0, FULL)?;
@@ -385,7 +389,24 @@ impl<'a, H: Helper> Checker<'a, H> {
         Ok((self.sum(whole.add(&q))?, rest))
     }
     fn signed_or_new(&mut self, x: &Sum, w: u32) -> Done<Sum> {
-        match self.exact(x, w, true)? { Some(v) => Ok(v), None => { let v = self.s.fresh(-(1 << (w - 1)), (1 << (w - 1)) - 1); self.sum(v) } }
+        if let Some(v) = self.exact(x, w, true)? { return Ok(v) }
+        let half = 1i128 << (w - 1);
+        if !simple(x) { let v = self.s.fresh(-half, half - 1); return self.sum(v) }
+        // Half a turn on, it is a number without a sign.
+        let x = self.sum(x.shift(half))?;
+        let v = self.split(&x, w)?.1;
+        self.sum(v.shift(-half))
+    }
+    /// Before an order is asked for, both sides become the numbers that are compared.
+    pub fn compare(&mut self, c: Cond) -> Done<()> {
+        use Cond::*;
+        let signed = match c { Below | BelowEq | Above | AboveEq => false, Less | LessEq | Greater | GreaterEq | Minus | Plus => true, _ => return Ok(()) };
+        let Some((x, y, w, full)) = self.s.flags.clone() else { return Ok(()) };
+        if !full || self.s.plain == Some(signed) || matches!(c, Minus | Plus) && y != Sum::number(0) { return Ok(()) }
+        let (x, y) = if signed { (self.signed_or_new(&x, w)?, self.signed_or_new(&y, w)?) } else { (self.exact_or_new(&x, w)?, self.exact_or_new(&y, w)?) };
+        self.s.flags = Some((x, y, w, full));
+        self.s.plain = Some(signed);
+        Ok(())
     }
     fn lin(&mut self, e: &Lin) -> Done<Sum> {
         let mut s = Sum::number(e.c as i128);
@@ -472,14 +493,15 @@ impl<'a, H: Helper> Checker<'a, H> {
             }
             _ if !full => none,
             _ => {
-                let signed = matches!(c, Less | LessEq | Greater | GreaterEq);
-                let Some(x) = self.exact(&x, w, signed)? else { return none };
-                let Some(y) = self.exact(&y, w, signed)? else { return none };
+                if self.s.plain != Some(matches!(c, Less | LessEq | Greater | GreaterEq)) { return none }
                 let (small, large, strict) = match c {
                     Below | Less => (x, y, 1), BelowEq | LessEq => (x, y, 0), Above | Greater => (y, x, 1), _ => (y, x, 0),
                 };
                 let d = self.sum(large.sub(&small))?;
-                Ok(vec![self.sum(d.shift(-strict))?])
+                let mut told = vec![self.sum(d.shift(-strict))?];
+                // Without a sign, what is above something is above 0. This follows from the first, but is asked for often.
+                if self.s.plain == Some(false) && strict == 1 && !small.is_number() && !large.is_number() { told.push(self.sum(large.shift(-1))?) }
+                Ok(told)
             }
         }
     }
@@ -539,6 +561,8 @@ impl<'a, H: Helper> Checker<'a, H> {
         self.s.facts.extend(self.frame.start.facts.iter().cloned());
         self.s.facts.extend(l.facts.iter().cloned().map(Sum::tight));
         self.s.flags = None;
+        self.s.plain = None;
+        self.s.bit = None;
         self.s.parts.clone_from(&self.frame.start.parts);
         self.s.slots = l.slots.clone();
         for r in &mut self.s.regs { *r = None }
@@ -593,6 +617,7 @@ impl<'a, H: Helper> Checker<'a, H> {
         for n in &c.needs { let g = self.sum(own(n, &names))?; self.show(&g)? }
         for r in 0..REGS { if r != self.m.stack as usize && !self.m.kept.contains(&(r as u8)) { self.s.regs[r] = None } }
         self.s.flags = None;
+        self.s.bit = None;
         self.s.slots.retain(|s| s.at >= sp);
         if let Some(Kind::Number(w, signed)) = c.output {
             let low = if signed { -(1 << (w - 1)) } else { 0 };
@@ -759,12 +784,13 @@ impl<'a, H: Helper> Checker<'a, H> {
                 if let (Ok(at), true) = (self.reach(&a, size, write, align, false)?, write) { self.forget(at, size as i64) }
             }
             Op::Atomic(a, size) => { let a = self.lin(&a)?; let _ = self.reach(&a, size, true, size, true)?; }
-            Op::Flags(x, y, w, full) => { let (x, y) = (self.lin(&x)?, self.lin(&y)?); self.s.flags = Some((x, y, w, full)) }
-            Op::NoFlags => self.s.flags = None,
+            Op::Flags(x, y, w, full) => { let (x, y) = (self.lin(&x)?, self.lin(&y)?); self.s.flags = Some((x, y, w, full)); self.s.plain = None; self.s.bit = None }
+            Op::NoFlags => { self.s.flags = None; self.s.plain = None; self.s.bit = None }
             // The last call can be a jump: the function called returns for this one.
             Op::Go(_) if self.body.calls.iter().any(|c| c.0 == self.at) => { if self.stack()? != 0 { return self.no(Why::Stack) } self.call(0)?; self.finish()?; return Ok(false) }
             Op::Go(to) => { self.arrive(to)?; return Ok(false) }
             Op::Jump(c, to) => {
+                self.compare(c)?;
                 let known = self.s.facts.len();
                 let taken = self.learn(c)?;
                 for f in taken { let _ = self.s.know(f); }
@@ -776,11 +802,20 @@ impl<'a, H: Helper> Checker<'a, H> {
             Op::Pick(r, c, x, y, w) => {
                 let (x, y) = (self.lin(&x)?, self.lin(&y)?);
                 let (x, y) = if w == 64 { (x, y) } else { (self.exact_or_new(&x, w)?, self.exact_or_new(&y, w)?) };
-                let v = if x == y { x } else {
+                self.compare(c)?;
+                let (x0, y0) = (x.clone(), y.clone());
+                let asked = match &self.s.bit { Some((b, v)) if *b == c => Some(v.clone()), Some((b, v)) if *b == c.not() => Some(self.sum(Sum::number(1).sub(v))?), _ => None };
+                let v = if x == y { x } else if let (Some(b), true) = (asked, x.is_number() && y.is_number()) {
+                    // The same question has the same answer.
+                    self.sum(y.plus(&b, x.c - y.c))?
+                } else {
                     let new = self.s.names;
                     let v = Sum::name(new);
                     self.s.names = self.some(new.checked_add(1))?;
+                    let numbers = x.is_number() && y.is_number();
+                    if numbers { for f in [v.shift(-x.c.min(y.c)), Sum::number(x.c.max(y.c)).sub(&v)] { let f = self.sum(f)?; let _ = self.s.know(f); } }
                     match self.h.choice(&self.s, c, &x, &y) {
+                        None if numbers => v,
                         None => { let w = self.s.fresh(0, (1 << w) - 1); self.sum(w)? }
                         Some(facts) => {
                             // Each fact holds for both values, each under what the condition says then.
@@ -798,6 +833,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                         }
                     }
                 };
+                if let (Some(d), true) = (x0.sub(&y0), c != Cond::Unknown) { if d.is_number() && d.c.abs() == 1 && self.s.bit.is_none() && self.s.flags.is_some() { let b = self.sum(v.sub(&y0).and_then(|b| b.times(d.c)))?; self.s.bit = Some((c, b)) } }
                 self.put(r, v);
             }
             Op::Zero(x, w) => {

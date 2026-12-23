@@ -3,7 +3,7 @@
 //! It walks the code as the checker does and remembers how each landing was reached. What the arrivals have in common becomes
 //! the shape of the landing: which registers move together, and by how much. Then every simple comparison between the
 //! values there is tried, and those that hold on every arrival are kept, until nothing changes any more.
-use crate::lp::{least, plainly, prove, reason, rounded, Least, WORK};
+use crate::lp::{bounds, least, plainly, prove, reason, rounded, Least, WORK};
 use canary::{check::*, module::Recorded, module::Writer, sum::Sum};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
@@ -21,7 +21,7 @@ pub struct Hint { pub at: usize, pub regs: Vec<(Reg, i128)>, pub names: Vec<(u32
 
 /// Answers questions about the present state. Used while exploring and for the final record.
 #[derive(Default)]
-struct Finder { /** Where in the code, and the landings, for keeping track of what is needed */ now: usize, lands: Vec<usize>, waiting: VecDeque<(Sum, usize, usize)>, uses: Vec<(Option<(usize, usize)>, Option<usize>, Vec<u32>)>, facts_of: Vec<Vec<Sum>>, regions: Vec<Region>, shapes: Vec<Shape>, shared: u32, tables: bool, memo: HashMap<Sum, Proof>, memo_for: Vec<Sum>, values: Vec<Sum> }
+struct Finder { /** Where in the code, and the landings, for keeping track of what is needed */ now: usize, lands: Vec<usize>, waiting: VecDeque<(Sum, usize, usize)>, uses: Vec<(Option<(usize, usize)>, Option<usize>, Vec<u32>)>, facts_of: Vec<Vec<Sum>>, regions: Vec<Region>, shapes: Vec<Shape>, shared: u32, tables: bool, memo: HashMap<Sum, Proof>, memo_for: Vec<Sum>, values: Vec<Sum>, contracts: Vec<Contract>, /** Places in the stack that addresses are counted from */ lent: BTreeSet<i64> }
 impl Finder {
     fn low(&mut self, f: &[Sum], g: &Sum) -> Option<i128> { if g.is_number() { return Some(g.c) } match least(f, g) { Least::Is(v, _) => Some(v), Least::Never(_) => Some(1 << 80), Least::Open => None } }
     fn sure(&mut self, f: &[Sum], g: &Sum) -> bool { if g.is_number() { g.c >= 0 } else { prove(f, g).is_some() } }
@@ -29,19 +29,24 @@ impl Finder {
     fn turn(&mut self, f: &[Sum], x: &Sum, m: i128, low: i128, high: i128) -> Option<Sum> {
         let t = Sum { c: 0, t: x.t.iter().filter(|t| t.1 % m == 0).map(|t| (t.0, t.1 / m)).collect() };
         let rest = x.plus(&t, -m)?;
-        let v = self.low(f, &rest)?;
-        if v >= 1 << 79 { return Some(t) }
-        let k = (v - low).div_euclid(m);
-        let rest = rest.shift(-k * m)?;
-        let up = Sum::number(high).sub(&rest)?;
-        if self.sure(f, &up) { t.shift(k) } else { None }
+        if rest.is_number() { let k = (rest.c - low).div_euclid(m); return if rest.c - k * m <= high { t.shift(k) } else { None } }
+        let mut tried = None;
+        for v in bounds(f, &rest) {
+            let v = match v { Least::Is(v, _) => v, Least::Never(_) => return Some(t), Least::Open => continue };
+            let k = (v - low).div_euclid(m);
+            if tried == Some(k) { continue }
+            tried = Some(k);
+            let up = Sum::number(high).sub(&rest.shift(-k * m)?)?;
+            if self.sure(f, &up) { return t.shift(k) }
+        }
+        None
     }
     /// What a condition tells, computed as the checker will.
     fn told(&mut self, s: &State, c: Cond) -> Vec<Sum> {
         use Cond::*;
         let Some((x, y, w, full)) = s.flags.clone() else { return vec![] };
         let c = match c { Minus if full && y == Sum::number(0) => Less, Plus if full && y == Sum::number(0) => GreaterEq, Minus | Plus => Unknown, c => c };
-        let all = || Some(match c {
+        let mut all = || Some(match c {
             Unknown => vec![],
             Eq | Ne => {
                 let d = y.sub(&x)?;
@@ -52,14 +57,12 @@ impl Finder {
             }
             _ if !full => vec![],
             _ => {
-                let signed = matches!(c, Less | LessEq | Greater | GreaterEq);
-                let x = x.plus(&self.wrap(s, &x, w, signed)?, -(1 << w))?;
-                let y = y.plus(&self.wrap(s, &y, w, signed)?, -(1 << w))?;
                 let (a, b, k) = match c { Below | Less => (x, y, 1), BelowEq | LessEq => (x, y, 0), Above | Greater => (y, x, 1), _ => (y, x, 0) };
-                vec![b.sub(&a)?.shift(-k)?]
+                let mut told = vec![b.sub(&a)?.shift(-k)?];
+                if s.plain == Some(false) && k == 1 && !a.is_number() && !b.is_number() { told.push(b.shift(-1)?) }
+                told
             }
         });
-        let mut all = all;
         all().unwrap_or_default().into_iter().map(Sum::tight).collect()
     }
 }
@@ -99,6 +102,7 @@ impl Helper for Finder {
     }
     fn memory(&mut self, s: &State, at: &Sum, size: u32, _: bool) -> Option<(usize, Sum)> {
         let bases: Vec<u32> = self.regions.iter().filter_map(|r| r.base.t.first().map(|t| t.0)).collect();
+        if at.of(STACK_NAME) == 1 { self.lent.insert(at.c as i64); }
         let mut best = None;
         for (k, r) in self.regions.clone().iter().enumerate() {
             let Some(b) = r.base.t.first() else { continue };
@@ -164,7 +168,27 @@ impl Helper for Finder {
         }
         if out.is_empty() { None } else { Some(out) }
     }
-    fn call(&mut self, _: &State, _: usize, _: &[Sum]) -> Option<Vec<Sum>> { Some(vec![]) }
+    fn call(&mut self, s: &State, f: usize, inputs: &[Sum]) -> Option<Vec<Sum>> {
+        let c = self.contracts[f].clone();
+        let count = c.inputs.len() as u32;
+        (0..c.free).map(|j| {
+            let mut tries = vec![];
+            for (k, base) in c.inputs.iter().zip(inputs) {
+                let Kind::Memory { bytes, mode, .. } = k else { continue };
+                let n = bytes.of(count + j);
+                if n <= 0 || bytes.t.iter().any(|t| t.0 >= count && t.0 != count + j) { continue }
+                // As much as there is behind the address
+                let rest = Sum { c: bytes.c, t: bytes.t.iter().filter(|t| t.0 < count).cloned().collect() }.replace(|x| inputs.get(x as usize).cloned())?;
+                let (i, t) = self.memory(s, base, 0, *mode == Mode::Write)?;
+                let r = &self.regions[i];
+                let have = r.bytes.sub(&base.sub(&r.base)?.plus(&t, -(1 << 64))?)?.sub(&rest)?;
+                if have.t.iter().all(|t| t.1 % n == 0) { tries.push(Sum { c: have.c.div_euclid(n), t: have.t.iter().map(|t| (t.0, t.1 / n)).collect() }) }
+            }
+            if tries.is_empty() { return Some(Sum::number(0)) }
+            // The smallest fits everywhere.
+            Some(tries.iter().find(|a| tries.iter().all(|b| b.sub(a).is_some_and(|d| self.sure(&s.facts, &d)))).unwrap_or(&tries[0]).clone())
+        }).collect()
+    }
 }
 impl Finder {
     fn used(&mut self, what: Option<(usize, usize)>, p: &Proof) {
@@ -203,17 +227,19 @@ fn uses(op: &Op, m: &Machine, all: &[Function], calls: &[(usize, usize)], at: us
             (read, (0..32).filter(|r| *r != m.stack && !m.kept.contains(r)).fold(0, |v, r| v | b(r)))
         }
         Op::Return => (m.kept.iter().fold(b(m.stack) | if has_output { b(m.output) } else { 0 }, |v, r| v | b(*r)), 0),
+        // The last call as a jump
+        Op::Go(_) if calls.iter().any(|c| c.0 == at) => (uses(&Op::Call(0), m, all, calls, at, false).0 | m.kept.iter().fold(b(m.stack), |v, r| v | b(*r)), 0),
         Op::NoFlags | Op::Needs(_) | Op::Go(_) | Op::Jump(..) => (0, 0),
     }
 }
 
 pub struct Found { pub body: Body, pub proof: Vec<u8> }
 struct Step { ops: Vec<Op>, len: usize }
-pub struct Scout<'a> { m: &'a Machine, all: Vec<Function>, which: usize, steps: BTreeMap<usize, Step>, live: BTreeMap<usize, u64>, arrivals: Vec<BTreeMap<Key, Arrival>>, finder: Finder, hints: Vec<Hint>, /** Searches after which the scout gives up */ pub limit: u64, trouble: BTreeMap<usize, Refusal>, deep: i64, starts: usize, start: Vec<Sum>, budget: usize, parts: Vec<(Sum, u32)>, /** The order in which landings are visited: whoever leads to one comes first, except around circles */ turn: Vec<usize> }
+pub struct Scout<'a> { m: &'a Machine, all: Vec<Function>, which: usize, steps: BTreeMap<usize, Step>, live: BTreeMap<usize, u64>, arrivals: Vec<BTreeMap<Key, Arrival>>, finder: Finder, hints: Vec<Hint>, /** Searches after which the scout gives up */ pub limit: u64, trouble: BTreeMap<usize, Refusal>, deep: i64, starts: usize, rich: bool, start: Vec<Sum>, budget: usize, parts: Vec<(Sum, u32)>, /** What stands at fixed places in the stack, and whether it is a register to be given back */ fixed: BTreeMap<i64, bool>, /** The order in which landings are visited: whoever leads to one comes first, except around circles */ turn: Vec<usize> }
 
 impl<'a> Scout<'a> {
     pub fn new(m: &'a Machine, all: &[Function], which: usize, hints: Vec<Hint>) -> Self {
-        Scout { m, all: all.to_vec(), which, steps: BTreeMap::new(), live: BTreeMap::new(), arrivals: vec![], finder: Finder { tables: true, ..Default::default() }, hints, limit: 3_000_000, trouble: BTreeMap::new(), deep: 0, starts: 0, start: vec![], budget: 0, parts: vec![], turn: vec![] }
+        Scout { m, all: all.to_vec(), which, steps: BTreeMap::new(), live: BTreeMap::new(), arrivals: vec![], finder: Finder { tables: true, ..Default::default() }, hints, limit: 3_000_000, trouble: BTreeMap::new(), deep: 0, starts: 0, rich: false, start: vec![], budget: 0, parts: vec![], fixed: BTreeMap::new(), turn: vec![] }
     }
     fn body(&self) -> &Body { self.all[self.which].body.as_ref().unwrap() }
     fn body_mut(&mut self) -> &mut Body { self.all[self.which].body.as_mut().unwrap() }
@@ -232,6 +258,7 @@ impl<'a> Scout<'a> {
                 let mut ends = false;
                 for op in &ops {
                     match *op {
+                        Op::Go(_) if self.calls(at) => ends = true,
                         Op::Go(to) | Op::Jump(_, to) => {
                             if to < 0 || to >= code.len() as i64 { return Err(Self::no(at, Why::Leaves)) }
                             lands.insert(to as usize);
@@ -276,7 +303,7 @@ impl<'a> Scout<'a> {
                 let next = |a: usize| self.live.get(&a).copied().unwrap_or(0);
                 let mut v = if s.ops.iter().any(|o| matches!(o, Op::Go(_) | Op::Return)) { 0 } else { next(at + s.len) };
                 for op in s.ops.iter().rev() {
-                    if let Op::Go(to) | Op::Jump(_, to) = op { v |= next(*to as usize) }
+                    if let Op::Go(to) | Op::Jump(_, to) = op { if !(self.calls(at) && matches!(op, Op::Go(_))) { v |= next(*to as usize) } }
                     let (r, w) = uses(op, self.m, &self.all, &calls, at, has_output);
                     v = v & !w | r;
                 }
@@ -316,8 +343,9 @@ impl<'a> Scout<'a> {
             let (ops, len) = (ops.clone(), *len);
             for op in &ops {
                 match *op {
-                    Op::Go(to) => { let i = find(to as usize); self.note(&mut c, i, (from, at, true)); reached.push(i); break 'way }
+                    Op::Go(to) if !body.calls.iter().any(|c| c.0 == at) => { let i = find(to as usize); self.note(&mut c, i, (from, at, true)); reached.push(i); break 'way }
                     Op::Jump(cond, to) => {
+                        let _ = c.compare(cond);
                         let known = c.s.facts.len();
                         let f = c.learn(cond).unwrap_or_default();
                         let told = !f.is_empty();
@@ -330,7 +358,7 @@ impl<'a> Scout<'a> {
                         for f in f { let _ = c.s.know(f); }
                         if told && c.h.dead(&c.s) { break 'way }
                     }
-                    Op::Return => { if let Err(e) = c.step(op) { self.trouble.insert(at, e); } else { self.trouble.remove(&at); } break 'way }
+                    Op::Return | Op::Go(_) => { self.depth(&c, op, all, body, at); if let Err(e) = c.step(op) { self.trouble.insert(at, e); } else { self.trouble.remove(&at); } break 'way }
                     _ => {
                         if let Op::Split(_, e, w, k, part) = op { self.part(&mut c, e, *w, *k, *part) }
                         match c.step(op) {
@@ -340,7 +368,7 @@ impl<'a> Scout<'a> {
                                 // Go on as if it had been allowed: the facts are not complete yet.
                                 let (_, w) = uses(op, self.m, all, &body.calls, at, true);
                                 for r in 0..REGS { if w >> r & 1 == 1 { c.s.regs[r] = None } }
-                                if matches!(op, Op::Call(_)) { c.s.flags = None }
+                                if matches!(op, Op::Call(_)) { c.s.flags = None; c.s.bit = None }
                             }
                         }
                     }
@@ -368,11 +396,12 @@ impl<'a> Scout<'a> {
         let own = |s: &Sum| s.sub(&Sum::name(STACK_NAME)).filter(|s| s.is_number()).map(|s| s.c as i64);
         let Some(sp) = c.s.regs[self.m.stack as usize].as_ref().and_then(own) else { return };
         self.deep = self.deep.max(-sp).max(-body.locals.0);
-        if let Op::Call(_) = op {
+        if let Op::Call(_) | Op::Go(_) = op {
+            let pushed = if let Op::Go(_) = op { 0 } else { self.m.pushed };
             let f = body.calls.iter().find(|c| c.0 == at).map_or(4096, |c| all[c.1].body.as_ref().map_or(4096, |b| b.stack));
-            self.deep = self.deep.max(-sp + self.m.pushed + f);
+            self.deep = self.deep.max(-sp + pushed + f);
         }
-        for s in &c.s.slots { self.deep = self.deep.max(-s.at) }
+        for s in &c.s.slots { self.deep = self.deep.max(-s.at); *self.fixed.entry(s.at).or_insert(false) |= s.value.t.len() == 1 && s.value.c == 0 && (2..2 + self.m.kept.len() as u32).contains(&s.value.t[0].0) }
         // Below the stack pointer, on machines that allow it
         if let Op::Store(..) | Op::Load(..) | Op::Touch { .. } = op { if self.m.red > 0 && sp > -self.m.red { let e = match op { Op::Store(e, ..) | Op::Load(_, e, ..) => *e, Op::Touch { at, .. } => *at, _ => return }; let mut v = Some(Sum::number(e.c as i128)); for (r, k) in e.t { if k != 0 { v = v.and_then(|v| v.plus(c.s.regs[r as usize].as_ref()?, k as i128)) } } if let Some(o) = v.as_ref().and_then(own) { if o < 0 { self.deep = self.deep.max(-o) } } } }
     }
@@ -553,6 +582,15 @@ impl<'a> Scout<'a> {
                 for &k in &factors { if k != 1 && a.t.len() + b.t.len() > 2 { continue } add(a.times(k).and_then(|a| a.sub(b))); add(b.plus(a, -k)); if k != 1 { add(a.plus(b, -k)); add(b.times(k).and_then(|b| b.sub(a))) } }
             }
         }
+        // One against two others: k = i + j. Many, so only if it does not work without.
+        if self.rich {
+            for a in &v { for (n, b) in v.iter().enumerate() { for c in v[n + 1..].iter().chain(&p) {
+                if a == b || a == c || b == c || a.t.len() + b.t.len() + c.t.len() > 4 { continue }
+                let d = b.add(c).and_then(|s| s.sub(a));
+                add(d.clone());
+                add(d.and_then(|d| d.times(-1)));
+            } } }
+        }
         // Facts of the arrivals, said in the names of the landing where that is possible.
         for (names, facts) in ways.iter().zip(facts) {
             let mut back: BTreeMap<u32, Sum> = BTreeMap::new();
@@ -592,19 +630,52 @@ impl<'a> Scout<'a> {
 
     pub fn run(mut self) -> Result<Found, Refusal> {
         self.read()?;
+        self.finder.contracts = self.all.iter().map(|f| f.contract.clone()).collect();
         WORK.set(0);
+        let mut r = self.explore();
+        if r.as_ref().is_err_and(|e| e.why == Why::NotShown) {
+            self.rich = true;
+            let parts = std::mem::take(&mut self.body_mut().parts);
+            self.reset();
+            r = self.explore();
+            if r.is_err() { self.rich = false; self.body_mut().parts = parts }
+        }
+        if r.is_err() && !self.finder.lent.is_empty() {
+            // A part of the stack is used as memory. Where it starts and ends has to be guessed.
+            let round = |x: i64| (x + self.m.entry).div_euclid(16) * 16 - self.m.entry;
+            let (low, high) = (*self.finder.lent.first().unwrap(), *self.finder.lent.last().unwrap());
+            let above = |any: bool| self.fixed.iter().find(|f| *f.0 > high && (any || *f.1)).map_or(0, |f| *f.0);
+            let (kept, next, bottom) = (above(false), above(true), round(-self.deep));
+            let mut tries = vec![(round(low), kept), (round(low), next), (bottom, kept), (bottom, next)];
+            tries.retain(|t| t.0 < t.1);
+            tries.dedup();
+            for t in tries {
+                self.body_mut().locals = t;
+                self.body_mut().parts.clear();
+                self.reset();
+                r = self.explore();
+                if r.is_ok() { break }
+            }
+        }
+        r?;
+        self.finish()
+    }
+    fn calls(&self, at: usize) -> bool { self.body().calls.iter().any(|c| c.0 == at) }
+    fn explore(&mut self) -> Result<(), Refusal> {
         loop {
             let r = self.search();
             let new = std::mem::take(&mut self.parts);
-            if new.is_empty() || self.body().parts.len() > 12 { r?; break }
+            if new.is_empty() || self.body().parts.len() > 12 { return r }
             self.body_mut().parts.extend(new);
-            for a in &mut self.arrivals { a.clear() }
-            for s in &mut self.finder.shapes { *s = Shape::default() }
-            for l in &mut self.body_mut().landings { *l = Landing { at: l.at, ..Default::default() } }
-            self.trouble.clear();
-            self.deep = 0;
+            self.reset();
         }
-        self.finish()
+    }
+    fn reset(&mut self) {
+        for a in &mut self.arrivals { a.clear() }
+        for s in &mut self.finder.shapes { *s = Shape::default() }
+        for l in &mut self.body_mut().landings { *l = Landing { at: l.at, ..Default::default() } }
+        self.trouble.clear();
+        self.deep = 0;
     }
     fn turns(&self) -> Vec<usize> {
         let l = &self.body().landings;
@@ -616,7 +687,7 @@ impl<'a> Scout<'a> {
             while let Some(s) = self.steps.get(&at) {
                 if !first { if let Some(i) = find(at) { out.push(i); break } }
                 first = false;
-                for o in &s.ops { if let Op::Go(to) | Op::Jump(_, to) = o { out.extend(find(*to as usize)) } }
+                for o in &s.ops { if let Op::Go(to) | Op::Jump(_, to) = o { if self.calls(at) { continue } out.extend(find(*to as usize)) } }
                 if s.ops.iter().any(|o| matches!(o, Op::Go(_) | Op::Return)) { break }
                 at += s.len;
             }

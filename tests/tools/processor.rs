@@ -10,6 +10,8 @@ extern "C" {
     fn sigaltstack(a: *const Alt, o: *mut c_void) -> i32;
     fn enter(code: *const u8);
     fn leave_();
+    fn jumped();
+    static mut JUMPED: u64;
     static mut IN: [u64; 17];
     static mut OUT: [u64; 17];
 }
@@ -23,6 +25,8 @@ IN: .skip 136
 .global OUT
 OUT: .skip 136
 HOST: .skip 64
+.global JUMPED
+JUMPED: .skip 8
 .text
 .global enter
 enter:
@@ -35,6 +39,9 @@ enter:
   mov r8,[rip+IN+64]; mov r9,[rip+IN+72]; mov r10,[rip+IN+80]; mov r11,[rip+IN+88]
   mov r12,[rip+IN+96]; mov r13,[rip+IN+104]; mov r14,[rip+IN+112]; mov r15,[rip+IN+120]
   jmp qword ptr [rip+HOST+8]
+.global jumped
+jumped:
+  mov qword ptr [rip+JUMPED], 1
 .global leave_
 leave_:
   mov [rip+OUT],rax; mov [rip+OUT+8],rcx; mov [rip+OUT+16],rdx; mov [rip+OUT+24],rbx
@@ -64,7 +71,7 @@ fn mask(w: u32) -> u64 { if w >= 64 { u64::MAX } else { (1 << w) - 1 } }
 struct Model<'a> { r: [Val; 34], flags: Option<(Val, Val, u32, bool)>, mem: &'a dyn Fn(u64, u32) -> u64 }
 impl Model<'_> {
     fn lin(&self, e: &Lin) -> Val {
-        let mut v = (e.c as u64).wrapping_add(if e.here { 0x10_0000_0000 } else { 0 });
+        let mut v = (e.c as u64).wrapping_add(if e.here { 0x10_0000_0800 } else { 0 });
         for (r, k) in e.t { if k != 0 { match self.r[r as usize] { Known(x) => v = v.wrapping_add(x.wrapping_mul(k as u64)), Most(m) => return if k == 1 && e.t.iter().all(|t| t.1 == 0 || t.0 == r) && e.c == 0 { Most(m) } else { Most(u64::MAX) } } } }
         Known(v)
     }
@@ -135,10 +142,17 @@ fn main() {
         let mut kinds = std::collections::BTreeSet::new();
         let mut done = 0;
         while done < n {
-            let b = sample(&mut r);
+            let mut b = sample(&mut r);
             let mut ops = vec![];
             let Some(len) = decode(&b, 0, &mut ops) else { *count.entry("not read").or_default() += 1; continue };
-            if ops.iter().any(|o| matches!(o, Op::Jump(..) | Op::Go(_) | Op::Call(_) | Op::Return)) || ops.iter().any(|o| matches!(o, Op::Needs(f) if f & !3 != 0)) { continue }
+            // Jumps go somewhere near, where a different way out waits. The code stands in the middle of its page.
+            let goal = |ops: &[Op]| ops.iter().find_map(|o| match *o { Op::Jump(_, to) | Op::Go(to) => Some(to), _ => None });
+            if let Some(to) = goal(&ops) {
+                if to.abs() > 1000 { let d = r.below(400) as i32 - 200; b[len - 4..len].copy_from_slice(&d.to_le_bytes()); ops.clear(); if decode(&b, 0, &mut ops) != Some(len) { continue } }
+                let to = goal(&ops).unwrap();
+                if to > -16 && to < len as i64 + 16 { continue }
+            }
+            if ops.iter().any(|o| matches!(o, Op::Call(_) | Op::Return)) || ops.iter().any(|o| matches!(o, Op::Needs(f) if f & !3 != 0)) { continue }
             // The addresses, before the instruction changes registers. Stack instructions have their own place.
             let mem: Vec<(Lin, u32, bool, u32)> = ops.iter().filter_map(|o| match *o { Op::Load(_, a, s, _) => Some((a, s, false, 1)), Op::Store(a, s, _) => Some((a, s, true, 1)), Op::Atomic(a, s) => Some((a, s, true, s)), Op::Touch { at, size, write, align } => Some((at, size, write, align)), Op::Span(a, _, u, w) => Some((a, u, w, 1)), _ => None }).collect();
             if mem.iter().any(|m| m.0.here) { *count.entry("counted from itself, not run").or_default() += 1; continue }
@@ -182,29 +196,40 @@ fn main() {
             if matches!(ops[..], [Op::Set(4, Lin { t: [(5, 1), _], c: 0, .. }, 64), Op::Load(5, ..), _]) { regs[5] = stack as u64 + 1024 }
             for p in [1, 5] { mprotect(page(p).cast(), 4096, 3); for i in 0..512 { *(page(p) as *mut u64).add(i) = r.value() } }
             let before = |a: u64, s: u32| { let mut v = 0; for i in 0..s as u64 { v |= (*((a + i) as *const u8) as u64) << (8 * i) } v };
-            let mut m = Model { r: std::array::from_fn(|i| if i < 16 { Known(regs[i]) } else { Most(u64::MAX) }), flags: None, mem: &before };
+            // The flags on entry are those of a comparison, computed here and not taken from the reader.
+            let (x, y) = (r.value(), if r.below(3) == 0 { regs[0] } else { r.value() });
+            let (y, x) = if r.below(4) == 0 { (x, x) } else { (y, x) };
+            let d = x.wrapping_sub(y);
+            let entry = (x < y) as u64 | ((d == 0) as u64) << 6 | (d >> 63) << 7 | ((x ^ y) & (x ^ d)) >> 63 << 11 | ((d as u8).count_ones() as u64 & 1 ^ 1) << 2 | (x & 15 < y & 15) as u64 * 16;
+            let mut m = Model { r: std::array::from_fn(|i| if i < 16 { Known(regs[i]) } else { Most(u64::MAX) }), flags: Some((Known(x), Known(y), 64, true)), mem: &before };
             if let Some(Op::Divide(_, _, _, y, w)) = ops.iter().find(|o| matches!(o, Op::Divide(..))) {
                 // The divisor may come from memory; skip zeros.
-                let mut t = Model { r: m.r, flags: None, mem: &before };
+                let mut t = Model { r: m.r, flags: m.flags, mem: &before };
                 t.run(&ops[..ops.iter().position(|o| matches!(o, Op::Divide(..))).unwrap()]);
                 if !matches!(Model::cut(t.lin(y), *w), Known(v) if v != 0) { continue }
             }
             WHAT = format!("{ops:?} {regs:x?}");
             m.run(&ops);
             if !write { for p in [1, 5] { mprotect(page(p).cast(), 4096, 1); } }
+            let code = code.add(2048);
             std::ptr::copy_nonoverlapping(b.as_ptr(), code, len);
             // jmp [rip+0]; address
             let mut j = vec![0xff, 0x25, 0, 0, 0, 0];
             j.extend((leave_ as *const () as u64).to_le_bytes());
             std::ptr::copy_nonoverlapping(j.as_ptr(), code.add(len), j.len());
+            // What the reader says about where it goes on, with the flags before the jump
+            let jump = ops.iter().find_map(|o| match *o { Op::Jump(c, to) => Some((m.holds(c), to)), Op::Go(to) => Some((Some(true), to)), _ => None });
+            if let Some((_, to)) = jump { j[6..].copy_from_slice(&(jumped as *const () as u64).to_le_bytes()); std::ptr::copy_nonoverlapping(j.as_ptr(), code.offset(to as isize), j.len()); }
+            JUMPED = 0;
             IN[..16].copy_from_slice(&regs);
-            IN[16] = 0x202 | r.next() & 0x8d5;
+            IN[16] = 0x202 | entry;
             FAULT = 0;
             INSIDE = true;
             enter(code);
             INSIDE = false;
             *count.entry("run").or_default() += 1;
             let mut wrong = String::new();
+            if let Some((Some(t), _)) = jump { *count.entry("jumps").or_default() += 1; if (JUMPED == 1) != t { wrong = format!("jumped: {}", JUMPED == 1) } }
             if FAULT != 0 { wrong = format!("signal {FAULT}") }
             else {
                 for i in 0..16 {

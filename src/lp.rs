@@ -16,6 +16,13 @@ pub fn least(facts: &[Sum], goal: &Sum) -> Least {
     for deep in [ALL, 2, 1] { for t in TRIES { match solve(facts, goal, t, deep) { Least::Open => {} l => return l } } }
     Least::Open
 }
+/// Bounds that different parts of the facts give, the cheapest first. The best is among them, but not always the first.
+pub fn bounds(facts: &[Sum], goal: &Sum) -> impl Iterator<Item = Least> {
+    let first = least(facts, goal);
+    let more = !matches!(first, Least::Open);
+    let (facts, goal) = (facts.to_vec(), goal.clone());
+    std::iter::once(first).chain(TRIES.into_iter().skip(1).filter(move |_| more).map(move |t| solve(&facts, &goal, t, ALL)))
+}
 /// Does the goal follow without rounding? Such conclusions can be chained: what is left out can still be concluded.
 pub fn plainly(facts: &[Sum], goal: &Sum) -> bool {
     let Least::Is(_, r) = least(facts, goal) else { return false };
@@ -112,7 +119,8 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) 
         if cols.len() == before { break }
     }
     let (m, n) = (rows.len(), cols.len());
-    // The table holds whole numbers over one common denominator. Columns: facts, one helper for each row, right side.
+    // Every row holds whole numbers and has its own denominator, which keeps them small. Columns: facts, one helper for each
+    // row, right side.
     let width = n + m + 1;
     let mut t = vec![vec![0 as $t; width]; m + 2];
     for (j, &i) in cols.iter().enumerate() { for x in &facts[i].t { t[rows[&x.0]][j] = x.1.try_into().ok()? } t[m][j] = facts[i].c.try_into().ok()?; }
@@ -124,7 +132,9 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) 
     // Two rows of costs: the constants of the facts, and how far the helpers are from zero.
     for j in (0..n).chain([width - 1]) { t[m + 1][j] = -(0..m).map(|i| t[i][j]).sum::<$t>() }
     let mut base: Vec<usize> = (n..n + m).collect();
-    let mut d: $t = 1;
+    // What a row has to be divided by
+    let mut den: Vec<$t> = vec![1; m + 2];
+    let gcd = |mut a: $t, mut b: $t| { while b != 0 { (a, b) = (b, a % b) } a.abs() };
     let mut turns = 0;
     for phase in [m + 1, m] {
         loop {
@@ -149,49 +159,63 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) 
             }
             let Some(r) = row else {
                 if phase != m { return Some(Least::Open) }
-                // The cost falls without end: a sum of facts that is below zero.
-                let mut facts_: Vec<(u32, i128)> = vec![(cols[s] as u32, d as i128)];
-                for i in 0..m { if base[i] < n && t[i][s] != 0 { facts_.push((cols[base[i]] as u32, -(t[i][s] as i128))) } }
-                let fall = t[m][s] as i128;
+                // The cost falls without end: a sum of facts that is below zero. All over one denominator:
+                let mut whole = den[m] as i128;
+                for i in 0..m { if base[i] < n && (t[i][s] != 0 || t[i][width - 1] != 0) { whole = (whole / gcd_(whole, den[i] as i128)).checked_mul(den[i] as i128)? } }
+                let over = |v: $t, i: usize| (v as i128).checked_mul(whole / den[i] as i128);
+                let mut fall_: Vec<(u32, i128)> = vec![(cols[s] as u32, whole)];
+                for i in 0..m { if base[i] < n && t[i][s] != 0 { fall_.push((cols[base[i]] as u32, -over(t[i][s], i)?)) } }
+                let fall = over(t[m][s], m)?;
                 // Together with the present solution, often enough for the goal.
-                let now = -(t[m][width - 1] as i128);
-                let need = (now - goal.c * d as i128).max(0) / -fall + 1;
+                let now = -over(t[m][width - 1], m)?;
+                let need = (now.checked_sub(goal.c.checked_mul(whole)?)?).max(0) / -fall + 1;
                 let mut all: BTreeMap<u32, i128> = BTreeMap::new();
-                for (i, k) in &facts_ { let Some(v) = k.checked_mul(need) else { return None }; *all.entry(*i).or_default() += v }
-                for i in 0..m { if base[i] < n && t[i][width - 1] != 0 { *all.entry(cols[base[i]] as u32).or_default() += t[i][width - 1] as i128 } }
-                return Some(Least::Never(small(d as i128, all.into_iter().collect())));
+                for (i, k) in &fall_ { *all.entry(*i).or_default() += k.checked_mul(need)? }
+                for i in 0..m { if base[i] < n && t[i][width - 1] != 0 { *all.entry(cols[base[i]] as u32).or_default() += over(t[i][width - 1], i)? } }
+                return Some(Least::Never(small(whole, all.into_iter().collect())));
             };
-            let p = t[r][s];
+            if t[r][s] < 0 { for v in &mut t[r] { *v = -*v } }
             let pivot = t[r].clone();
+            let p = pivot[s];
             for (i, row) in t.iter_mut().enumerate() {
-                if i == r { continue }
                 let f = row[s];
-                if f == 0 && p == d { continue }
+                if i == r || f == 0 { continue }
+                let g = gcd(p, f);
+                let (a, b) = (p / g, f / g);
+                let mut large = false;
                 for (v, q) in row.iter_mut().zip(&pivot) {
-                    if *v == 0 && (*q == 0 || f == 0) { continue }
-                    let c = v.checked_mul(p)?.checked_sub(f.checked_mul(*q)?)?;
-                    *v = if d == 1 { c } else { c / d };
+                    if *v == 0 && *q == 0 { continue }
+                    *v = v.checked_mul(a)?.checked_sub(b.checked_mul(*q)?)?;
+                    large |= v.unsigned_abs() > 1 << 30;
+                }
+                den[i] = den[i].checked_mul(a)?;
+                if large {
+                    let mut g = den[i];
+                    for v in row.iter() { if g == 1 { break } if *v != 0 { g = gcd(g, *v) } }
+                    if g > 1 { for v in row.iter_mut() { *v /= g } den[i] /= g }
                 }
             }
-            d = p;
-            if d < 0 { for row in &mut t { for v in row { *v = -*v } } d = -d; }
+            den[r] = p;
             base[r] = s;
         }
         if phase == m + 1 && t[m + 1][width - 1] != 0 { return Some(Least::Open) }
     }
-    let list: Vec<(u32, i128)> = (0..m).filter(|&i| base[i] < n && t[i][width - 1] != 0).map(|i| (cols[base[i]] as u32, t[i][width - 1] as i128)).collect();
     // goal = Σ λ·(fact) + c - Σ λ·(constant of fact)
-    let d = d as i128;
-    let value = goal.c * d + t[m][width - 1] as i128;
-    Some(Least::Is(-(-value).div_euclid(d), small(d, list)))
+    let mut whole = den[m] as i128;
+    for i in 0..m { if base[i] < n && t[i][width - 1] != 0 { whole = (whole / gcd_(whole, den[i] as i128)).checked_mul(den[i] as i128)? } }
+    let over = |v: $t, i: usize| (v as i128).checked_mul(whole / den[i] as i128);
+    let mut list: Vec<(u32, i128)> = vec![];
+    for i in 0..m { if base[i] < n && t[i][width - 1] != 0 { list.push((cols[base[i]] as u32, over(t[i][width - 1], i)?)) } }
+    let value = goal.c.checked_mul(whole)?.checked_add(over(t[m][width - 1], m)?)?;
+    Some(Least::Is(-(-value).div_euclid(whole), small(whole, list)))
 }
 } }
+fn gcd_(a: i128, b: i128) -> i128 { if b == 0 { a.abs() } else { gcd_(b, a % b) } }
 simplex!(solve_small, i64);
 simplex!(solve_large, i128);
 /// The same reason in smaller numbers.
 fn small(times: i128, facts: Vec<(u32, i128)>) -> Reason {
-    fn gcd(a: i128, b: i128) -> i128 { if b == 0 { a } else { gcd(b, a % b) } }
-    let g = facts.iter().fold(times, |g, f| gcd(g, f.1)).abs().max(1);
+    let g = facts.iter().fold(times, |g, f| gcd_(g, f.1)).max(1);
     Reason { times: times / g, facts: facts.into_iter().map(|(i, k)| (i, k / g)).collect() }
 }
 #[cfg(test)]
@@ -242,5 +266,16 @@ fn with_a_hash() {
     for g in ["-1x9+1x11+1+18446744073709551615", "+1x9-1x11-1", "-1x9+1x11+1"] {
         let g = p(g);
         assert!(!matches!(least(&f, &g), Least::Open));
+    }
+}
+#[cfg(test)]
+#[test]
+fn quotient() {
+    let h = 1i128 << 32; let full = u64::MAX as i128;
+    let s = |c: i128, t: &[(u32, i128)]| Sum { c, t: t.to_vec() };
+    let f = [s(0, &[(8, 1)]), s(full, &[(8, -1)]), s(0, &[(9, 1)]), s(full, &[(9, -1)]), s(-1, &[(9, 1)]), s(full, &[(8, -1), (10, 1)]), s(0, &[(8, 1), (10, -1)]), s(full, &[(9, -1), (11, 1)]), s(-1, &[(9, 1), (11, -1)]), s(full - 2, &[(8, 1), (10, -2)]), s(full - 2, &[(8, 1), (10, -1), (11, -1)]),
+        s(0, &[(12, 1)]), s(full, &[(12, -1)]), s(0, &[(8, -1), (10, 1), (12, 1)]), s(0, &[(9, -1), (11, 1), (12, 1)]), s(0, &[(8, 1), (9, 1), (10, -1), (11, -1), (12, -1)]), s(0, &[(12, 1), (13, -h)]), s(h - 1, &[(12, -1), (13, h)])];
+    for (n, g) in [s(0, &[(13, -1)]), s(0, &[(13, 1)]), s(full, &[(13, 1)])].iter().enumerate() {
+        for deep in [ALL, 2, 1] { for t in TRIES { println!("{n} {deep} {t:?} {:?} {:?}", match solve_small(&f, g, t.0, t.1, deep) { Some(Least::Is(v, _)) => format!("{v}"), Some(Least::Never(_)) => "never".into(), Some(Least::Open) => "open".into(), None => "too large".into() }, match solve_large(&f, g, t.0, t.1, deep) { Some(Least::Is(v, _)) => format!("{v}"), Some(Least::Never(_)) => "never".into(), Some(Least::Open) => "open".into(), None => "too large".into() }) } }
     }
 }

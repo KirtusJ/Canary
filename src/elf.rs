@@ -1,7 +1,7 @@
 //! Object files of compilers and assemblers: takes functions out of them, and puts checked ones into new ones.
 use std::collections::BTreeMap;
 
-pub struct Taken { pub code: Vec<u8>, pub data: Vec<u8>, /** Places of calls and the names called */ pub calls: Vec<(usize, String)> }
+pub struct Taken { /** 1: x86-64, 2: ARM64 */ pub machine: u8, pub code: Vec<u8>, pub data: Vec<u8>, /** Places of calls and the names called */ pub calls: Vec<(usize, String)> }
 fn n(b: &[u8], at: usize, k: usize) -> Option<u64> { Some(b.get(at..at + k)?.iter().rev().fold(0, |v, x| v << 8 | *x as u64)) }
 struct Section<'a> { name: String, kind: u64, flags: u64, body: &'a [u8], link: usize, info: usize, align: u64 }
 fn text(b: &[u8], at: usize) -> Option<String> { let e = b.get(at..)?.iter().position(|c| *c == 0)?; String::from_utf8(b[at..at + e].to_vec()).ok() }
@@ -11,6 +11,7 @@ pub fn take(file: &[u8], name: &str) -> Result<Taken, String> { take_(file, name
 fn take_(b: &[u8], name: &str) -> Option<Result<Taken, String>> {
     if b.get(..6)? != b"\x7fELF\x02\x01" || n(b, 16, 2)? != 1 { return None }
     let machine = n(b, 18, 2)?;
+    if !matches!(machine, 62 | 183) { return None }
     let (at, count, names) = (n(b, 40, 8)? as usize, n(b, 60, 2)? as usize, n(b, 62, 2)? as usize);
     let head = |i: usize, o: usize, k: usize| n(b, at + 64 * i + o, k);
     let strings = head(names, 24, 8)? as usize;
@@ -35,11 +36,17 @@ fn take_(b: &[u8], name: &str) -> Option<Result<Taken, String>> {
             let (o, k, add) = (n(e, 0, 8)? as usize, n(e, 8, 8)?, n(e, 16, 8)? as i64);
             if o < f.1 || o >= f.1 + f.2 { continue }
             let o = o - f.1;
-            let y = symbols.get((k >> 32) as usize)?;
             let kind = k as u32;
+            let mut y = symbols.get((k >> 32) as usize)?;
+            let mut add = add;
+            // A place in a section of code: the function that starts there
+            if y.4 == 3 && s.get(y.3)?.flags & 4 != 0 {
+                let skip = if machine == 62 { 4 } else { 0 };
+                if let Some(f) = symbols.iter().find(|q| q.3 == y.3 && q.4 == 2 && q.1 as i64 == y.1 as i64 + add + skip) { y = f; add = -skip }
+            }
             // Another function, or this one
             if y.3 == 0 || y.4 == 2 {
-                let call = match (machine, kind) { (62, 2 | 4) if o > 0 && code[o - 1] == 0xe8 && add == -4 => o - 1, (183, 283) => o, _ => return Some(Err(format!("{name} uses {} in a way that is not a call", y.0))) };
+                let call = match (machine, kind) { (62, 2 | 4) if o > 0 && matches!(code[o - 1], 0xe8 | 0xe9) && (o < 2 || code[o - 1] == 0xe8 || code[o - 2] != 0x0f) && add == -4 => o - 1, (183, 282 | 283) => o, _ => return Some(Err(format!("{name} uses {} in a way that is not a call", y.0))) };
                 calls.push((call, y.0.clone()));
                 continue;
             }
@@ -61,5 +68,5 @@ fn take_(b: &[u8], name: &str) -> Option<Result<Taken, String>> {
         }
     }
     calls.sort();
-    Some(Ok(Taken { code, data, calls }))
+    Some(Ok(Taken { machine: if machine == 62 { 1 } else { 2 }, code, data, calls }))
 }

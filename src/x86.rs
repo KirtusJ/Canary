@@ -365,7 +365,7 @@ pub fn decode(b: &[u8], start: usize, out: &mut Vec<Op>) -> Option<usize> {
         0x80..=0x8f if plain && p66 == 0 && rex == 0 => { let d = c.number(4)?; branch(o2 & 15, jump(c.at, d), out); end(c) }
         0x90..=0x9f if plain && p66 == 0 => {
             let (_, m) = c.operands(0, x, bb)?;
-            out.push(Op::Any(T, 1));
+            out.push(Op::Pick(T, CONDS[o2 as usize & 15], Lin::number(1), Lin::number(0), 64));
             write(&c, m, reg(T), 8, rex, out)?;
             end(c)
         }
@@ -527,8 +527,8 @@ fn binary(c: Code, op: u8, m: Place, v: Lin, w: u32, lock: bool, rex: u8, out: &
         0 => { let s = plus(d, 1, v); out.push(Op::Flags(s, zero, w, false)); write(&c, m, s, w, rex, out)? }
         2 | 3 => {
             let k = if op == 2 { 1 } else { -1 };
-            if same && op == 3 { out.extend([Op::Any(T, 1), Op::NoFlags]); write(&c, m, Lin::two(T, -1, 0, 0, 0), w, rex, out)? }
-            else { out.extend([Op::Set(U, plus(d, k, v), 64), Op::Any(T, 1), Op::Set(T, Lin::two(U, 1, T, k, 0), w), Op::NoFlags]); write(&c, m, reg(T), w, rex, out)? }
+            if same && op == 3 { out.extend([Op::Pick(T, Cond::Below, Lin::number(1), Lin::number(0), 64), Op::NoFlags]); write(&c, m, Lin::two(T, -1, 0, 0, 0), w, rex, out)? }
+            else { out.extend([Op::Set(U, plus(d, k, v), 64), Op::Pick(T, Cond::Below, Lin::number(1), Lin::number(0), 64), Op::Set(T, Lin::two(U, 1, T, k, 0), w), Op::NoFlags]); write(&c, m, reg(T), w, rex, out)? }
         }
         _ => {
             // and, or, xor

@@ -1,0 +1,138 @@
+//! From an object file and contracts to a module: takes the functions, orders them so that each comes after those it calls,
+//! brings in what is called from other modules, and lets the scout explain each one.
+use crate::{contract::{self, Named}, elf, json::Json, lp, scout::{Hint, Scout}};
+use canary::{check::*, module::*, sum::Sum};
+
+/// What compilers call on their own, and what does it here.
+pub const OWN: [(&str, &str); 6] = [("memcpy", "canary_move"), ("memmove", "canary_move"), ("memset", "canary_set"), ("memcmp", "canary_compare"), ("bcmp", "canary_compare"), ("__memcpy_chk", "canary_move")];
+
+pub struct Contracts { pub list: Vec<Named>, pub given: Vec<bool>, pub hints: Vec<Vec<Hint>> }
+impl Contracts {
+    pub fn read(text: &str) -> Result<Contracts, String> {
+        let j = Json::read(text).ok_or("the contracts are not JSON")?;
+        let l = j.get("functions").and_then(Json::list).ok_or("contracts are an object with a list \"functions\"")?;
+        let mut c = Contracts { list: vec![], given: vec![], hints: vec![] };
+        for f in l {
+            let n = contract::read(f)?;
+            if c.list.iter().any(|m| m.name == n.name) { return Err(format!("two contracts for {}", n.name)) }
+            c.given.push(matches!(f.get("given"), Some(Json::Bool(true))));
+            c.hints.push(f.get("facts").and_then(Json::list).unwrap_or(&[]).iter().map(|h| hint(h, &n)).collect::<Result<_, _>>()?);
+            c.list.push(n);
+        }
+        Ok(c)
+    }
+}
+/// `{"at": 64, "fact": "r1 + 4*n - r2 >= 0"}`: registers are r0 to r31, the rest are names of the contract.
+fn hint(h: &Json, n: &Named) -> Result<Hint, String> {
+    let bad = || format!("{}: a fact is {{\"at\": place in the code, \"fact\": \"r1 + 4*n >= r2\"}}", n.name);
+    let at = h.get("at").and_then(Json::whole).ok_or_else(bad)? as usize;
+    let count = n.contract.inputs.len() + n.contract.free as usize;
+    let mut names: Vec<String> = n.names[..count].to_vec();
+    names.extend((0..32).map(|r| format!("r{r}")));
+    let s = contract::rule(h.get("fact").and_then(Json::text).ok_or_else(bad)?, &names)?.remove(0);
+    let (a, b): (Vec<&(u32, i128)>, Vec<&(u32, i128)>) = s.t.iter().partition(|t| (t.0 as usize) < count);
+    if a.iter().any(|t: &&(u32, i128)| matches!(n.contract.inputs.get(t.0 as usize), Some(k) if !matches!(k, Kind::Number(..)))) { return Err(format!("{}: facts are about numbers, not about addresses", n.name)) }
+    Ok(Hint { at, regs: b.iter().map(|t| ((t.0 as usize - count) as Reg, t.1)).collect(), names: a.iter().map(|t| (t.0, t.1)).collect(), c: s.c })
+}
+
+pub struct Report { pub name: String, pub refusal: Option<String>, /** Where, and what is missing, in the names of the contract and of registers */ pub at: usize, pub kind: String, pub work: u64, pub time: std::time::Duration }
+pub struct Adopted { pub module: Module, pub reports: Vec<Report> }
+
+/// Copies a function and everything it calls out of another module, unless it is there already. Gives its place.
+pub fn bring(to: &mut Module, from: &Module, name: &str) -> Option<usize> {
+    if let Some(i) = to.names.iter().position(|n| n == name) { return Some(i) }
+    let k = from.names.iter().position(|n| n == name)?;
+    let mut f = from.functions[k].clone();
+    if let Some(b) = &mut f.body { for c in &mut b.calls { c.1 = bring(to, from, &from.names[c.1])? } }
+    to.names.push(name.into());
+    to.functions.push(f);
+    to.proofs.push(from.proofs[k].clone());
+    Some(to.names.len() - 1)
+}
+
+/// `with`: modules other functions may be taken from.
+pub fn adopt(object: &[u8], c: &Contracts, number: u8, with: &[Module], limit: u64) -> Result<Adopted, String> {
+    let m = machine(number).ok_or("no such machine")?;
+    let mut out = Adopted { module: Module { machine: number, ..Default::default() }, reports: vec![] };
+    let mut state = vec![0u8; c.list.len()];
+    for i in 0..c.list.len() { one(i, object, c, m, with, limit, &mut state, &mut out); }
+    Ok(out)
+}
+fn one(i: usize, object: &[u8], c: &Contracts, m: &'static Machine, with: &[Module], limit: u64, state: &mut [u8], out: &mut Adopted) -> Option<usize> {
+    let n = &c.list[i];
+    let place = |o: &Adopted| o.module.names.iter().position(|x| *x == n.name);
+    match state[i] { 2 => return place(out), 1 => return None, _ => state[i] = 1 }
+    let start = std::time::Instant::now();
+    lp::WORK.set(0);
+    let say = |out: &mut Adopted, at: usize, kind: &str, r: Option<String>| { out.reports.push(Report { name: n.name.clone(), refusal: r, at, kind: kind.into(), work: lp::WORK.get(), time: start.elapsed() }) };
+    if c.given[i] {
+        out.module.names.push(n.name.clone());
+        out.module.functions.push(Function { contract: n.contract.clone(), body: None });
+        out.module.proofs.push(vec![]);
+        state[i] = 2;
+        return Some(out.module.names.len() - 1);
+    }
+    let t = match elf::take(object, &n.name) { Ok(t) => t, Err(e) => { state[i] = 2; say(out, 0, "Object", Some(e)); return None } };
+    if t.machine != out.module.machine { state[i] = 2; say(out, 0, "Object", Some("the object file is for another kind of processor".into())); return None }
+    let mut calls = vec![];
+    for (at, name) in &t.calls {
+        let own = c.list.iter().position(|x| x.name == *name);
+        let found = match own {
+            Some(k) => one(k, object, c, m, with, limit, state, out),
+            None => { let name = OWN.iter().find(|o| o.0 == name).map_or(name.as_str(), |o| o.1); with.iter().find_map(|w| bring(&mut out.module, w, name)) }
+        };
+        let Some(k) = found else {
+            state[i] = 2;
+            let why = if own.is_some_and(|k| state[k] == 1) { format!("it calls {name}, which calls it again. Nothing may call itself: the stack would have no limit") } else if own.is_some() { format!("it calls {name}, which was refused") } else { format!("it calls {name}, which has no contract. Give one, or a module that contains it") };
+            say(out, *at, "Call", Some(why));
+            return None
+        };
+        calls.push((*at, k));
+    }
+    let mut all = out.module.functions.clone();
+    all.push(Function { contract: n.contract.clone(), body: Some(Body { code: t.code, data: t.data, calls, ..Default::default() }) });
+    let mut s = Scout::new(m, &all, all.len() - 1, c.hints[i].clone());
+    s.limit = limit;
+    state[i] = 2;
+    match s.run() {
+        Ok(f) => {
+            out.module.names.push(n.name.clone());
+            out.module.functions.push(Function { contract: n.contract.clone(), body: Some(f.body) });
+            out.module.proofs.push(f.proof);
+            say(out, 0, "", None);
+            Some(out.module.names.len() - 1)
+        }
+        Err(e) => { let text = explain(&e, m, n); say(out, e.at, &format!("{:?}", e.why), Some(text)); None }
+    }
+}
+/// The names of a function's own numbers, as the checker counts them.
+pub fn names(m: &Machine, n: &Named) -> Vec<String> {
+    let mut v = vec!["the stack pointer".to_string(), "the data".into()];
+    v.extend(m.kept.iter().map(|r| format!("the first {}", register(m, *r))));
+    let count = n.contract.inputs.len();
+    for (k, x) in n.contract.inputs.iter().zip(&n.names) { match k { Kind::Fraction(_) => {} Kind::Number(w, _) if *w < 64 => { v.push(x.clone()); v.push(format!("({x} >> {w})")) } _ => v.push(x.clone()) } }
+    v.extend(n.names[count..count + n.contract.free as usize].iter().cloned());
+    v
+}
+pub fn register(m: &Machine, r: Reg) -> String {
+    if m.pushed == 8 { ["rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"].get(r as usize).map_or(format!("t{r}"), |s| s.to_string()) } else if r == 31 { "sp".into() } else { format!("x{r}") }
+}
+pub fn explain(e: &Refusal, m: &Machine, n: &Named) -> String {
+    let v = names(m, n);
+    let goal = e.goal.as_ref().map(|g: &Sum| contract::show(g, &|x| v.get(x as usize).cloned().unwrap_or(format!("v{x}"))));
+    match e.why {
+        Why::Instruction => "this instruction is not one Canary knows".into(),
+        Why::Leaves => "a jump leaves the function".into(),
+        Why::NotShown => format!("nobody could show that {} >= 0", goal.unwrap_or_default()),
+        Why::Memory => "the address is in none of the memory the contract gives".into(),
+        Why::Permission => "memory is used in a way the contract does not allow: written though it may only be read, or shared and not".into(),
+        Why::Aligned => "an address may not be aligned as this instruction needs it".into(),
+        Why::Stack => "the stack is used in a way that is not clear, or outside the function's own part".into(),
+        Why::Kept => "a register that belongs to the caller is not given back".into(),
+        Why::Divisor => "a divisor may be 0, or a quotient too large".into(),
+        Why::Output => "the result is not known well enough for what the contract gives".into(),
+        Why::Arrival => "the scout found no description that fits every way to a landing".into(),
+        Why::NotEnding => "it calls a function that may never end".into(),
+        w => format!("{w:?}"),
+    }
+}
