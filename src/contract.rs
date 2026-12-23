@@ -1,0 +1,83 @@
+//! Contracts as people and machines write them: `read u32[n]`, `size`, `result <= 2*n + 1`. And as C sees them.
+use canary::{check::{Contract, Kind, Mode}, sum::Sum};
+use crate::json::Json;
+
+/// A contract and the names used in it: inputs, free names, `result`.
+#[derive(Clone, Debug)]
+pub struct Named { pub name: String, pub contract: Contract, pub names: Vec<String>, pub types: Vec<String>, pub out: String, pub about: String }
+
+pub fn read(j: &Json) -> Result<Named, String> {
+    let name = j.get("name").and_then(Json::text).ok_or("a function has a name")?.to_string();
+    let say = |m: String| format!("{name}: {m}");
+    let list = |k: &str| -> Result<Vec<Json>, String> { match j.get(k) { None => Ok(vec![]), Some(v) => v.list().map(|l| l.to_vec()).ok_or(say(format!("{k} is a list"))) } };
+    let (mut names, mut types) = (vec![], vec![]);
+    for i in list("in")? {
+        let p: Vec<&str> = i.list().map(|l| l.iter().filter_map(Json::text).collect()).unwrap_or_default();
+        let [n, t] = p[..] else { return Err(say("an input is a name and a type".into())) };
+        if names.iter().any(|x| x == n) || n == "result" { return Err(say(format!("the name {n} is taken"))) }
+        names.push(n.to_string());
+        types.push(t.to_string());
+    }
+    let mut free = 0;
+    for f in list("free")? { names.push(f.text().ok_or(say("a free name is a text".into()))?.to_string()); free += 1 }
+    names.push("result".into());
+    let inputs = types.iter().map(|t| kind(t, &names)).collect::<Result<Vec<_>, _>>().map_err(&say)?;
+    let out = j.get("out").and_then(Json::text).unwrap_or("").to_string();
+    let output = if out.is_empty() { None } else { Some(kind(&out, &names).map_err(&say)?) };
+    let rules = |k: &str| -> Result<Vec<Sum>, String> { let mut v = vec![]; for r in list(k)? { v.extend(rule(r.text().ok_or(say(format!("{k} holds texts")))?, &names).map_err(&say)?) } Ok(v) };
+    let contract = Contract { needs: rules("needs")?, gives: rules("gives")?, inputs, free, output };
+    let about = j.get("about").and_then(Json::text).unwrap_or("").to_string();
+    Ok(Named { name: name.clone(), contract, names, types, out, about })
+}
+fn kind(t: &str, names: &[String]) -> Result<Kind, String> {
+    let number = |t: &str| Some(match t { "u8" => (8, false), "u16" => (16, false), "u32" => (32, false), "u64" | "size" => (64, false), "i8" => (8, true), "i16" => (16, true), "i32" => (32, true), "i64" => (64, true), _ => return None });
+    let t = t.trim();
+    if let Some((w, s)) = number(t) { return Ok(Kind::Number(w, s)) }
+    if t == "f32" { return Ok(Kind::Fraction(4)) }
+    if t == "f64" { return Ok(Kind::Fraction(8)) }
+    let bad = || format!("no such type: {t}. There are u8 to u64, i8 to i64, size, f32, f64, and memory: read u32[n], write u8[2*n], shared u64[1]");
+    let (mode, rest) = t.split_once(' ').ok_or_else(bad)?;
+    let mode = match mode { "read" => Mode::Read, "write" => Mode::Write, "shared" => Mode::Shared, _ => return Err(bad()) };
+    let (e, n) = rest.trim().strip_suffix(']').and_then(|r| r.split_once('[')).ok_or_else(bad)?;
+    let element = match e.trim() { "f32" => 4, "f64" => 8, "v128" => 16, "v256" => 32, e => number(e).ok_or_else(bad)?.0 / 8 };
+    let bytes = sum(n, names)?.times(element as i128).ok_or("a number is too large")?;
+    Ok(Kind::Memory { element, bytes, mode })
+}
+/// `a <= b`, with <, >=, > and ==
+pub fn rule(t: &str, names: &[String]) -> Result<Vec<Sum>, String> {
+    for op in ["<=", ">=", "==", "<", ">"] {
+        let Some((a, b)) = t.split_once(op) else { continue };
+        let (a, b) = (sum(a, names)?, sum(b, names)?);
+        let big = "a number is too large";
+        return Ok(match op { "<=" => vec![b.sub(&a).ok_or(big)?], ">=" => vec![a.sub(&b).ok_or(big)?], "<" => vec![b.sub(&a).and_then(|s| s.shift(-1)).ok_or(big)?], ">" => vec![a.sub(&b).and_then(|s| s.shift(-1)).ok_or(big)?], _ => vec![b.sub(&a).ok_or(big)?, a.sub(&b).ok_or(big)?] });
+    }
+    Err(format!("this is not a comparison: {t}"))
+}
+/// Numbers, names, products of a number and a name, sums.
+pub fn sum(t: &str, names: &[String]) -> Result<Sum, String> {
+    let t: String = t.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut s = Sum::default();
+    let mut rest = &t[..];
+    if rest.is_empty() { return Err("a sum is missing".into()) }
+    let mut sign = 1;
+    if let Some(r) = rest.strip_prefix('-') { sign = -1; rest = r }
+    loop {
+        let end = rest.find(['+', '-']).unwrap_or(rest.len());
+        let mut k = Sum::number(sign);
+        for f in rest[..end].split('*') {
+            let v = if let Ok(n) = f.parse::<u64>() { Sum::number(n as i128) } else { Sum::name(names.iter().position(|n| n == f).ok_or(format!("there is no name {f}"))? as u32) };
+            k = if k.is_number() { v.times(k.c) } else if v.is_number() { k.times(v.c) } else { return Err(format!("{}: only sums are possible, not products of names", &rest[..end])) }.ok_or("a number is too large")?;
+        }
+        s = s.add(&k).ok_or("a number is too large")?;
+        if end == rest.len() { return Ok(s) }
+        sign = if rest.as_bytes()[end] == b'-' { -1 } else { 1 };
+        rest = &rest[end + 1..];
+    }
+}
+/// A sum in names a reader knows.
+pub fn show(s: &Sum, name: &dyn Fn(u32) -> String) -> String {
+    let mut o = String::new();
+    for (x, k) in &s.t { let n = name(*x); o += &match (o.is_empty(), *k) { (true, 1) => n, (true, -1) => format!("-{n}"), (true, k) => format!("{k}*{n}"), (_, 1) => format!(" + {n}"), (_, -1) => format!(" - {n}"), (_, k) if k < 0 => format!(" - {}*{n}", -k), (_, k) => format!(" + {k}*{n}") } }
+    if s.c != 0 || o.is_empty() { o += &if o.is_empty() { format!("{}", s.c) } else if s.c < 0 { format!(" - {}", -s.c) } else { format!(" + {}", s.c) } }
+    o
+}

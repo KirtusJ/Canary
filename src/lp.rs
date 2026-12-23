@@ -1,0 +1,182 @@
+//! Finds reasons: exact linear programming in whole numbers. Nothing here is trusted.
+use canary::{check::{holds, Reason}, sum::Sum};
+use std::collections::BTreeMap;
+
+pub enum Least { /** The goal is never below this, and why */ Is(i128, Reason), /** The facts contradict each other */ Never(Reason), Open }
+
+/// The smallest value of `goal` under the facts, rounded up to a whole number.
+pub fn least(facts: &[Sum], goal: &Sum) -> Least {
+    // Only multiples can occur, so the bound of the smallest unit counts.
+    let one = Sum { c: 0, t: goal.t.clone() }.tight();
+    if let (Some(a), Some(b)) = (one.t.first(), goal.t.first()) {
+        let k = b.1 / a.1;
+        if k > 1 { return match least(facts, &one) { Least::Is(v, r) => Least::Is(v.saturating_mul(k).saturating_add(goal.c), r), l => l } }
+    }
+    // Very large bounds make the numbers grow; mostly they are not needed.
+    match solve(facts, goal, 1 << 50) { Least::Open => solve(facts, goal, i128::MAX), l => l }
+}
+pub fn reason(facts: &[Sum], goal: &Sum) -> Option<Reason> {
+    let goal = &goal.clone().tight();
+    if goal.is_number() && goal.c >= 0 { return Some(Reason { times: 1, facts: vec![] }) }
+    let good = |r: Reason| if holds(facts, goal, &r) { Some(r) } else { None };
+    // Often a single fact is enough.
+    for (i, f) in facts.iter().enumerate() { if f.t == goal.t && f.c <= goal.c { return Some(Reason { times: 1, facts: vec![(i as u32, 1)] }) } }
+    for most in [1 << 50, i128::MAX] {
+        match solve(facts, goal, most) {
+            Least::Is(_, r) | Least::Never(r) => if let Some(r) = good(r) { return Some(r) },
+            Least::Open => {}
+        }
+    }
+    // The facts can contradict each other somewhere else. Then everything follows, if the goal has any bound at all.
+    let Least::Is(_, a) = solve(facts, goal, i128::MAX) else { return None };
+    let Least::Never(b) = solve(facts, &Sum::number(-1), i128::MAX) else { return None };
+    let worth = |r: &Reason, g: &Sum| { let mut s = g.times(r.times)?; for (i, k) in &r.facts { s = s.plus(&facts[*i as usize], -k)? } Some(s.c) };
+    let (short, gain) = (worth(&a, goal)?, worth(&b, &Sum::default())?);
+    if gain <= 0 { return None }
+    let k = (-short).max(0) / gain + 1;
+    let mut all: BTreeMap<u32, i128> = a.facts.iter().cloned().collect();
+    for (i, v) in &b.facts { *all.entry(*i).or_default() += v.checked_mul(k)? }
+    good(Reason { times: a.times, facts: all.into_iter().collect() })
+}
+/// In small numbers if they fit, in large ones if not.
+fn solve(facts: &[Sum], goal: &Sum, most: i128) -> Least { solve_small(facts, goal, most).or_else(|| solve_large(facts, goal, most)).unwrap_or(Least::Open) }
+macro_rules! simplex { ($name:ident, $t:ty) => {
+fn $name(facts: &[Sum], goal: &Sum, most: i128) -> Option<Least> {
+    // Rows are names, columns are facts. Only what is connected with the goal matters.
+    let mut rows: BTreeMap<u32, usize> = BTreeMap::new();
+    for t in &goal.t { let n = rows.len(); rows.entry(t.0).or_insert(n); }
+    let mut used = vec![false; facts.len()];
+    let mut cols = vec![];
+    loop {
+        let before = cols.len();
+        for (i, f) in facts.iter().enumerate() {
+            if used[i] || f.c.abs() >= most || !(f.t.iter().any(|t| rows.contains_key(&t.0)) || goal.t.is_empty()) { continue }
+            used[i] = true;
+            cols.push(i);
+            for t in &f.t { let n = rows.len(); rows.entry(t.0).or_insert(n); }
+        }
+        if cols.len() == before { break }
+    }
+    let (m, n) = (rows.len(), cols.len());
+    // The table holds whole numbers over one common denominator. Columns: facts, one helper for each row, right side.
+    let width = n + m + 1;
+    let mut t = vec![vec![0 as $t; width]; m + 2];
+    for (j, &i) in cols.iter().enumerate() { for x in &facts[i].t { t[rows[&x.0]][j] = x.1.try_into().ok()? } t[m][j] = facts[i].c.try_into().ok()?; }
+    for x in &goal.t { t[rows[&x.0]][width - 1] = x.1.try_into().ok()? }
+    for i in 0..m {
+        if t[i][width - 1] < 0 { for v in &mut t[i] { *v = -*v } }
+        t[i][n + i] = 1;
+    }
+    // Two rows of costs: the constants of the facts, and how far the helpers are from zero.
+    for j in (0..n).chain([width - 1]) { t[m + 1][j] = -(0..m).map(|i| t[i][j]).sum::<$t>() }
+    let mut base: Vec<usize> = (n..n + m).collect();
+    let mut d: $t = 1;
+    let mut turns = 0;
+    for phase in [m + 1, m] {
+        loop {
+            turns += 1;
+            if turns > 400 { return Some(Least::Open) }
+            let column = if turns < 60 { (0..n).filter(|&j| t[phase][j] < 0).min_by_key(|&j| t[phase][j]) } else { (0..n).find(|&j| t[phase][j] < 0) };
+            let Some(s) = column else { break };
+            let mut row: Option<usize> = None;
+            for i in 0..m {
+                if t[i][s] <= 0 {
+                    // A helper that is still in the base must stay zero.
+                    if phase == m && base[i] >= n && t[i][s] < 0 && t[i][width - 1] == 0 { row = Some(i); break }
+                    continue
+                }
+                row = match row {
+                    None => Some(i),
+                    Some(k) => {
+                        let (Some(a), Some(b)) = (t[i][width - 1].checked_mul(t[k][s]), t[k][width - 1].checked_mul(t[i][s])) else { return None };
+                        if a < b || a == b && base[i] < base[k] { Some(i) } else { Some(k) }
+                    }
+                };
+            }
+            let Some(r) = row else {
+                if phase != m { return Some(Least::Open) }
+                // The cost falls without end: a sum of facts that is below zero.
+                let mut facts_: Vec<(u32, i128)> = vec![(cols[s] as u32, d as i128)];
+                for i in 0..m { if base[i] < n && t[i][s] != 0 { facts_.push((cols[base[i]] as u32, -(t[i][s] as i128))) } }
+                let fall = t[m][s] as i128;
+                // Together with the present solution, often enough for the goal.
+                let now = -(t[m][width - 1] as i128);
+                let need = (now - goal.c * d as i128).max(0) / -fall + 1;
+                let mut all: BTreeMap<u32, i128> = BTreeMap::new();
+                for (i, k) in &facts_ { let Some(v) = k.checked_mul(need) else { return None }; *all.entry(*i).or_default() += v }
+                for i in 0..m { if base[i] < n && t[i][width - 1] != 0 { *all.entry(cols[base[i]] as u32).or_default() += t[i][width - 1] as i128 } }
+                return Some(Least::Never(small(d as i128, all.into_iter().collect())));
+            };
+            let p = t[r][s];
+            let pivot = t[r].clone();
+            for (i, row) in t.iter_mut().enumerate() {
+                if i == r { continue }
+                let f = row[s];
+                if f == 0 && p == d { continue }
+                for (v, q) in row.iter_mut().zip(&pivot) {
+                    if *v == 0 && (*q == 0 || f == 0) { continue }
+                    let c = v.checked_mul(p)?.checked_sub(f.checked_mul(*q)?)?;
+                    *v = if d == 1 { c } else { c / d };
+                }
+            }
+            d = p;
+            if d < 0 { for row in &mut t { for v in row { *v = -*v } } d = -d; }
+            base[r] = s;
+        }
+        if phase == m + 1 && t[m + 1][width - 1] != 0 { return Some(Least::Open) }
+    }
+    let list: Vec<(u32, i128)> = (0..m).filter(|&i| base[i] < n && t[i][width - 1] != 0).map(|i| (cols[base[i]] as u32, t[i][width - 1] as i128)).collect();
+    // goal = Σ λ·(fact) + c - Σ λ·(constant of fact)
+    let d = d as i128;
+    let value = goal.c * d + t[m][width - 1] as i128;
+    Some(Least::Is(-(-value).div_euclid(d), small(d, list)))
+}
+} }
+simplex!(solve_small, i64);
+simplex!(solve_large, i128);
+/// The same reason in smaller numbers.
+fn small(times: i128, facts: Vec<(u32, i128)>) -> Reason {
+    fn gcd(a: i128, b: i128) -> i128 { if b == 0 { a } else { gcd(b, a % b) } }
+    let g = facts.iter().fold(times, |g, f| gcd(g, f.1)).abs().max(1);
+    Reason { times: times / g, facts: facts.into_iter().map(|(i, k)| (i, k / g)).collect() }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn s(c: i128, t: &[(u32, i128)]) -> Sum { Sum { c, t: t.to_vec() } }
+    #[test]
+    fn small_ones() {
+        // i ≥ 0, n - i - 1 ≥ 0  →  4n - 4i - 4 ≥ 0, i.e. an element of four bytes fits
+        let f = [s(0, &[(0, 1)]), s(-1, &[(0, -1), (1, 1)])];
+        assert!(reason(&f, &s(-4, &[(0, -4), (1, 4)])).is_some());
+        assert!(reason(&f, &s(-5, &[(0, -4), (1, 4)])).is_none());
+        assert!(reason(&f, &s(0, &[(1, 1)])).is_some());
+        assert!(matches!(least(&f, &s(0, &[(1, 1)])), Least::Is(1, _)));
+        assert!(matches!(least(&f, &s(0, &[(1, -1)])), Least::Open));
+        // x = 32q + r, 0 ≤ r < 32, x ≥ 0  →  q ≥ 0, only true of whole numbers
+        let f = [s(0, &[(0, 1)]), s(0, &[(0, 1), (1, -32)]), s(31, &[(0, -1), (1, 32)])];
+        assert!(reason(&f, &s(0, &[(1, 1)])).is_some());
+        // contradiction
+        let f = [s(-1, &[(0, 1)]), s(0, &[(0, -1)])];
+        assert!(reason(&f, &s(-7, &[(5, 1)])).is_none() && reason(&f, &s(-1, &[])).is_some() && reason(&f, &s(-9, &[(0, -3)])).is_some());
+    }
+    /// Against the truth on small numbers: what is said to hold must hold, and most of what holds must be found.
+    #[test]
+    fn against_counting() {
+        let mut x = 88172645463325252u64;
+        let mut r = |n: u64| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 20) % n };
+        let (mut yes, mut missed, mut true_) = (0, 0, 0);
+        for _ in 0..20000 {
+            let mut f: Vec<Sum> = (0..3).flat_map(|v| [s(0, &[(v, 1)]), s(6, &[(v, -1)])]).collect();
+            for _ in 0..r(4) { let t: Vec<(u32, i128)> = (0..3).map(|v| (v, r(7) as i128 - 3)).filter(|t| t.1 != 0).collect(); f.push(Sum { c: r(15) as i128 - 7, t }.tight()) }
+            let g = Sum { c: r(15) as i128 - 5, t: (0..3).map(|v| (v, r(7) as i128 - 3)).filter(|t| t.1 != 0).collect() };
+            let at = |s: &Sum, p: [i128; 3]| s.c + s.t.iter().map(|t| t.1 * p[t.0 as usize]).sum::<i128>();
+            let holds_ = (0..343).map(|i| [i / 49, i / 7 % 7, i % 7]).filter(|p| f.iter().all(|f| at(f, *p) >= 0)).all(|p| at(&g, p) >= 0);
+            let found = reason(&f, &g).is_some();
+            assert!(!found || holds_, "{f:?} {g:?}");
+            yes += found as i32; true_ += holds_ as i32; missed += (holds_ && !found) as i32;
+        }
+        println!("{true_} true, {yes} found, {missed} missed");
+        assert!(missed * 10 < true_);
+    }
+}
