@@ -982,8 +982,8 @@ impl<'a, H: Helper> Checker<'a, H> {
         let next = self.body.landings.get(next).map_or(usize::MAX, |l| l.at);
         let mut ops = Vec::new();
         loop {
-            self.h.at(self.at);
             if self.at >= next { let to = self.at as i64; if self.at > next { return self.no(Why::Landings) } self.arrive(to)?; return Ok(self.at) }
+            self.h.at(self.at);
             ops.clear();
             let n = match (self.m.decode)(code, self.at, &mut ops) { Some(n) if n > 0 && self.at + n <= code.len() => n, _ => return self.no(Why::Instruction) };
             for op in &ops {
