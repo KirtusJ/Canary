@@ -90,8 +90,9 @@ pub fn reason(facts: &[Sum], goal: &Sum) -> Option<Reason> {
 /// First without what makes numbers grow and is mostly not needed: large bounds, large factors. Then with one of them, then with all.
 const ALL: usize = usize::MAX;
 const TRIES: [(i128, i128); 4] = [(1 << 50, 1 << 20), (i128::MAX, 1 << 20), (1 << 50, i128::MAX), (i128::MAX, i128::MAX)];
+thread_local! { /** How many searches so far, as a measure of work that is the same on every machine */ pub static WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
 /// In small numbers if they fit, in large ones if not.
-fn solve(facts: &[Sum], goal: &Sum, (most, factor): (i128, i128), deep: usize) -> Least { solve_small(facts, goal, most, factor, deep).or_else(|| solve_large(facts, goal, most, factor, deep)).unwrap_or(Least::Open) }
+fn solve(facts: &[Sum], goal: &Sum, (most, factor): (i128, i128), deep: usize) -> Least { WORK.set(WORK.get() + 1); solve_small(facts, goal, most, factor, deep).or_else(|| solve_large(facts, goal, most, factor, deep)).unwrap_or(Least::Open) }
 macro_rules! simplex { ($name:ident, $t:ty) => {
 fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) -> Option<Least> {
     // Rows are names, columns are facts. Only what is connected with the goal matters.

@@ -3,7 +3,7 @@
 //! It walks the code as the checker does and remembers how each landing was reached. What the arrivals have in common becomes
 //! the shape of the landing: which registers move together, and by how much. Then every simple comparison between the
 //! values there is tried, and those that hold on every arrival are kept, until nothing changes any more.
-use crate::lp::{least, plainly, prove, reason, rounded, Least};
+use crate::lp::{least, plainly, prove, reason, rounded, Least, WORK};
 use canary::{check::*, module::Recorded, module::Writer, sum::Sum};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
@@ -209,11 +209,11 @@ fn uses(op: &Op, m: &Machine, all: &[Function], calls: &[(usize, usize)], at: us
 
 pub struct Found { pub body: Body, pub proof: Vec<u8> }
 struct Step { ops: Vec<Op>, len: usize }
-pub struct Scout<'a> { m: &'a Machine, all: Vec<Function>, which: usize, steps: BTreeMap<usize, Step>, live: BTreeMap<usize, u64>, arrivals: Vec<BTreeMap<Key, Arrival>>, finder: Finder, hints: Vec<Hint>, trouble: BTreeMap<usize, Refusal>, deep: i64, starts: usize, start: Vec<Sum>, budget: usize, parts: Vec<(Sum, u32)>, /** The order in which landings are visited: whoever leads to one comes first, except around circles */ turn: Vec<usize> }
+pub struct Scout<'a> { m: &'a Machine, all: Vec<Function>, which: usize, steps: BTreeMap<usize, Step>, live: BTreeMap<usize, u64>, arrivals: Vec<BTreeMap<Key, Arrival>>, finder: Finder, hints: Vec<Hint>, /** Searches after which the scout gives up */ pub limit: u64, trouble: BTreeMap<usize, Refusal>, deep: i64, starts: usize, start: Vec<Sum>, budget: usize, parts: Vec<(Sum, u32)>, /** The order in which landings are visited: whoever leads to one comes first, except around circles */ turn: Vec<usize> }
 
 impl<'a> Scout<'a> {
     pub fn new(m: &'a Machine, all: &[Function], which: usize, hints: Vec<Hint>) -> Self {
-        Scout { m, all: all.to_vec(), which, steps: BTreeMap::new(), live: BTreeMap::new(), arrivals: vec![], finder: Finder { tables: true, ..Default::default() }, hints, trouble: BTreeMap::new(), deep: 0, starts: 0, start: vec![], budget: 0, parts: vec![], turn: vec![] }
+        Scout { m, all: all.to_vec(), which, steps: BTreeMap::new(), live: BTreeMap::new(), arrivals: vec![], finder: Finder { tables: true, ..Default::default() }, hints, limit: 3_000_000, trouble: BTreeMap::new(), deep: 0, starts: 0, start: vec![], budget: 0, parts: vec![], turn: vec![] }
     }
     fn body(&self) -> &Body { self.all[self.which].body.as_ref().unwrap() }
     fn body_mut(&mut self) -> &mut Body { self.all[self.which].body.as_mut().unwrap() }
@@ -592,6 +592,7 @@ impl<'a> Scout<'a> {
 
     pub fn run(mut self) -> Result<Found, Refusal> {
         self.read()?;
+        WORK.set(0);
         loop {
             let r = self.search();
             let new = std::mem::take(&mut self.parts);
@@ -663,7 +664,7 @@ impl<'a> Scout<'a> {
                 if queue.is_empty() { break }
                 continue
             };
-            if turn > most { return Err(self.trouble.values().next().cloned().unwrap_or(Self::no(0, Why::Arrival))) }
+            if turn > most || WORK.get() > self.limit { return Err(self.trouble.values().next().cloned().unwrap_or(Self::no(0, Why::Arrival))) }
             let mut reached = self.walk(from)?;
             reached.sort();
             reached.dedup();
