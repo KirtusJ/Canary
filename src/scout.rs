@@ -1003,6 +1003,13 @@ impl<'a> Scout<'a> {
             for &x in &part { out[x].push(Sum::number((count - 1 - k) as i128)) }
             let inside: Vec<usize> = alive.iter().cloned().filter(|e| part.contains(&edges[*e].u) && part.contains(&edges[*e].v)).collect();
             if inside.is_empty() { continue }
+            // A counter, or the distance between two: the same register or place in the stack at every landing
+            if let Some((f, rest)) = self.counter(&part, &inside, edges) {
+                let saved = out.clone();
+                for (&x, f) in part.iter().zip(&f) { out[x].push(f.clone()) }
+                if self.order(&part, &rest, edges, out).is_some() { continue }
+                *out = saved;
+            }
             // One number for each landing, none of which rises, and which fall on as many ways as possible
             if let Some(f) = [(true, 10), (false, 10), (true, 17), (true, 34), (false, 34)].iter().find_map(|(plain, k)| self.falling(&part, &inside, edges, *plain, 1 << k)) {
                 if std::env::var("NOTES").is_ok() { eprintln!("{:?}", f.iter().map(short).collect::<Vec<_>>()) }
@@ -1052,6 +1059,33 @@ impl<'a> Scout<'a> {
             if !fine { return None }
         }
         Some(())
+    }
+    fn counter(&mut self, part: &[usize], inside: &[usize], edges: &[Edge]) -> Option<(Vec<Sum>, Vec<usize>)> {
+        let shape = |me: &Self, x: usize| -> BTreeMap<Place, Sum> { me.finder.shapes[x].values.iter().filter(|v| !matches!(v.0, Place::Above(_))).cloned().collect() };
+        let all: Vec<BTreeMap<Place, Sum>> = part.iter().map(|&x| shape(self, x)).collect();
+        let places: Vec<Place> = all[0].keys().filter(|p| all.iter().all(|a| a.contains_key(p)) && all.iter().any(|a| a[p].t.iter().any(|t| t.0 >= self.finder.shared))).cloned().collect();
+        let fixed: Vec<Sum> = std::iter::once(Sum::default()).chain(self.finder.values.iter().cloned()).collect();
+        let mut tries: Vec<Vec<Sum>> = vec![];
+        for p in &places {
+            for f in &fixed { for k in [-1, 1] { if k == 1 && !f.is_number() { continue } tries.extend(all.iter().map(|a| f.plus(&a[p], k)).collect::<Option<Vec<Sum>>>()) } }
+            for q in &places { if p != q { tries.extend(all.iter().map(|a| a[q].sub(&a[p])).collect::<Option<Vec<Sum>>>()) } }
+        }
+        let of = |x: usize| part.iter().position(|p| *p == x).unwrap();
+        for mut f in tries {
+            if self.budget < 1000 { return None }
+            if !inside.iter().all(|&e| self.falls(&edges[e], &f[of(edges[e].u)], &f[of(edges[e].v)], 0)) { continue }
+            let rest: Vec<usize> = inside.iter().cloned().filter(|&e| !self.falls(&edges[e], &f[of(edges[e].u)], &f[of(edges[e].v)], 1)).collect();
+            if rest.len() == inside.len() { continue }
+            // It needs a bottom.
+            let low = part.iter().zip(&f).map(|(&x, f)| {
+                let facts: Vec<Sum> = self.start.iter().cloned().chain(self.finder.shapes[x].facts.iter().map(|(t, (low, _))| Sum { c: -low, t: t.clone() })).collect();
+                match least(&facts, f) { Least::Is(v, _) if v.abs() < 1 << 66 => Some(v), _ => None }
+            }).collect::<Option<Vec<i128>>>();
+            let Some(low) = low.and_then(|l| l.into_iter().min()) else { continue };
+            for f in &mut f { if let Some(s) = f.shift((-low).max(0)) { *f = s } }
+            return Some((f, rest));
+        }
+        None
     }
     /// Numbers are sums with unknown coefficients. That they fall is itself a sum of facts, so all unknowns together are one
     /// linear problem. It is solved with fractions, rounded to whole numbers and checked afterwards.
