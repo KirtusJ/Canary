@@ -146,23 +146,29 @@ size_t canary_number_read(const u8 *R a, size_t n, u64 *R out) {
     if (i) out[0] = v;
     return i;
 }
-/* Gives the number of digits. */
+/* Eight digits at once, the first in the lowest byte. x is below 10^8. */
+static inline u64 eight(u32 x) {
+    u64 m = x / 10000 | (u64)(x % 10000) << 32;
+    u64 h = m * 10486 >> 20 & 0x0000007f0000007full;
+    m = h | (m - 100 * h) << 16;
+    h = m * 103 >> 10 & 0x000f000f000f000full;
+    return (h | (m - 10 * h) << 8) + 0x3030303030303030ull;
+}
+/* Gives the number of digits. What is behind them in out is overwritten, too. */
 size_t canary_number_write(u64 v, u8 *R out) {
-    static const u8 two[200] = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
-    size_t k = 1;
-    for (u64 ten = 10; k < 19 && v >= ten; k++) ten *= 10;
-    if (v >= 10000000000000000000ull) k = 20;
-    size_t i = k;
-    while (v >= 100000000 && i >= 8) {
-        u32 r = (u32)(v % 100000000);
-        v /= 100000000;
-        for (int j = 0; j < 4; j++) { size_t d = r % 100 * 2; r /= 100; out[i - 2 * (size_t)j - 1] = two[d + 1]; out[i - 2 * (size_t)j - 2] = two[d]; }
-        i -= 8;
-    }
-    u32 r = (u32)v;
-    for (; r >= 100 && i >= 2; i -= 2) { size_t d = r % 100 * 2; r /= 100; out[i - 1] = two[d + 1]; out[i - 2] = two[d]; }
-    if (r >= 10 && i >= 2) { size_t d = r % 100 * 2; out[i - 1] = two[d + 1]; out[i - 2] = two[d]; }
-    else if (i >= 1) out[i - 1] = (u8)('0' + r % 10);
+    static const u64 ten[20] = {0, 10ull, 100ull, 1000ull, 10000ull, 100000ull, 1000000ull, 10000000ull, 100000000ull, 1000000000ull, 10000000000ull, 100000000000ull, 1000000000000ull, 10000000000000ull, 100000000000000ull, 1000000000000000ull, 10000000000000000ull, 100000000000000000ull, 1000000000000000000ull, 10000000000000000000ull};
+    size_t bits = 64 - (size_t)__builtin_clzll(v | 1), k = bits * 1233 >> 12;
+    k += k == 0 || v >= ten[k];
+    u8 t[48];
+    u64 low = v % 10000000000000000ull;
+    wr64(t, eight((u32)(v / 10000000000000000ull)));
+    wr64(t + 8, eight((u32)(low / 100000000)));
+    wr64(t + 16, eight((u32)(low % 100000000)));
+    wr64(t + 24, 0); wr64(t + 32, 0); wr64(t + 40, 0);
+    /* The number ends at 24. */
+    u64 a = rd64(t + 24 - k), b = rd64(t + 32 - k);
+    u32 c = rd32(t + 40 - k);
+    wr64(out, a); wr64(out + 8, b); wr32(out + 16, c);
     return k;
 }
 /* Reads JSON into a flat list. Each entry has four numbers: kind, from, to, and the entry after everything inside it.

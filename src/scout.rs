@@ -105,8 +105,12 @@ impl Helper for Finder {
     }
     fn memory(&mut self, s: &State, at: &Sum, size: u32, _: bool) -> Option<(usize, Sum)> {
         let bases: Vec<u32> = self.regions.iter().filter_map(|r| r.base.t.first().map(|t| t.0)).collect();
-        if at.of(STACK_NAME) == 1 { self.lent.insert(at.c as i64); }
-        if let Some((x, zero)) = self.round { if at.of(x) == 1 { self.lent.insert(at.c as i64 + zero); } }
+        for (x, zero) in [Some((STACK_NAME, 0)), self.round].into_iter().flatten() {
+            if at.of(x) != 1 { continue }
+            self.lent.insert(at.c as i64 + zero);
+            // Counted down from somewhere: then the lowest place that can be reached
+            if let Some(v) = at.sub(&Sum::name(x)).and_then(|o| self.low(&s.facts, &o)) { if v.abs() < 1 << 24 { self.lent.insert(v as i64 + zero); } }
+        }
         let mut best = None;
         for (k, r) in self.regions.clone().iter().enumerate() {
             let Some(b) = r.base.t.first() else { continue };
@@ -746,6 +750,7 @@ impl<'a> Scout<'a> {
         }
         // One against two others: k = i + j. Many, so only if it does not work without.
         if self.rich {
+            for (n, a) in v.iter().enumerate() { for b in &v[n + 1..] { let s = a.add(b); add(s.clone()); add(s.and_then(|s| s.times(-1))) } }
             for a in &v { for (n, b) in v.iter().enumerate() { for c in v[n + 1..].iter().chain(&p) {
                 if a == b || a == c || b == c || a.t.len() + b.t.len() + c.t.len() > 4 { continue }
                 let d = b.add(c).and_then(|s| s.sub(a));
@@ -814,6 +819,7 @@ impl<'a> Scout<'a> {
             if let (at, k @ 1..) = self.round { let zero = at - (1 << k) + 16 - ((at + self.m.entry) & 15); for t in &mut tries { t.1 = t.1.min(zero) } }
             tries.retain(|t| t.0 < t.1);
             tries.dedup();
+            if std::env::var("NOTES").is_ok() { eprintln!("stack: from {:?}, fixed {:?}, tries {tries:?}", self.finder.lent, self.fixed) }
             for t in tries {
                 self.body_mut().locals = t;
                 r = self.again(false, false);

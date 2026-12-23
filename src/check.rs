@@ -739,6 +739,11 @@ impl<'a, H: Helper> Checker<'a, H> {
                     let (_, low) = self.split(&x, k)?;
                     if low.is_number() { let v = self.sum(x.shift((low.c | y.c) - low.c))?; self.put(r, v); return Ok(true) }
                 }
+                if join == Join::Xor && y.is_number() && y.c > 0 && y.c & (y.c + 1) == 0 {
+                    // All of the lowest bits are turned over: what they were is taken from the largest number they can be.
+                    let k = 128 - (y.c as u128).leading_zeros();
+                    if let Some(low) = self.exact(&x, k, false)? { let v = self.sum(x.plus(&low, -2).and_then(|v| v.shift(y.c)))?; self.put(r, v); return Ok(true) }
+                }
                 let v = self.s.fresh(0, (1 << w) - 1);
                 let v = self.sum(v)?;
                 // and: at most each. or: at least each. or, exclusive or: at most the sum.
