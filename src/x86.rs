@@ -591,7 +591,7 @@ fn vex(mut c: Code, o: u8, out: &mut Vec<Op>) -> Option<usize> {
         let (g, op) = match (map, o, p66, rep) {
             (3, _, _, _) => (g, Op::Any(g, full(n))),
             (_, 0xf2, 0, 0) => (g, Op::Bits(g, s, s, n, Join::And)),          // andn
-            (_, 0xf3, 0, 0) => { two((1..4).contains(&(g & 7)) && g < 8)?; let _ = s; (e.v, if g == 2 { Op::Any(e.v, full(n)) } else { Op::Bits(e.v, s, s, n, Join::And) }) } // blsr, blsmsk, blsi
+            (_, 0xf3, 0, 0) => { two((1..4).contains(&(g & 7)) && g < 8)?; let _ = s; (e.v, if g == 2 { Op::Any(e.v, full(n)) } else { Op::Bits(e.v, s, if g == 1 { s.more(-1) } else { s }, n, Join::And) }) } // blsr, blsmsk, blsi
             (_, 0xf5, 0, 0) => (g, Op::Bits(g, s, s, n, Join::And)),          // bzhi
             (_, 0xf5, 0, 0xf2 | 0xf3) => (g, Op::Any(g, full(n))),            // pdep, pext
             (_, 0xf6, 0, 0xf2) => { two(e.v != RSP)?; out.push(Op::Any(e.v, full(n))); (g, Op::Any(g, full(n))) } // mulx
@@ -601,7 +601,7 @@ fn vex(mut c: Code, o: u8, out: &mut Vec<Op>) -> Option<usize> {
         };
         two(g != RSP)?;
         out.push(op);
-        if matches!((o, p66, rep), (0xf2 | 0xf3, _, _) | (0xf5 | 0xf7, 0, 0)) { out.push(Op::NoFlags) }
+        if matches!((o, p66, rep), (0xf2 | 0xf3, _, _) | (0xf5 | 0xf7, 0, 0)) { out.push(Op::Flags(reg(g), Lin::number(0), n, false)) }
         return end(c);
     }
     if map == 1 && o == 0x77 { if p66 == 0 && rep == 0 && e.v == 0 { out.push(Op::Needs(V3)); return end(c) } return None }

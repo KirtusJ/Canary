@@ -569,8 +569,12 @@ impl<'a, H: Helper> Checker<'a, H> {
             let Some(have) = self.s.slots.iter().find(|h| h.at == s.at && h.size == s.size).map(|h| h.value.clone()) else { return self.no(Why::Arrival) };
             self.same(&have, &v)?;
         }
-        for f in &l.facts { let g = self.sum(at(f))?; self.show(&g)? }
+        let known = self.s.facts.len();
+        let mut shown = Vec::new();
+        for f in &l.facts { let g = self.sum(at(f))?; self.show(&g)?; shown.push(g) }
         if self.body.ends {
+            // What was just shown may be used.
+            for g in shown { let _ = self.s.know(g); }
             let mut falls = self.rank.is_empty();
             let mut new = Vec::new();
             for r in &l.rank { let g = self.sum(at(r))?; self.show(&g)?; new.push(g) }
@@ -585,6 +589,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                 else { self.show(&d)? }
             }
             if !falls || l.rank.is_empty() { return self.no(Why::NotEnding) }
+            self.s.facts.truncate(known);
         }
         Ok(())
     }

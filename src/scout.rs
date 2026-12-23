@@ -769,7 +769,9 @@ impl<'a> Scout<'a> {
         self.bury();
         let deep = self.deep;
         self.body_mut().stack = deep;
-        if let Some(r) = self.ranks() {
+        let r = self.ranks();
+        if std::env::var("NOTES").is_ok() { eprintln!("ends: {} budget left {}", r.is_some(), self.budget) }
+        if let Some(r) = r {
             let mut ends = true;
             for (at, _) in self.body().calls.clone() { let f = self.body().calls.iter().find(|c| c.0 == at).unwrap().1; ends &= self.all[f].body.as_ref().is_none_or(|b| b.ends) }
             if ends { for (l, r) in self.body_mut().landings.iter_mut().zip(r) { l.rank = r } self.body_mut().ends = true }
@@ -831,7 +833,7 @@ impl<'a> Scout<'a> {
     fn ranks(&mut self) -> Option<Vec<Vec<Sum>>> {
         let n = self.body().landings.len();
         let mut edges = vec![];
-        for v in 0..n { for (k, a) in &self.arrivals[v] { if let Some(u) = k.0 { let names = self.finder.sigma(v, &a.facts, |p| a.values.get(p).cloned())?; edges.push(Edge { u, v, names, facts: a.facts.clone() }) } } }
+        for v in 0..n { for (k, a) in &self.arrivals[v] { if let Some(u) = k.0 { let names = self.finder.sigma(v, &a.facts, |p| a.values.get(p).cloned())?; edges.push(Edge { u, v, names, facts: a.facts.clone(), plain: a.plain }) } } }
         self.budget = 60000;
         let all: Vec<usize> = (0..edges.len()).collect();
         let mut out = vec![vec![]; n];
@@ -845,6 +847,20 @@ impl<'a> Scout<'a> {
             for &x in &part { out[x].push(Sum::number((count - 1 - k) as i128)) }
             let inside: Vec<usize> = alive.iter().cloned().filter(|e| part.contains(&edges[*e].u) && part.contains(&edges[*e].v)).collect();
             if inside.is_empty() { continue }
+            // One number for each landing, none of which rises, and which fall on as many ways as possible
+            if let Some(f) = [(true, 10), (false, 10), (true, 17), (true, 34), (false, 34)].iter().find_map(|(plain, k)| self.falling(&part, &inside, edges, *plain, 1 << k)) {
+                if std::env::var("NOTES").is_ok() { eprintln!("{:?}", f.iter().map(short).collect::<Vec<_>>()) }
+                let of = |x: usize| part.iter().position(|p| *p == x).unwrap();
+                if inside.iter().all(|&e| self.falls(&edges[e], &f[of(edges[e].u)], &f[of(edges[e].v)], 0)) {
+                    let rest: Vec<usize> = inside.iter().cloned().filter(|&e| !self.falls(&edges[e], &f[of(edges[e].u)], &f[of(edges[e].v)], 1)).collect();
+                    if rest.len() < inside.len() {
+                        let saved = out.clone();
+                        for (&x, f) in part.iter().zip(&f) { out[x].push(f.clone()) }
+                        if self.order(&part, &rest, edges, out).is_some() { continue }
+                        *out = saved;
+                    }
+                }
+            }
             let mut pools: Vec<Vec<Sum>> = part.iter().map(|&x| {
                 let mut p: Vec<Sum> = self.finder.shapes[x].facts.iter().map(|(t, (low, _))| Sum { c: -low, t: t.clone() }).filter(|s| s.t.iter().all(|t| t.1.abs() < 1 << 20) && s.c.abs() < 1 << 66).collect();
                 p.sort_by_key(|s| (s.t.len(), s.t.iter().map(|t| t.1.abs()).sum::<i128>()));
@@ -881,6 +897,68 @@ impl<'a> Scout<'a> {
         }
         Some(())
     }
+    /// Numbers are sums with unknown coefficients. That they fall is itself a sum of facts, so all unknowns together are one
+    /// linear problem. It is solved with fractions, rounded to whole numbers and checked afterwards.
+    fn falling(&self, part: &[usize], inside: &[usize], edges: &[Edge], plain: bool, small: i128) -> Option<Vec<Sum>> {
+        let shared = self.finder.shared;
+        let fine = |f: &&Sum| f.c.abs() < small && f.t.iter().all(|t| t.1.abs() < 1 << 20);
+        let facts: Vec<Vec<Sum>> = part.iter().map(|&x| self.finder.shapes[x].facts.iter().map(|(t, (low, _))| Sum { c: -low, t: t.clone() }).filter(|f| fine(&f)).collect()).collect();
+        // Columns: for each landing its coefficients and a constant, each as two numbers that are not negative; then the factors
+        let names: Vec<Vec<u32>> = facts.iter().map(|f| { let mut n: Vec<u32> = f.iter().flat_map(|f| f.t.iter().map(|t| t.0)).collect(); n.sort(); n.dedup(); n }).collect();
+        let mut first = vec![];
+        let mut n = 0;
+        for l in &names { first.push(n); n += 2 * (l.len() + 1) }
+        let mut rows: Vec<BTreeMap<usize, i128>> = vec![];
+        let own = |k: usize, x: Option<u32>| first[k] + 2 * x.map_or(names[k].len(), |x| names[k].iter().position(|y| *y == x).unwrap());
+        for (k, l) in facts.iter().enumerate() {
+            // It is never negative.
+            for x in names[k].iter().map(|x| Some(*x)).chain([None]) {
+                let mut r = BTreeMap::from([(own(k, x), 1), (own(k, x) + 1, -1)]);
+                for (i, f) in l.iter().enumerate() { let v = x.map_or(f.c, |x| f.of(x)); if v != 0 { r.insert(n + i, -v as i128); } }
+                if x.is_none() { r.insert(n + l.len(), -1); }
+                rows.push(r);
+            }
+            n += l.len() + 1;
+        }
+        let mut falls = vec![];
+        for &e in inside {
+            let e = &edges[e];
+            let (a, b) = (part.iter().position(|p| *p == e.u)?, part.iter().position(|p| *p == e.v)?);
+            let l = thin(&[], e.facts[..if plain { e.plain } else { e.facts.len() }].iter().filter(fine).cloned().collect());
+            let mut all: BTreeMap<Option<u32>, BTreeMap<usize, i128>> = BTreeMap::new();
+            all.entry(None).or_default();
+            for x in names[a].iter().map(|x| Some(*x)).chain([None]) { let r = all.entry(x).or_default(); *r.entry(own(a, x)).or_default() += 1; *r.entry(own(a, x) + 1).or_default() -= 1; }
+            for x in names[b].iter().map(|x| Some(*x)).chain([None]) {
+                let v = match x { None => Sum::number(1), Some(x) if x < shared => Sum::name(x), Some(x) => e.names.get((x - shared) as usize)?.clone() };
+                for (y, k) in v.t.iter().map(|t| (Some(t.0), t.1)).chain([(None, v.c)]) { if k != 0 { let r = all.entry(y).or_default(); *r.entry(own(b, x)).or_default() -= k as i128; *r.entry(own(b, x) + 1).or_default() += k as i128; } }
+            }
+            for (i, f) in l.iter().enumerate() { for (y, k) in f.t.iter().map(|t| (Some(t.0), t.1)).chain([(None, f.c)]) { if k != 0 { *all.entry(y).or_default().entry(n + i).or_default() -= k as i128 } } }
+            let r = all.get_mut(&None)?;
+            r.insert(n + l.len(), -1);
+            r.insert(n + l.len() + 1, -1);
+            falls.push(n + l.len() + 1);
+            n += l.len() + 2;
+            rows.extend(all.into_values());
+        }
+        if rows.len() > 400 || n > 1500 { return None }
+        // As a question for the search for reasons: the columns are its facts, the rows its names. Falling more is a better bound.
+        let mut columns = vec![Sum::default(); n];
+        for (i, r) in rows.iter().enumerate() { for (j, v) in r { if *v != 0 { columns[*j].t.push((i as u32, *v)) } } }
+        let mut goal = Sum::default();
+        for f in &falls { let i = (rows.len() + goal.t.len()) as u32; columns[*f].c = -1; columns[*f].t.push((i, 1)); columns.push(Sum { c: 0, t: vec![(i, 1)] }); goal.t.push((i, 1)) }
+        let r = crate::lp::exactly(&columns, &goal);
+        if std::env::var("NOTES").is_ok() { eprintln!("part {part:?} small {small}: {} rows, {n} columns, {}", rows.len(), r.is_some()) }
+        let r = r?;
+        let mut x = vec![0i128; columns.len()];
+        for (i, v) in r.facts { x[i as usize] = v }
+        if falls.iter().all(|f| x[*f] == 0) { return None }
+        Some(part.iter().enumerate().map(|(k, _)| {
+            let at = |i: usize| x[i] - x[i + 1];
+            let mut s = Sum::number(at(own(k, None)));
+            for y in &names[k] { if let Some(v) = s.plus(&Sum::name(*y), at(own(k, Some(*y)))) { s = v } }
+            s
+        }).collect())
+    }
     fn falls(&mut self, e: &Edge, a: &Sum, b: &Sum, by: i128) -> bool {
         self.budget = self.budget.saturating_sub(1);
         let shared = self.finder.shared;
@@ -897,7 +975,7 @@ fn part_of(v: &Sum, k: i128, facts: &[Sum]) -> Option<Sum> {
     if k.abs() == 1 { return v.times(k) }
     None
 }
-struct Edge { u: usize, v: usize, names: Vec<Sum>, facts: Vec<Sum> }
+struct Edge { u: usize, v: usize, names: Vec<Sum>, facts: Vec<Sum>, /** How many of them are there without rounding */ plain: usize }
 /// Parts of a graph in which every place can reach every other, in an order in which edges between parts lead forward.
 fn circles(nodes: &[usize], edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
     let reach = |from: usize| { let mut seen = BTreeSet::from([from]); let mut open = vec![from]; while let Some(x) = open.pop() { for e in edges { if e.0 == x && seen.insert(e.1) { open.push(e.1) } } } seen };
@@ -914,7 +992,19 @@ fn circles(nodes: &[usize], edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
     out
 }
 /// Facts that follow from others are dropped, the long ones first.
-fn prune(start: &[Sum], mut all: Vec<Sum>) -> Vec<Sum> {
+fn prune(start: &[Sum], all: Vec<Sum>) -> Vec<Sum> {
+    let mut all = thin(start, all);
+    let mut i = all.len();
+    while i > 0 {
+        i -= 1;
+        let f = all.remove(i);
+        let mut facts = start.to_vec();
+        facts.extend(all.iter().cloned());
+        if !plainly(&facts, &f) { all.insert(i, f) }
+    }
+    all
+}
+fn thin(start: &[Sum], mut all: Vec<Sum>) -> Vec<Sum> {
     all.sort_by_key(|f| (f.t.len(), f.t.iter().map(|t| t.1.abs()).sum::<i128>(), f.t.clone()));
     // Most are the sum of two others, and that is quickly seen.
     let mut known: HashMap<Vec<(u32, i128)>, i128> = HashMap::new();
@@ -926,14 +1016,6 @@ fn prune(start: &[Sum], mut all: Vec<Sum>) -> Vec<Sum> {
         if f.t.len() < 2 { continue }
         let two = (0..all.len()).filter(|j| *j != i).map(|j| &all[j]).chain(start).any(|a| a.t.len() <= f.t.len() && a.t.iter().any(|t| f.t.contains(t)) && f.sub(a).is_some_and(|b| b.t != f.t && known.get(&b.t).is_some_and(|c| *c <= b.c)));
         if two { all.remove(i); known.remove(&f.t); if let Some(s) = start.iter().find(|s| s.t == f.t) { known.insert(f.t, s.c); } }
-    }
-    let mut i = all.len();
-    while i > 0 {
-        i -= 1;
-        let f = all.remove(i);
-        let mut facts = start.to_vec();
-        facts.extend(all.iter().cloned());
-        if !plainly(&facts, &f) { all.insert(i, f) }
     }
     all
 }

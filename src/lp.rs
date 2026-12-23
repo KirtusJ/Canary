@@ -26,6 +26,11 @@ pub fn bounds(facts: &[Sum], goal: &Sum) -> impl Iterator<Item = Least> {
     let (facts, goal) = (facts.to_vec(), goal.clone());
     std::iter::once(first).chain(TRIES.into_iter().skip(1).filter(move |_| more).map(move |t| solve(&facts, &goal, t, ALL)))
 }
+/// The best way to make the goal out of the facts, with all of them and time for it.
+pub fn exactly(facts: &[Sum], goal: &Sum) -> Option<Reason> {
+    WORK.set(WORK.get() + 100);
+    match solve_small(facts, goal, i128::MAX, i128::MAX, ALL).or_else(|| solve_large(facts, goal, i128::MAX, i128::MAX, ALL))? { Least::Is(_, r) => Some(r), _ => None }
+}
 /// Does the goal follow without rounding? Such conclusions can be chained: what is left out can still be concluded.
 pub fn plainly(facts: &[Sum], goal: &Sum) -> bool {
     let Least::Is(_, r) = least(facts, goal) else { return false };
@@ -144,7 +149,7 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) 
     for phase in [m + 1, m] {
         loop {
             turns += 1;
-            if turns > 400 { return None }
+            if turns > 400 + m * 8 { return None }
             let column = if turns < 60 { (0..n).filter(|&j| t[phase][j] < 0).min_by_key(|&j| t[phase][j]) } else { (0..n).find(|&j| t[phase][j] < 0) };
             let Some(s) = column else { break };
             let mut row: Option<usize> = None;

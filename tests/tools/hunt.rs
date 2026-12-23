@@ -27,7 +27,7 @@ fn inputs(c: &Contract, r: &mut Rng) -> Option<(Vec<Value>, Vec<u64>)> {
         for (i, k) in c.inputs.iter().enumerate() {
             args.push(match k {
                 Kind::Number(w, _) => Value::Number(if *w < 64 { n[i] as u64 & ((1 << w) - 1) | r.below(1 << 40) << w } else { n[i] as u64 }),
-                Kind::Fraction(4) => Value::F32(r.below(1000) as f32 / 7.0), Kind::Fraction(_) => Value::F64(r.below(1000) as f64 / 7.0),
+                Kind::Fraction(4) => Value::F32(r.below(1000) as f32 / 7.0), Kind::Fraction(_) | Kind::Same(_) => Value::F64(r.below(1000) as f64 / 7.0),
                 Kind::Memory { bytes, .. } => { let b = at(bytes); if !(0..1 << 20).contains(&b) { return None } let kind = r.below(4); Value::Memory((0..b).map(|_| match kind { 0 => 0, 1 => r.below(3) as u8, 2 => b" \n,aZ09"[r.below(7) as usize], _ => r.below(256) as u8 }).collect()) }
             })
         }
