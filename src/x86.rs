@@ -278,7 +278,13 @@ pub fn decode(b: &[u8], start: usize, out: &mut Vec<Op>) -> Option<usize> {
                 out.extend([Op::Set(7, Lin::two(7, 1, 1, n, 0), 64), Op::Set(1, Lin::number(0), 64)]);
                 end(c)
             }
-            0xa8 | 0xa9 if plain => { c.number(if o == 0xa8 { 1 } else { word.min(32) / 8 })?; out.push(Op::NoFlags); end(c) }
+            0xa8 | 0xa9 if plain => {
+                let w = if o == 0xa8 { 8 } else { word };
+                let k = c.number(w.min(32) / 8)?;
+                masked(T, reg(0), k as u64 & full(w), w, out);
+                out.push(Op::Flags(reg(T), Lin::number(0), w, true));
+                end(c)
+            }
             0xb0..=0xb7 if plain && p66 == 0 => { let v = c.number(1)?; out.push(Op::Set(T, Lin::number(v & 255), 64)); put(&c, o & 7 | bb << 3, reg(T), 8, rex, out)?; end(c) }
             0xb8..=0xbf if plain => {
                 let g = o & 7 | bb << 3;
@@ -315,9 +321,8 @@ pub fn decode(b: &[u8], start: usize, out: &mut Vec<Op>) -> Option<usize> {
                     0 if !lock => {
                         let k = c.number(w.min(32) / 8)?;
                         let v = source(&c, m, w, rex, out)?;
-                        let k = k as u64 & full(w);
-                        // A test of the lowest bits says whether their part is zero.
-                        if k & k.wrapping_add(1) == 0 && k != 0 && k != full(w) { out.extend([Op::Split(T, v, w, k.count_ones(), Part::Low), Op::Flags(reg(T), Lin::number(0), w, true)]) } else { out.push(Op::NoFlags) }
+                        masked(T, v, k as u64 & full(w), w, out);
+                        out.push(Op::Flags(reg(T), Lin::number(0), w, true));
                         end(c)
                     }
                     n @ (2 | 3) => {
