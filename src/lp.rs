@@ -136,7 +136,12 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) 
     let mut t = vec![vec![0 as $t; width]; m + 2];
     for (j, &i) in cols.iter().enumerate() { for x in &facts[i].t { t[rows[&x.0]][j] = x.1.try_into().ok()? } t[m][j] = facts[i].c.try_into().ok()?; }
     for x in &goal.t { t[rows[&x.0]][width - 1] = x.1.try_into().ok()? }
+    let gcd = |mut a: $t, mut b: $t| { while b != 0 { if let (Ok(mut x), Ok(mut y)) = (u64::try_from(a.unsigned_abs()), u64::try_from(b.unsigned_abs())) { while y != 0 { (x, y) = (y, x % y) } return x as $t } (a, b) = (b, a % b) } a.abs() };
     for i in 0..m {
+        // A row may be divided by what divides all of it.
+        let mut g: $t = 0;
+        for v in &t[i] { if *v != 0 { g = gcd(g, *v) } if g == 1 { break } }
+        if g > 1 { for v in &mut t[i] { *v /= g } }
         if t[i][width - 1] < 0 { for v in &mut t[i] { *v = -*v } }
         t[i][n + i] = 1;
     }
@@ -145,7 +150,6 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) 
     let mut base: Vec<usize> = (n..n + m).collect();
     // What a row has to be divided by
     let mut den: Vec<$t> = vec![1; m + 2];
-    let gcd = |mut a: $t, mut b: $t| { while b != 0 { if let (Ok(mut x), Ok(mut y)) = (u64::try_from(a.unsigned_abs()), u64::try_from(b.unsigned_abs())) { while y != 0 { (x, y) = (y, x % y) } return x as $t } (a, b) = (b, a % b) } a.abs() };
     let mut turns = 0;
     for phase in [m + 1, m] {
         loop {
