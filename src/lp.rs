@@ -13,7 +13,10 @@ pub fn least(facts: &[Sum], goal: &Sum) -> Least {
         if k > 1 { return match least(facts, &one) { Least::Is(v, r) => Least::Is(v.saturating_mul(k).saturating_add(goal.c), r), l => l } }
     }
     // If everything together is too much, what is close to the goal still gives a bound, if not always the best.
-    for deep in [ALL, 2, 1] { for t in TRIES { match solve(facts, goal, t, deep) { Least::Open => {} l => return l } } }
+    match solve(facts, goal, TRIES[0], ALL) { Least::Open => {} l => return l }
+    // With all facts, and no trouble with large numbers, no bound means that there is none.
+    if let Some(l) = whole(facts, goal, TRIES[3], ALL) { return l }
+    for (deep, t) in [(ALL, 1), (ALL, 2), (2, 0), (2, 1), (2, 2), (2, 3), (1, 0), (1, 1), (1, 2), (1, 3)] { match solve(facts, goal, TRIES[t], deep) { Least::Open => {} l => return l } }
     Least::Open
 }
 /// Bounds that different parts of the facts give, the cheapest first. The best is among them, but not always the first.
@@ -99,7 +102,9 @@ const ALL: usize = usize::MAX;
 const TRIES: [(i128, i128); 4] = [(1 << 50, 1 << 20), (i128::MAX, 1 << 20), (1 << 50, i128::MAX), (i128::MAX, i128::MAX)];
 thread_local! { /** How many searches so far, as a measure of work that is the same on every machine */ pub static WORK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
 /// In small numbers if they fit, in large ones if not.
-fn solve(facts: &[Sum], goal: &Sum, (most, factor): (i128, i128), deep: usize) -> Least { WORK.set(WORK.get() + 1); solve_small(facts, goal, most, factor, deep).or_else(|| solve_large(facts, goal, most, factor, deep)).unwrap_or(Least::Open) }
+fn solve(facts: &[Sum], goal: &Sum, t: (i128, i128), deep: usize) -> Least { whole(facts, goal, t, deep).unwrap_or(Least::Open) }
+/// Nothing: the numbers became too large.
+fn whole(facts: &[Sum], goal: &Sum, (most, factor): (i128, i128), deep: usize) -> Option<Least> { WORK.set(WORK.get() + 1); solve_small(facts, goal, most, factor, deep).or_else(|| solve_large(facts, goal, most, factor, deep)) }
 macro_rules! simplex { ($name:ident, $t:ty) => {
 fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) -> Option<Least> {
     // Rows are names, columns are facts. Only what is connected with the goal matters.
@@ -134,7 +139,7 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) 
     let mut base: Vec<usize> = (n..n + m).collect();
     // What a row has to be divided by
     let mut den: Vec<$t> = vec![1; m + 2];
-    let gcd = |mut a: $t, mut b: $t| { while b != 0 { (a, b) = (b, a % b) } a.abs() };
+    let gcd = |mut a: $t, mut b: $t| { while b != 0 { if let (Ok(mut x), Ok(mut y)) = (u64::try_from(a.unsigned_abs()), u64::try_from(b.unsigned_abs())) { while y != 0 { (x, y) = (y, x % y) } return x as $t } (a, b) = (b, a % b) } a.abs() };
     let mut turns = 0;
     for phase in [m + 1, m] {
         loop {
@@ -186,7 +191,7 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128, deep: usize) 
                 for (v, q) in row.iter_mut().zip(&pivot) {
                     if *v == 0 && *q == 0 { continue }
                     *v = v.checked_mul(a)?.checked_sub(b.checked_mul(*q)?)?;
-                    large |= v.unsigned_abs() > 1 << 30;
+                    large |= v.unsigned_abs() > 1 << (<$t>::BITS / 2 - 2);
                 }
                 den[i] = den[i].checked_mul(a)?;
                 if large {

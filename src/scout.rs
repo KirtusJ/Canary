@@ -916,6 +916,17 @@ fn circles(nodes: &[usize], edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
 /// Facts that follow from others are dropped, the long ones first.
 fn prune(start: &[Sum], mut all: Vec<Sum>) -> Vec<Sum> {
     all.sort_by_key(|f| (f.t.len(), f.t.iter().map(|t| t.1.abs()).sum::<i128>(), f.t.clone()));
+    // Most are the sum of two others, and that is quickly seen.
+    let mut known: HashMap<Vec<(u32, i128)>, i128> = HashMap::new();
+    for f in start.iter().chain(&all) { let c = known.entry(f.t.clone()).or_insert(f.c); *c = (*c).min(f.c) }
+    let mut i = all.len();
+    while i > 0 {
+        i -= 1;
+        let f = all[i].clone();
+        if f.t.len() < 2 { continue }
+        let two = (0..all.len()).filter(|j| *j != i).map(|j| &all[j]).chain(start).any(|a| a.t.len() <= f.t.len() && a.t.iter().any(|t| f.t.contains(t)) && f.sub(a).is_some_and(|b| b.t != f.t && known.get(&b.t).is_some_and(|c| *c <= b.c)));
+        if two { all.remove(i); known.remove(&f.t); if let Some(s) = start.iter().find(|s| s.t == f.t) { known.insert(f.t, s.c); } }
+    }
     let mut i = all.len();
     while i > 0 {
         i -= 1;
