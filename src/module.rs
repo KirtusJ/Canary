@@ -38,13 +38,13 @@ impl<'a> Reader<'a> {
             if k == 0 || t.last().is_some_and(|l| l.0 >= x) { return None }
             t.push((x, k));
         }
-        if c.abs() >= 1 << 90 || t.iter().any(|t| t.1.abs() >= 1 << 90) { return None }
+        if c.abs() >= 1 << 100 || t.iter().any(|t| t.1.abs() >= 1 << 100) { return None }
         Some(Sum { c, t })
     }
     pub fn reason(&mut self) -> Option<Reason> {
         let times = self.big()?;
-        let facts = self.list(|r| { let i = r.size()? as u32; let k = r.big()?; if k < 1 << 90 { Some((i, k as i128)) } else { None } })?;
-        if times < 1 << 90 { Some(Reason { times: times as i128, facts }) } else { None }
+        let facts = self.list(|r| { let i = r.size()? as u32; let k = r.big()?; if k < 1 << 118 { Some((i, k as i128)) } else { None } })?;
+        if times < 1 << 118 { Some(Reason { times: times as i128, facts }) } else { None }
     }
     pub fn proof(&mut self) -> Option<Proof> { Some(Proof { first: self.list(|r| Some((r.sum()?, r.reason()?)))?, last: self.reason()? }) }
     fn kind(&mut self) -> Option<Kind> {

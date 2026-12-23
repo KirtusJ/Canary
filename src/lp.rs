@@ -47,7 +47,7 @@ pub fn rounded(facts: &[Sum], names: &[u32]) -> Vec<(Sum, Reason)> {
             let g = Sum { c: 0, t: vec![(x, k)] };
             let Least::Is(v, r) = least(&all, &g) else { continue };
             let f = Sum { c: -v, ..g };
-            if v.abs() < 1 << 62 && !plainly(&all, &f) && holds(&all, &f, &r) { all.push(f.clone()); out.push((f, r)) }
+            if v.abs() < 1 << 62 && r.times < 1 << 118 && r.facts.iter().all(|f| f.1 < 1 << 118) && !plainly(&all, &f) && holds(&all, &f, &r) { all.push(f.clone()); out.push((f, r)) }
         }
     }
     out
@@ -81,7 +81,8 @@ pub fn prove(facts: &[Sum], goal: &Sum) -> Option<Proof> {
 pub fn reason(facts: &[Sum], goal: &Sum) -> Option<Reason> {
     let goal = &goal.clone().tight();
     if goal.is_number() && goal.c >= 0 { return Some(Reason { times: 1, facts: vec![] }) }
-    let good = |r: Reason| if holds(facts, goal, &r) { Some(r) } else { None };
+    // What does not fit into the file is no reason.
+    let good = |r: Reason| if r.times < 1 << 118 && r.facts.iter().all(|f| f.1 < 1 << 118) && holds(facts, goal, &r) { Some(r) } else { None };
     // Often a single fact is enough.
     for (i, f) in facts.iter().enumerate() { if f.t == goal.t && f.c <= goal.c { return Some(Reason { times: 1, facts: vec![(i as u32, 1)] }) } }
     // Most reasons are near.

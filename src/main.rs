@@ -24,7 +24,8 @@ fn main() {
             println!("{} of {}", r.reports.iter().filter(|r| r.refusal.is_none()).count(), c.list.len());
             let t = std::time::Instant::now();
             let w = r.module.write();
-            println!("{} bytes, {:?} {:?}", w.len(), Module::read(&w).unwrap().check(), t.elapsed());
+            let back = Module::read(&w).unwrap();
+            println!("{} bytes, {} {:?}", w.len(), back.check().map_or_else(|e| format!("WRONG {} {:?}", back.names[e.0], e.1), |_| "checked".into()), t.elapsed());
             std::fs::write("/tmp/out.canary", w).unwrap();
         }
         _ => eprintln!("canary try OBJECT CONTRACTS"),
