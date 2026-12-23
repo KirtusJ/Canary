@@ -120,7 +120,19 @@ impl Helper for Finder {
             let t = Sum { c: 0, t: offset.t.iter().filter(|t| t.1 % m == 0).map(|t| (t.0, t.1 / m)).collect() };
             let rest = offset.plus(&t, -m)?;
             let t = match self.low(&s.facts, &rest) { Some(v) if v < 1 << 79 => t.shift(v.div_euclid(m))?, _ => t };
-            best = Some((k, t));
+            best = Some((k, t.clone()));
+            // An index that was compared after it could have wrapped: how often it did has a name already.
+            for (x, w, q) in &s.parts {
+                let Some(y) = x.t.first() else { continue };
+                let z = rest.of(y.0) / y.1;
+                if *w != 64 || z == 0 || rest.t.len() != x.t.len() || !x.t.iter().all(|t| rest.of(t.0) == z * t.1) { continue }
+                let u = t.sub(&Sum::number(t.c))?.plus(&Sum::name(*q), z)?;
+                let Some(inside) = offset.plus(&u, -m) else { continue };
+                let Some(v) = self.low(&s.facts, &inside) else { continue };
+                let (Some(u), Some(inside)) = (u.shift(v.div_euclid(m)), inside.shift(-v.div_euclid(m) * m)) else { continue };
+                let Some(room) = r.bytes.sub(&inside).and_then(|r| r.shift(-(size as i128))) else { continue };
+                if self.sure(&s.facts, &inside) && self.sure(&s.facts, &room) { best = Some((k, u)); break }
+            }
             if self.regions.len() == 1 { break }
         }
         best
@@ -510,7 +522,8 @@ impl<'a> Scout<'a> {
         let z = 1i128 << k;
         let whole = Sum { c: v.c.div_euclid(z), t: v.t.iter().filter(|t| t.1 % z == 0).map(|t| (t.0, t.1 / z)).collect() };
         let Some(v) = v.plus(&whole, -z) else { return };
-        if v.is_number() || v.t.iter().any(|t| t.0 >= c.h.shared) || c.body.parts.iter().chain(&self.parts).any(|p| p.0 == v && p.1 == k) || self.parts.len() > 7 { return }
+        // Only numbers: a quotient of a register that belongs to the caller helps nobody.
+        if v.is_number() || v.t.iter().any(|t| t.0 >= c.h.shared || !c.h.values.iter().any(|v| v.of(t.0) != 0)) || c.body.parts.iter().chain(&self.parts).any(|p| p.0 == v && p.1 == k) || self.parts.len() > 7 { return }
         self.parts.push((v, k));
     }
     fn depth(&mut self, c: &Checker<Finder>, op: &Op, all: &[Function], body: &Body, at: usize) {
@@ -831,6 +844,7 @@ impl<'a> Scout<'a> {
         loop {
             let r = self.search();
             let new = std::mem::take(&mut self.parts);
+            if std::env::var("NOTES").is_ok() { eprintln!("{} new parts {:?}, work {}", r.as_ref().map_or_else(|e| format!("{:?} at {:#x} {}", e.why, e.at, e.goal.as_ref().map_or(String::new(), short)), |_| "yes".into()), new.iter().map(|p| format!("({}) >> {}", short(&p.0), p.1)).collect::<Vec<_>>(), WORK.get()) }
             if new.is_empty() || self.body().parts.len() > 12 { return r }
             self.body_mut().parts.extend(new);
             self.reset();
