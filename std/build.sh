@@ -4,7 +4,7 @@
 set -e
 here=$(dirname "$0")
 case $1 in
-  v2) cc=${CC:-gcc}; m="-march=x86-64-v2";; v3) cc=${CC:-gcc}; m="-march=x86-64-v3";;
+  v2) cc=${CC:-gcc}; m="-march=x86-64-v2";; v3) cc=${CC:-gcc}; m="-march=x86-64-v3 -msha";;
   a64) cc=${CC:-aarch64-linux-gnu-gcc}; m="-march=armv8-a+crc -mno-outline-atomics -ffixed-x18";; *) echo "v2, v3 or a64" >&2; exit 1;;
 esac
 flags="-std=gnu11 -O2 -ftree-vectorize -fno-math-errno -ffp-contract=off -ffreestanding -fno-stack-protector -fno-jump-tables -ffunction-sections -fomit-frame-pointer -fno-asynchronous-unwind-tables -Wall -Wextra"

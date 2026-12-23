@@ -25,6 +25,7 @@
 {"name":"canary_json","about":"Reads JSON (RFC 8259) into a flat list of entries: kind, from, to, the entry after all inside. Kinds: 1 object, 2 list, 3 text, 4 number, 5 true, 6 false, 7 null. Gives their number, or -(place+1) of the first mistake, or -(n+2) if there is no room.","in":[["a","read u8[n]"],["n","size"],["entries","write u32[4*room]"],["room","size"]],"out":"i64","needs":["n <= 4294967294"],"gives":["result <= room"]},
 {"name":"canary_sha256_start","about":"The state before the first block.","in":[["state","write u32[8]"]]},
 {"name":"canary_sha256_blocks","about":"SHA-256 (FIPS 180-4) of whole blocks of 64 bytes.","in":[["state","write u32[8]"],["a","read u8[64*blocks]"],["blocks","size"]]},
+{"name":"canary_sha256_blocks_ni","about":"The same with the SHA instructions of newer processors.","in":[["state","write u32[8]"],["a","read u8[64*blocks]"],["blocks","size"]],"optional":true},
 {"name":"canary_sha256_end","about":"Puts the end of a text, at most 63 bytes after the last whole block, into one or two blocks with the closing 1 and the length. Gives how many. all: length of the whole text.","in":[["a","read u8[n]"],["n","size"],["all","u64"],["out","write u8[128]"]],"out":"size","gives":["result <= 2","result >= 1"]},
 {"name":"canary_crc32c","about":"CRC-32C. Start with 0; the result of one part is the start of the next.","in":[["start","u32"],["a","read u8[n]"],["n","size"]],"out":"u32"},
 {"name":"canary_hash","about":"A number for a table. Not for secrets.","in":[["a","read u8[n]"],["n","size"],["seed","u64"]],"out":"u64"},

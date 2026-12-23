@@ -83,12 +83,12 @@ fn run(a: &[String]) -> Result<(), String> {
             let machine = files.iter().find_map(|f| c.list.iter().find_map(|n| elf::take(f, &n.name).ok())).map_or(native::HERE, |t| t.machine);
             let r = adopt::adopt(&files, &c, machine, &with, limit, &|x, m| if !json { println!("{}", report(x, m)) })?;
             if json { println!("[{}]", r.reports.iter().map(|x| report_json(x, &r.module)).collect::<Vec<_>>().join(",\n")) }
-            let refused = c.list.iter().filter(|n| !r.module.names.contains(&n.name)).count();
+            let refused = r.reports.iter().filter(|x| x.refusal.is_some()).count();
             // Nothing leaves without having been checked the way everybody else will check it.
             let file = r.module.write();
             Module::read(&file).ok_or("the module cannot be read again")?.check().map_err(|e| format!("the module does not hold: {e:?}"))?;
             if let Some(p) = get(&o, "-o") { write(&p, &file)? }
-            if !json { println!("{} of {} accepted, {} bytes, {}", c.list.len() - refused, c.list.len(), file.len(), hex(&file[file.len() - 32..])) }
+            if !json { println!("{} of {} accepted, {} bytes, {}", r.reports.len() - refused, r.reports.len(), file.len(), hex(&file[file.len() - 32..])) }
             if refused > 0 { return Err(format!("{refused} refused")) }
         }
         Some("check") if a.len() > 1 => for p in &a[1..] {
