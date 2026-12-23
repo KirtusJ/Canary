@@ -60,6 +60,30 @@ fn main() {
         let inner = { let f = m.1.write(); f[..f.len() - 32].to_vec() };
         for i in 0..inner.len() { for v in 0..=255 { let mut f = inner.clone(); f[i] = v; let f = close(f); if let Some(m) = Module::read(&f) { if m.write() != f { bad += 1; println!("module {k}, byte {i} = {v}: read, but written differently") } let _ = m.check(); } } }
     }
+    // The one rule everything rests on, against counting: if a reason is taken, the goal has to hold wherever the facts hold.
+    let mut x = 0x9E3779B97F4A7C15u64;
+    let mut below = |n: i128| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 20) as i128 % n };
+    let (mut taken, mut tried) = (0, 0);
+    while taken < 20_000 && tried < 50_000_000 {
+        tried += 1;
+        let mut sum = |c: i128| { let t: Vec<(u32, i128)> = (0..3).map(|i| (i, below(7) - 3)).filter(|t| t.1 != 0).collect(); Sum { c: below(2 * c + 1) - c, t } };
+        let facts: Vec<Sum> = (0..3).map(|_| sum(6)).collect();
+        let mut goal = sum(6);
+        let r = Reason { times: below(5) - 1, facts: (0..1 + below(3)).map(|_| (below(4) as u32, below(6) - 2)).collect() };
+        // Half of the goals are made to fit, or nearly.
+        if below(2) == 0 && r.times > 0 {
+            let mut s = Sum::number(0);
+            for (i, k) in &r.facts { if let Some(f) = facts.get(*i as usize) { s = s.plus(f, *k).unwrap() } }
+            if s.t.iter().any(|t| t.1 % r.times != 0) { continue }
+            goal = Sum { c: s.c.div_euclid(r.times) + below(3) - 1, t: s.t.iter().map(|t| (t.0, t.1 / r.times)).collect() };
+        }
+        if !holds(&facts, &goal, &r) { continue }
+        taken += 1;
+        let at = |s: &Sum, v: &[i128; 3]| s.c + s.t.iter().map(|t| t.1 * v[t.0 as usize]).sum::<i128>();
+        'all: for a in -7..8 { for b in -7..8 { for c in -7..8 { let v = [a, b, c]; if facts.iter().all(|f| at(f, &v) >= 0) && at(&goal, &v) < 0 { bad += 1; println!("ACCEPTED: {goal:?} from {facts:?} by {r:?}, but not at {v:?}"); break 'all } } } }
+        if bad > 20 { break }
+    }
+    println!("{taken} reasons taken of {tried}, each counted out");
     println!("{} hostile modules, {} harmless ones, {bad} wrong", list.len(), twins.len());
     std::process::exit((bad > 0) as i32)
 }

@@ -382,16 +382,18 @@ impl<'a, H: Helper> Checker<'a, H> {
             Some(p) => if self.follows(&goal, &p) { Ok(()) } else { self.no(Why::WrongReason) },
         }
     }
+    /// The helper may only speak of names that exist.
+    fn knows(&self, x: &Sum) -> bool { x.t.last().is_none_or(|t| t.0 < self.s.names) }
     fn follows(&mut self, goal: &Sum, p: &Proof) -> bool {
         for (fact, r) in &p.first {
-            if !holds(&self.s.facts, fact, r) { return false }
+            if !self.knows(fact) || !holds(&self.s.facts, fact, r) { return false }
             let _ = self.s.know(fact.clone());
         }
         holds(&self.s.facts, goal, &p.last)
     }
     /// The number that the lowest w bits of x are, if the helper knows how to say it.
     fn exact(&mut self, x: &Sum, w: u32, signed: bool) -> Done<Option<Sum>> {
-        let Some(t) = self.h.wrap(&self.s, x, w, signed) else { return Ok(None) };
+        let Some(t) = self.h.wrap(&self.s, x, w, signed).filter(|t| self.knows(t)) else { return Ok(None) };
         let v = self.sum(x.plus(&t, -(1 << w)))?;
         let low = if signed { -(1i128 << (w - 1)) } else { 0 };
         let (a, b) = (self.sum(v.shift(-low))?, self.sum(Sum::number(low + (1 << w) - 1).sub(&v))?);
@@ -504,7 +506,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                 return Ok(Ok(from as i64));
             }
         }
-        let Some((k, t)) = self.h.memory(&self.s, a, size, write) else { return self.no(Why::Memory) };
+        let Some((k, t)) = self.h.memory(&self.s, a, size, write).filter(|m| self.knows(&m.1)) else { return self.no(Why::Memory) };
         let Some(r) = self.frame.regions.get(k).cloned() else { return self.no(Why::Memory) };
         // The part of the stack lent as memory is there only while the stack pointer is below it.
         if k + 2 == self.frame.regions.len() && sp - self.m.red > locals.0 { return self.no(Why::Stack) }
@@ -554,7 +556,7 @@ impl<'a, H: Helper> Checker<'a, H> {
             Unknown => none,
             Eq | Ne => {
                 let d = self.sum(y.sub(&x))?;
-                let Some((t, positive)) = self.h.differ(&self.s, &d, w, c == Eq) else { return none };
+                let Some((t, positive)) = self.h.differ(&self.s, &d, w, c == Eq).filter(|t| self.knows(&t.0)) else { return none };
                 let d = self.sum(d.plus(&t, -(1 << w)))?;
                 let (a, b) = (self.sum(d.shift((1 << w) - 1))?, self.sum(Sum::number((1 << w) - 1).sub(&d))?);
                 self.show(&a)?;
@@ -593,7 +595,7 @@ impl<'a, H: Helper> Checker<'a, H> {
         let names = match self.h.arrive(&self.s, i) {
             None => return self.no(Why::Arrival),
             Some(Way::Never(p)) => return if self.follows(&Sum::number(-1), &p) { Ok(()) } else { self.no(Why::WrongReason) },
-            Some(Way::Names(n)) => n,
+            Some(Way::Names(n)) => if n.iter().all(|x| self.knows(x)) { n } else { return self.no(Why::Arrival) },
         };
         let Some(l) = i.and_then(|i| all.get(i)) else { return self.no(Why::NoLanding) };
         if names.len() != l.names as usize { return self.no(Why::Arrival) }
@@ -677,14 +679,14 @@ impl<'a, H: Helper> Checker<'a, H> {
             });
         }
         let Some(free) = self.h.call(&self.s, f, &names) else { return self.no(Why::Arrival) };
-        if free.len() != c.free as usize { return self.no(Why::Arrival) }
+        if free.len() != c.free as usize || !free.iter().all(|x| self.knows(x)) { return self.no(Why::Arrival) }
         for x in &free { self.show(x)?; let r = self.sum(Sum::number(FULL).sub(x))?; self.show(&r)? }
         names.extend(free);
         let own = |x: &Sum, names: &[Sum]| x.replace(|n| names.get(n as usize).cloned());
         for (k, base) in c.inputs.iter().zip(names.clone()) {
             let Kind::Memory { element, bytes, mode } = k else { continue };
             let bytes = self.sum(own(bytes, &names))?;
-            let Some((i, t)) = self.h.memory(&self.s, &base, 0, *mode == Mode::Write) else { return self.no(Why::Memory) };
+            let Some((i, t)) = self.h.memory(&self.s, &base, 0, *mode == Mode::Write).filter(|m| self.knows(&m.1)) else { return self.no(Why::Memory) };
             let Some(r) = self.frame.regions.get(i).cloned() else { return self.no(Why::Memory) };
             if i + 2 == self.frame.regions.len() && sp > self.body.locals.0 { return self.no(Why::Stack) }
             if r.mode != *mode && !(r.mode == Mode::Write && *mode == Mode::Read) { return self.no(Why::Permission) }
@@ -819,7 +821,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                 let (a, n) = (self.lin(&a)?, self.lin(&n)?);
                 let Some(n) = self.exact(&n, 64, false)? else { return self.no(Why::Memory) };
                 let bytes = self.sum(n.times(unit as i128))?;
-                let Some((k, t)) = self.h.memory(&self.s, &a, 0, write) else { return self.no(Why::Memory) };
+                let Some((k, t)) = self.h.memory(&self.s, &a, 0, write).filter(|m| self.knows(&m.1)) else { return self.no(Why::Memory) };
                 let Some(r) = self.frame.regions.get(k).cloned() else { return self.no(Why::Memory) };
                 if k + 2 == self.frame.regions.len() && self.stack()? - self.m.red > self.body.locals.0 { return self.no(Why::Stack) }
                 if r.mode == Mode::Shared || write && r.mode == Mode::Read { return self.no(Why::Permission) }
@@ -917,7 +919,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                             if c != Cond::Unknown && self.s.flags.is_some() { self.s.bit = Some((c, v.clone())) }
                         }
                         // The helper speaks of the value that was chosen as if it were the newest name.
-                        match (self.h.choice(&self.s, c, &x, &y), chosen) {
+                        match (self.h.choice(&self.s, c, &x, &y).filter(|f| f.iter().all(|x| self.knows(x))), chosen) {
                             (None, Some(v)) => v,
                             (None, None) => { let w = self.s.fresh(0, (1 << w) - 1); self.sum(w)? }
                             (Some(facts), chosen) => {

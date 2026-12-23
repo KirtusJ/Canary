@@ -69,7 +69,8 @@ impl Server {
                 let Some(t) = p.get("name").and_then(Json::text).and_then(|n| TOOLS.iter().find(|t| t.0 == n)) else { return say(&id, fail(-32602, "there is no such tool")) };
                 let a = p.get("arguments").unwrap_or(&none);
                 let (text, bad) = match self.tool(t.0, a) { Ok(t) => (t, false), Err(e) => (format!("{{\"error\":{}}}", quote(&e)), true) };
-                let object = if text.starts_with('{') { format!(",\"structuredContent\":{text}") } else { String::new() };
+                // A message is one line. Line breaks stand only between values here, never in a text.
+                let object = if text.starts_with('{') { format!(",\"structuredContent\":{}", text.replace('\n', " ")) } else { String::new() };
                 format!("\"result\":{{\"resultType\":\"complete\",\"content\":[{{\"type\":\"text\",\"text\":{}}}]{object},\"isError\":{bad}}}", quote(&text))
             }
             _ => fail(-32601, "there is no such method"),

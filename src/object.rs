@@ -143,6 +143,8 @@ pub fn lines(m: &Module, mac: bool) -> String {
         for b in image[*s..end].chunks(32) { out += &format!(".byte {}\n", b.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(",")) }
         at = end;
     }
+    // Without this, ELF linkers think the program wants to run code on its stack.
+    if !mac { out += ".section .note.GNU-stack,\"\",%progbits\n" }
     out
 }
 /// What C has to know.
@@ -165,6 +167,12 @@ pub fn header(list: &[crate::contract::Named], guard: &str) -> String {
         says.extend(n.gives.iter().map(|s| format!("gives {s}")));
         let out = match n.contract.output { None => "void".into(), Some(Kind::Same(_)) => "void *".into(), Some(_) => c(&n.out) };
         o += &format!("/* {}{}{} */\nCANARY {out} {}({});\n", n.about, if n.about.is_empty() || says.is_empty() { "" } else { "\n   " }, says.join("; "), n.name, if args.is_empty() { "void".into() } else { args.join(", ") });
+        // Pieces that do not overlap can run at the same time.
+        if let Some((x, each)) = &n.pieces {
+            let outer: Vec<&str> = args.iter().enumerate().filter(|a| a.0 != *x).map(|a| a.1.as_str()).collect();
+            let inner: Vec<String> = n.names.iter().zip(&args).zip(each).enumerate().map(|(i, ((name, a), k))| if i == *x { "to - from".into() } else if *k > 0 { let t = a[..a.len() - name.len()].trim(); format!("({t})((const char *){name} + {k} * from)") } else { name.clone() }).collect();
+            o += &format!("static inline {out} {}_part({}{}size_t from, size_t to) {{ {}{}({}); }}\n", n.name, outer.join(", "), if outer.is_empty() { "" } else { ", " }, if out == "void" { "" } else { "return " }, n.name, inner.join(", "));
+        }
     }
     o + "#ifdef __cplusplus\n#undef restrict\n}\n#endif\n#endif\n"
 }

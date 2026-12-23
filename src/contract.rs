@@ -4,7 +4,7 @@ use crate::json::Json;
 
 /// A contract and the names used in it: inputs, free names, `result`.
 #[derive(Clone, Debug)]
-pub struct Named { pub name: String, pub contract: Contract, pub names: Vec<String>, pub types: Vec<String>, pub out: String, pub about: String, pub needs: Vec<String>, pub gives: Vec<String> }
+pub struct Named { pub name: String, pub contract: Contract, pub names: Vec<String>, pub types: Vec<String>, pub out: String, pub about: String, /** For each input how many bytes belong to one step of the length the work is shared out by */ pub pieces: Option<(usize, Vec<i128>)>, pub needs: Vec<String>, pub gives: Vec<String> }
 
 pub fn read(j: &Json) -> Result<Named, String> {
     let name = j.get("name").and_then(Json::text).ok_or("a function has a name")?.to_string();
@@ -27,8 +27,28 @@ pub fn read(j: &Json) -> Result<Named, String> {
     let rules = |k: &str| -> Result<Vec<Sum>, String> { let mut v = vec![]; for r in list(k)? { v.extend(rule(r.text().ok_or(say(format!("{k} holds texts")))?, &names).map_err(&say)?) } Ok(v) };
     let contract = Contract { needs: rules("needs")?, gives: rules("gives")?, inputs, free, output };
     let texts = |k: &str| list(k).unwrap_or_default().iter().filter_map(|t| t.text().map(|t| t.to_string())).collect();
+    let pieces = match j.get("pieces").and_then(Json::text) {
+        None => None,
+        Some(p) => { let x = names.iter().position(|n| n == p).ok_or(say(format!("there is no name {p}")))?; Some((x, pieces(&contract, x).ok_or(say(format!("the work cannot be shared out by {p}: every memory that is written has to be a multiple of {p} long, and nothing else")))?)) }
+    };
     let about = j.get("about").and_then(Json::text).unwrap_or("").to_string();
-    Ok(Named { name: name.clone(), contract, names, types, out, about, needs: texts("needs"), gives: texts("gives") })
+    Ok(Named { name: name.clone(), contract, names, types, out, about, pieces, needs: texts("needs"), gives: texts("gives") })
+}
+/// `"pieces": "n"` says that the work makes sense in parts of the length n. Whether that is safe the contract has to show: then
+/// a call with a part of the memory is in the contract too, and parts that do not overlap write nothing another one uses.
+/// Gives for each input how many bytes belong to one step of n; 0 is the whole.
+fn pieces(c: &Contract, x: usize) -> Option<Vec<i128>> {
+    if c.free > 0 || matches!(c.output, Some(Kind::Same(_))) || c.inputs.get(x) != Some(&Kind::Number(64, false)) { return None }
+    // What holds for the whole length has to hold for every smaller one.
+    if c.needs.iter().any(|s| s.of(x as u32) > 0) { return None }
+    c.inputs.iter().map(|k| match k {
+        Kind::Memory { bytes, mode, .. } => match (bytes.of(x as u32), mode) {
+            (0, Mode::Read | Mode::Shared) => Some(0),
+            (k @ 1.., Mode::Read | Mode::Write) if bytes.c == 0 && bytes.t.len() == 1 => Some(k),
+            _ => None,
+        },
+        _ => Some(0),
+    }).collect()
 }
 fn kind(t: &str, names: &[String]) -> Result<Kind, String> {
     let number = |t: &str| Some(match t { "u8" => (8, false), "u16" => (16, false), "u32" => (32, false), "u64" | "size" => (64, false), "i8" => (8, true), "i16" => (16, true), "i32" => (32, true), "i64" => (64, true), _ => return None });
