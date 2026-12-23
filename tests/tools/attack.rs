@@ -48,6 +48,18 @@ fn main() {
         // The file has to survive being written and read.
         if Module::read(&m.write()).as_ref() != Some(m) { bad += 1; println!("written and read, it is another: {what}") }
     }
+    // The file: there is one way to write a module, and every other byte is refused.
+    let file = twins[2].1.write();
+    let close = |mut b: Vec<u8>| { let h = sha256(&b); b.extend(h); b };
+    for i in 0..file.len() { for bit in 0..8 { let mut f = file.clone(); f[i] ^= 1 << bit; if Module::read(&f).is_some() { bad += 1; println!("ACCEPTED: a file with bit {bit} of byte {i} turned over") } } }
+    let mut longer = file[..file.len() - 32].to_vec();
+    longer.push(0);
+    if Module::read(&close(longer)).is_some() { bad += 1; println!("ACCEPTED: a file with something behind the last function") }
+    // With a new fingerprint a changed file may be a module again, but then it is written exactly like that.
+    for (k, m) in list.iter().chain([&("", module(1, vec![(array(Mode::Read), Some(body(&one)), vec![1, 2, 3])]))]).enumerate() {
+        let inner = { let f = m.1.write(); f[..f.len() - 32].to_vec() };
+        for i in 0..inner.len() { for v in 0..=255 { let mut f = inner.clone(); f[i] = v; let f = close(f); if let Some(m) = Module::read(&f) { if m.write() != f { bad += 1; println!("module {k}, byte {i} = {v}: read, but written differently") } let _ = m.check(); } } }
+    }
     println!("{} hostile modules, {} harmless ones, {bad} wrong", list.len(), twins.len());
     std::process::exit((bad > 0) as i32)
 }

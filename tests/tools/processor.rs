@@ -205,5 +205,6 @@ fn main() {
             }
         }
         println!("{count:?}, {} different beginnings", kinds.len());
+        if count.contains_key("WRONG") { std::process::exit(1) }
     }
 }
