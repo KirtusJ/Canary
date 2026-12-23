@@ -15,11 +15,18 @@ void *canary_move(void *d_, const void *s_, size_t n) {
     if ((u64)(d - s) >= n) {
         /* Forwards, the end first read and last written */
         v8 z = load(s + n - 32);
+        if (n >= 4096) {
+            /* The processor copies whole lines itself. */
+            size_t left = n;
+            _mm256_zeroupper();
+            __asm__ volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(left) : : "memory");
+            return d_;
+        }
         if (n > 128) {
-            size_t i = 0;
-            v8 y = load(s + n - 64), x = load(s + n - 96), w = load(s + n - 128);
+            v8 y = load(s + n - 64), x = load(s + n - 96), w = load(s + n - 128), v = load(s);
+            size_t i = n > 160 ? 32 - ((size_t)d & 31) : 0;
             do { v8 a = load(s + i), b = load(s + i + 32), c = load(s + i + 64), e = load(s + i + 96); store(d + i, a); store(d + i + 32, b); store(d + i + 64, c); store(d + i + 96, e); i += 128; } while (i < n - 128);
-            store(d + n - 128, w); store(d + n - 96, x); store(d + n - 64, y);
+            store(d + n - 128, w); store(d + n - 96, x); store(d + n - 64, y); store(d, v);
         } else { v8 a = load(s), b = load(s + 32), y = load(s + n - 64); store(d, a); store(d + 32, b); store(d + n - 64, y); }
         store(d + n - 32, z);
     } else {
@@ -56,7 +63,8 @@ void *canary_set(void *d_, int v, size_t n) {
 #if V3
     v8 y = _mm256_set1_epi8((char)v);
     if (n < 32) { wr16(d, (b16)_mm256_castsi256_si128(y)); wr16(d + n - 16, (b16)_mm256_castsi256_si128(y)); return d_; }
-    if (n > 128) { size_t i = 0; do { store(d + i, y); store(d + i + 32, y); store(d + i + 64, y); store(d + i + 96, y); i += 128; } while (i < n - 128); store(d + n - 128, y); store(d + n - 96, y); }
+    if (n >= 2048) { size_t left = n; u8 *p = d; _mm256_zeroupper(); __asm__ volatile("rep stosb" : "+D"(p), "+c"(left) : "a"(v) : "memory"); return d_; }
+    if (n > 128) { size_t i = n > 160 ? 32 - ((size_t)d & 31) : 0; store(d, y); do { store(d + i, y); store(d + i + 32, y); store(d + i + 64, y); store(d + i + 96, y); i += 128; } while (i < n - 128); store(d + n - 128, y); store(d + n - 96, y); }
     else if (n > 64) { store(d, y); store(d + 32, y); }
     else { store(d, y); store(d + n - 32, y); return d_; }
     store(d + n - 64, y); store(d + n - 32, y);

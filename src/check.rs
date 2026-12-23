@@ -381,11 +381,13 @@ impl<'a, H: Helper> Checker<'a, H> {
         if let Some(v) = self.exact(x, w, false)? { return Ok(v) }
         if !simple(x) { let v = self.s.fresh(0, (1 << w) - 1); return self.sum(v) }
         let low = self.split(x, w)?.1;
-        if x.t.len() < 2 { return Ok(low) }
-        // A long sum gets a name, so that what is made of it stays short.
+        if x.t.len() < 2 { Ok(low) } else { self.named(&low, w) }
+    }
+    /// A long sum of w bits gets a name, so that what is made of it stays short.
+    fn named(&mut self, x: &Sum, w: u32) -> Done<Sum> {
         let v = self.s.fresh(0, (1 << w) - 1);
         let v = self.sum(v)?;
-        for f in [v.sub(&low), low.sub(&v)] { let f = self.sum(f)?; let _ = self.s.know(f); }
+        for f in [v.sub(x), x.sub(&v)] { let f = self.sum(f)?; let _ = self.s.know(f); }
         Ok(v)
     }
     /// x = 2^k · quotient + rest, the rest between 0 and 2^k - 1. Gives both.
@@ -720,7 +722,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                     _ => self.exact_or_new(&e, w)?,
                 };
                 let (q, low) = self.split(&v, k)?;
-                let v = match part { Part::Shift => q, Part::Low => low, Part::Align => self.sum(q.times(1 << k))?, Part::Signed if w == 64 => q, Part::Signed => self.exact_or_new(&q, w)? };
+                let v = match part { Part::Shift => q, Part::Low if low.t.iter().any(|t| self.frame.regions.iter().any(|r| r.base.of(t.0) != 0)) => self.named(&low, k)?, Part::Low => low, Part::Align => self.sum(q.times(1 << k))?, Part::Signed if w == 64 => q, Part::Signed => self.exact_or_new(&q, w)? };
                 self.put(r, v);
             }
             Op::Sign(r, x, w, to) => {
