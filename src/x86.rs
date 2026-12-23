@@ -261,7 +261,7 @@ pub fn decode(b: &[u8], start: usize, out: &mut Vec<Op>) -> Option<usize> {
                 out.push(Op::Set(g, fix(e, c.at), word));
                 if g == RSP && word != 64 { None } else { end(c) }
             }
-            0x90 if !lock && rep != 0xf2 && bb == 0 => end(c), // nop, pause
+            0x90 if !lock && (rep == 0 || rep == 0xf3 && p66 == 0) && bb == 0 => end(c), // nop, pause
             0x91..=0x97 if plain && word > 16 => {
                 let g = o & 7 | bb << 3;
                 if g == RSP { return None }

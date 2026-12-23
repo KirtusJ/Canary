@@ -43,7 +43,7 @@ def ours(line):
     w, mem = set(), []
     for o in re.finditer(r'(\w+)(?:\((.*?)\)(?=, [A-Z]|\]$)| \{ (at: .*?align: \d+) \}|(?=[,\]]))', ops.strip()[1:]):
         name, a = o[1], o[2] or o[3] or ''
-        if name in ('Set', 'Any', 'Split', 'Load', 'Sign', 'Least', 'Times', 'Find', 'Pick', 'Divide'):
+        if name in ('Set', 'Any', 'Split', 'Load', 'Sign', 'Bits', 'Times', 'Find', 'Pick', 'Divide'):
             for x in re.findall(r'^\d+', a) + (re.findall(r'^\d+, (\d+)', a) if name == 'Divide' else []): w.add(int(x))
         if name in ('Load', 'Store', 'Touch', 'Atomic', 'Span'):
             l = re.search(LIN, a); rest = a[l.end():]
@@ -60,7 +60,7 @@ def addr(m, end):
     return d, c + (end if here else 0), here
 N = int(sys.argv[1]); samples = [sample() for _ in range(N)]
 out = subprocess.run(['target/release/examples/ops'], input='\n'.join(s.hex() for s in samples) + '\n', capture_output=True, text=True).stdout.split('\n')
-st = collections.Counter(); shown = collections.Counter(); names = collections.Counter()
+strange = []; st = collections.Counter(); shown = collections.Counter(); names = collections.Counter()
 def bad(kind, b, i, l):
     st['BAD ' + kind] += 1
     key = kind + (i.mnemonic if i else '?')
@@ -69,11 +69,15 @@ def bad(kind, b, i, l):
 for b, l in zip(samples, out):
     e = expect(b)
     if l == '-': st['refused'] += 1; st['refused, though an instruction'] += e is not None; continue
-    if e is None: st['accepted, unknown to Capstone'] += 1; bad('unknown', b, None, l); continue
+    if e is None: st['accepted, unknown to Capstone'] += 1; strange.append((b, l)); continue
     i, w, mem = e; n, ow, om = ours(l); st['accepted'] += 1; names[i.mnemonic] += 1
     if n != i.size: bad('length', b, i, l); continue
+    # Capstone says cdq, cqo and test write rax, and that shifts by a multiple of 32 or 64 write. The manual says otherwise.
+    if i.mnemonic in ('cdq', 'cqo', 'test'): w -= {0}
+    k = re.search(r', (0x[0-9a-f]+|\d+)$', i.op_str)
+    if i.mnemonic in ('shl', 'shr', 'sar', 'rol', 'ror') and k and int(k[1], 0) & (63 if b[i.size - 3 - (0)] >= 0x48 and re.match(r'r\w+,|r\d+,|qword', i.op_str) and not re.match(r'r\d+[dwb],', i.op_str) else 31) == 0: w = w & ow
     # partial writes and multiplications: ours may forget more, never less
-    if not w <= ow and not (w - ow <= {4} and i.mnemonic in ('push', 'pop', 'call', 'ret', 'leave')) and not (i.mnemonic in ('nop', 'pause') ) and not (i.mnemonic == 'xchg' and w - ow and len(set(NUM.get(x) for x in re.findall(r'\w+', i.op_str))) == 1): bad('register not known as written', b, i, l)
+    if not w <= ow and not (w - ow <= {4} and i.mnemonic in ('push', 'pop', 'call', 'ret', 'leave')) and not (i.mnemonic in ('nop', 'pause', 'repz ret')) and not (i.mnemonic == 'xchg' and w - ow and len(set(NUM.get(x) for x in re.findall(r'\w+', i.op_str))) == 1): bad('register not known as written', b, i, l)
     if ow - w and not (i.mnemonic == 'push' and ow - w == {4}): st['forgets more'] += 1
     if i.mnemonic in ('nop', 'lea'):
         if om: bad('memory', b, i, l)
@@ -90,9 +94,17 @@ for b, l in zip(samples, out):
             if od == {k: v for k, v in d.items() if v} and a[0] == c and (h == 'true') == here:
                 ok = True
                 # Capstone's idea of size and direction is sometimes wrong for vectors; differences are listed
-                if size < m[4]: bad('size too small', b, i, l)
+                # The manual: comisd, ucomisd and their kind read as much as they compare.
+                if size < m[4] and not re.match('v?u?comis', i.mnemonic): bad('size too small', b, i, l)
                 elif size > m[4]: st['size larger'] += 1
         if not ok: bad('address', b, i, l)
         writes = any('w' in x[3] for x in om)
         if m[5] & C.CS_AC_WRITE and not writes: bad('write not known', b, i, l)
+# What Capstone does not know, LLVM has to know, with the same length.
+t = ''.join(' '.join('0x%02x' % x for x in b[:int(l.split(' ')[0])]) + '\n' for b, l in strange)
+e = subprocess.run(['llvm-mc', '-disassemble', '-triple=x86_64'], input=t, capture_output=True, text=True).stderr
+unknown = {int(x) for x in re.findall(r'^<stdin>:(\d+):', e, re.M)}
+for k, (b, l) in enumerate(strange):
+    if k + 1 in unknown: bad('unknown to LLVM too', b, None, l)
 print(dict(st)); print(len(names), 'different instructions')
+sys.exit(any(k.startswith('BAD') for k in st))
