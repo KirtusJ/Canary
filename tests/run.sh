@@ -1,0 +1,44 @@
+#!/bin/bash
+# All tests that take minutes, on the kind of processor this runs on. usage: tests/run.sh [quick]
+# Needs cargo, gcc and python3. More is used where it is there: clang, capstone, llvm-mc, lean, mcp, cross compilers, qemu, wine.
+set -eo pipefail
+cd "$(dirname "$0")/.."
+have() { command -v "$1" >/dev/null 2>&1; }
+module() { python3 -c "import $1" 2>/dev/null; }
+title() { printf '\n== %s\n' "$1"; }
+machine=$(uname -m); n=${N:-300000}; [ "$1" = quick ] && n=30000
+cargo build --release --examples --bins -q
+canary=target/release/canary; x=target/release/examples; d=$(mktemp -d)
+title "the search for reasons"; cargo test --release -q 2>&1 | grep "test result" | sed -n 1p
+title "hostile modules and twisted functions"; $x/attack | tail -4
+title "the library holds, on both kinds of processor"; for m in x86-64 x86-64-v3 arm64; do $canary check std/$m.canary; done
+if [ "$machine" = x86_64 ]; then
+  title "single instructions on this processor"; $x/processor $n 1 | tail -1
+  if have qemu-aarch64 && have aarch64-linux-gnu-gcc; then title "single ARM64 instructions on qemu"; aarch64-linux-gnu-gcc -O2 -static tests/tools/runner.c -o "$d/runner"; $x/arm $n 1 qemu-aarch64 "$d/runner" | tail -1; fi
+  if module capstone && have llvm-mc; then title "the reader for x86-64 against Capstone and LLVM"; python3 tests/tools/readers.py $n 1 | tail -2; fi
+else
+  title "single instructions on this processor"; gcc -O2 tests/tools/runner.c -o "$d/runner"; $x/arm $n 1 "$d/runner" | tail -1
+fi
+if have llvm-mc; then title "the reader for ARM64 against LLVM"; python3 tests/tools/readers_arm.py $n 1 | sed -n 1p; fi
+title "the answers of the library"
+if [ "$machine" = x86_64 ]; then
+  python3 tests/library.py $canary std/x86-64.canary 100
+  if grep -q avx2 /proc/cpuinfo; then python3 tests/library.py $canary std/x86-64-v3.canary 100; fi
+  if have qemu-aarch64 && have aarch64-linux-gnu-gcc; then FAR=qemu-aarch64 CC=aarch64-linux-gnu-gcc python3 tests/library.py $canary std/arm64.canary 100; fi
+else python3 tests/library.py $canary std/arm64.canary 100; fi
+title "linked into other programs"; bash tests/link.sh $canary
+title "blocks that jump back"
+if [ "$machine" = x86_64 ]; then
+  gcc -c tests/chain.s -o "$d/chain.o"; objcopy --redefine-sym endless=endless_promised "$d/chain.o" "$d/chain2.o"
+  $canary adopt "$d/chain.o" "$d/chain2.o" tests/chain.json > "$d/chain.txt" 2>&1 || true
+  cat "$d/chain.txt"; grep -q "^chain .*always ends" "$d/chain.txt"; grep -q "^endless .*no promise" "$d/chain.txt"; grep -q "^endless_promised .*refused" "$d/chain.txt"
+fi
+title "functions of the corpus, as compilers write them"
+flags="-std=gnu11 -O2 -ffreestanding -fno-stack-protector -fno-jump-tables -ffunction-sections -fno-ipa-ra -fno-ipa-stack-alignment -fno-tree-loop-distribute-patterns"
+[ "$machine" = x86_64 ] && flags="$flags -fcf-protection=none"
+gcc $flags -c tests/corpus/corpus.c -o "$d/corpus.o"
+$canary adopt "$d/corpus.o" tests/corpus/corpus.json 2>/dev/null | tail -1
+title "changed machine code, explained anew and run"; $x/hunt "$d/corpus.o" tests/corpus/corpus.json $((n / 200)) 5 | tail -1
+if module mcp; then title "the tool server with the official client"; python3 tests/mcp_client.py $canary; fi
+if have lean; then title "the proof"; lean proof/Canary.lean && echo "holds"; fi
+printf '\nall right\n'

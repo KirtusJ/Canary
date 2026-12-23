@@ -1,0 +1,40 @@
+name: tests
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  x86-64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-aarch64-linux-gnu qemu-user clang llvm
+      - run: pip install --break-system-packages capstone==5.0.7 mcp
+      - run: tests/run.sh
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q clang llvm
+      - run: pip install --break-system-packages mcp
+      - run: tests/run.sh
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release
+      - run: ./target/release/canary check std-x86-64 std-x86-64-v3 std-arm64
+      - run: ./target/release/canary call std canary_sum_u32 "[[1,2,3],3]"
+      - shell: bash
+        run: |
+          ./target/release/canary object std-x86-64 -o std.obj
+          ./target/release/canary header std/std.json > canary.h
+          gcc -O2 -Iinclude -I. tests/workers.c std.obj -o workers.exe
+          ./workers.exe 2
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -sSfL https://github.com/leanprover/lean4/releases/download/v4.24.0/lean-4.24.0-linux.tar.zst -o lean.tar.zst
+          tar --zstd -xf lean.tar.zst
+          (cat proof/Canary.lean; echo '#print axioms Canary.safe'; echo '#print axioms Canary.no_endless_way') > all.lean
+          ./lean-4.24.0-linux/bin/lean all.lean | tee out.txt
+          ! grep -q sorry out.txt
