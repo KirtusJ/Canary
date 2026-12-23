@@ -532,6 +532,8 @@ impl<'a> Scout<'a> {
         let own = key.0.map_or(0, |f| c.body.landings[f].facts.len());
         let first = self.starts + own;
         let mut near: BTreeSet<u32> = values.values().flat_map(|v| v.t.iter().map(|t| t.0)).filter(|x| *x >= c.h.shared).collect();
+        // What is known about where it came from is needed for the end.
+        if let Some(f) = key.0 { near.extend(c.h.shared..c.h.shared + c.body.landings[f].names) }
         loop {
             let n = near.len();
             for f in &c.s.facts[first.min(c.s.facts.len())..] { if f.t.iter().any(|t| near.contains(&t.0)) { near.extend(f.t.iter().map(|t| t.0).filter(|x| *x >= c.h.shared)) } }
@@ -646,11 +648,11 @@ impl<'a> Scout<'a> {
                 } } };
                 // A bound that falls would fall again next time. What the way itself says has no such trouble.
                 let v = match (v, shape.facts.get(&f)) {
-                    (Some(v), Some(old)) if v < old.0 && a.own > 0 => {
+                    (Some(v), Some(old)) if v < old.0 && a.own > 0 && old.1 > 0 => {
                         let mut path = a.facts[..self.starts].to_vec();
                         path.extend(a.facts[self.starts + a.own..a.plain].iter().cloned());
                         let g = g.replace(|n| if n < shared { Some(Sum::name(n)) } else { names.get((n - shared) as usize).cloned() }).unwrap();
-                        match least(&path, &g) { Least::Is(w, _) if w <= v => Some(w), _ => Some(v) }
+                        match least(&path, &g) { Least::Is(w, _) if w <= v && (v - w < 1 << 40 || old.1 > 1) => Some(w), _ => Some(v) }
                     }
                     (v, _) => v,
                 };
@@ -668,7 +670,7 @@ impl<'a> Scout<'a> {
                     if let Some(t) = all.filter(|c| *c >= -low).min() { low = -t }
                 }
             }
-            if times > 8 || times > 3 && f.len() > 1 { shape.dropped.insert(f.clone()); continue }
+            if times > 8 || times > 4 && f.len() > 1 { shape.dropped.insert(f.clone()); continue }
             found.insert(f, (low.min(old), times));
         }
         let changed = new_shape || shape.facts.len() != found.len() || shape.facts.iter().any(|(k, v)| found.get(k).map(|f| f.0) != Some(v.0));
@@ -785,6 +787,7 @@ impl<'a> Scout<'a> {
             let above = |any: bool| self.fixed.iter().find(|f| *f.0 > high && (any || *f.1)).map_or(0, |f| *f.0);
             let (kept, next, bottom) = (above(false), above(true), round(-self.deep));
             let mut tries = vec![(round(low), kept), (round(low), next), (bottom, kept), (bottom, next)];
+            if let (at, k @ 1..) = self.round { let zero = at - (1 << k) + 16 - ((at + self.m.entry) & 15); for t in &mut tries { t.1 = t.1.min(zero) } }
             tries.retain(|t| t.0 < t.1);
             tries.dedup();
             for t in tries {
