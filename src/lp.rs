@@ -1,5 +1,5 @@
 //! Finds reasons: exact linear programming in whole numbers. Nothing here is trusted.
-use canary::{check::{holds, Reason}, sum::Sum};
+use canary::{check::{holds, Proof, Reason}, sum::Sum};
 use std::collections::BTreeMap;
 
 pub enum Least { /** The goal is never below this, and why */ Is(i128, Reason), /** The facts contradict each other */ Never(Reason), Open }
@@ -12,8 +12,55 @@ pub fn least(facts: &[Sum], goal: &Sum) -> Least {
         let k = b.1 / a.1;
         if k > 1 { return match least(facts, &one) { Least::Is(v, r) => Least::Is(v.saturating_mul(k).saturating_add(goal.c), r), l => l } }
     }
-    // Very large bounds make the numbers grow; mostly they are not needed.
-    match solve(facts, goal, 1 << 50) { Least::Open => solve(facts, goal, i128::MAX), l => l }
+    for t in TRIES { match solve(facts, goal, t) { Least::Open => {} l => return l } }
+    Least::Open
+}
+/// Does the goal follow without rounding? Such conclusions can be chained: what is left out can still be concluded.
+pub fn plainly(facts: &[Sum], goal: &Sum) -> bool {
+    let Least::Is(_, r) = least(facts, goal) else { return false };
+    let mut s = goal.times(r.times);
+    for (i, k) in &r.facts { s = s.and_then(|s| s.plus(&facts[*i as usize], -k)) }
+    s.is_some_and(|s| s.is_number() && s.c >= 0)
+}
+/// Bounds of single names that rounding makes tighter. What is between 0 and 7/8 is 0, and from there one can go on.
+pub fn rounded(facts: &[Sum], names: &[u32]) -> Vec<(Sum, Reason)> {
+    let mut out = vec![];
+    let mut all = facts.to_vec();
+    for &x in names {
+        for k in [1, -1] {
+            let g = Sum { c: 0, t: vec![(x, k)] };
+            let Least::Is(v, r) = least(&all, &g) else { continue };
+            let f = Sum { c: -v, ..g };
+            if v.abs() < 1 << 62 && !plainly(&all, &f) && holds(&all, &f, &r) { all.push(f.clone()); out.push((f, r)) }
+        }
+    }
+    out
+}
+/// Like [`reason`], with conclusions on the way if it does not work without.
+pub fn prove(facts: &[Sum], goal: &Sum) -> Option<Proof> {
+    if let Some(last) = reason(facts, goal) { return Some(Proof { first: vec![], last }) }
+    // Names that have to do with the goal
+    let mut names: Vec<u32> = goal.t.iter().map(|t| t.0).collect();
+    loop {
+        let n = names.len();
+        for f in facts { if f.c.abs() < 1 << 50 && f.t.iter().any(|t| names.contains(&t.0)) { for t in &f.t { if !names.contains(&t.0) { names.push(t.0) } } } }
+        if names.len() == n || n > 24 { break }
+    }
+    names.sort();
+    let first = rounded(facts, &names);
+    if first.is_empty() { return None }
+    let mut all = facts.to_vec();
+    all.extend(first.iter().map(|f| f.0.clone()));
+    let mut last = reason(&all, goal)?;
+    // Only what is used
+    let mut used = vec![false; first.len()];
+    let mark = |r: &Reason, used: &mut Vec<bool>| for f in &r.facts { if let Some(i) = (f.0 as usize).checked_sub(facts.len()) { used[i] = true } };
+    mark(&last, &mut used);
+    for i in (0..first.len()).rev() { if used[i] { mark(&first[i].1, &mut used) } }
+    let place = |i: u32| { let i = i as usize; if i < facts.len() { i as u32 } else { (facts.len() + used[..i - facts.len()].iter().filter(|u| **u).count()) as u32 } };
+    let first = first.iter().zip(&used).filter(|f| *f.1).map(|((f, r), _)| (f.clone(), Reason { times: r.times, facts: r.facts.iter().map(|f| (place(f.0), f.1)).collect() })).collect();
+    for f in &mut last.facts { f.0 = place(f.0) }
+    Some(Proof { first, last })
 }
 pub fn reason(facts: &[Sum], goal: &Sum) -> Option<Reason> {
     let goal = &goal.clone().tight();
@@ -21,15 +68,15 @@ pub fn reason(facts: &[Sum], goal: &Sum) -> Option<Reason> {
     let good = |r: Reason| if holds(facts, goal, &r) { Some(r) } else { None };
     // Often a single fact is enough.
     for (i, f) in facts.iter().enumerate() { if f.t == goal.t && f.c <= goal.c { return Some(Reason { times: 1, facts: vec![(i as u32, 1)] }) } }
-    for most in [1 << 50, i128::MAX] {
-        match solve(facts, goal, most) {
+    for t in TRIES {
+        match solve(facts, goal, t) {
             Least::Is(_, r) | Least::Never(r) => if let Some(r) = good(r) { return Some(r) },
             Least::Open => {}
         }
     }
     // The facts can contradict each other somewhere else. Then everything follows, if the goal has any bound at all.
-    let Least::Is(_, a) = solve(facts, goal, i128::MAX) else { return None };
-    let Least::Never(b) = solve(facts, &Sum::number(-1), i128::MAX) else { return None };
+    let Least::Is(_, a) = least(facts, goal) else { return None };
+    let Least::Never(b) = least(facts, &Sum::number(-1)) else { return None };
     let worth = |r: &Reason, g: &Sum| { let mut s = g.times(r.times)?; for (i, k) in &r.facts { s = s.plus(&facts[*i as usize], -k)? } Some(s.c) };
     let (short, gain) = (worth(&a, goal)?, worth(&b, &Sum::default())?);
     if gain <= 0 { return None }
@@ -38,10 +85,12 @@ pub fn reason(facts: &[Sum], goal: &Sum) -> Option<Reason> {
     for (i, v) in &b.facts { *all.entry(*i).or_default() += v.checked_mul(k)? }
     good(Reason { times: a.times, facts: all.into_iter().collect() })
 }
+/// First without what makes numbers grow and is mostly not needed: large bounds, large factors. Then with one of them, then with all.
+const TRIES: [(i128, i128); 4] = [(1 << 50, 1 << 20), (i128::MAX, 1 << 20), (1 << 50, i128::MAX), (i128::MAX, i128::MAX)];
 /// In small numbers if they fit, in large ones if not.
-fn solve(facts: &[Sum], goal: &Sum, most: i128) -> Least { solve_small(facts, goal, most).or_else(|| solve_large(facts, goal, most)).unwrap_or(Least::Open) }
+fn solve(facts: &[Sum], goal: &Sum, (most, factor): (i128, i128)) -> Least { solve_small(facts, goal, most, factor).or_else(|| solve_large(facts, goal, most, factor)).unwrap_or(Least::Open) }
 macro_rules! simplex { ($name:ident, $t:ty) => {
-fn $name(facts: &[Sum], goal: &Sum, most: i128) -> Option<Least> {
+fn $name(facts: &[Sum], goal: &Sum, most: i128, most_factor: i128) -> Option<Least> {
     // Rows are names, columns are facts. Only what is connected with the goal matters.
     let mut rows: BTreeMap<u32, usize> = BTreeMap::new();
     for t in &goal.t { let n = rows.len(); rows.entry(t.0).or_insert(n); }
@@ -50,7 +99,7 @@ fn $name(facts: &[Sum], goal: &Sum, most: i128) -> Option<Least> {
     loop {
         let before = cols.len();
         for (i, f) in facts.iter().enumerate() {
-            if used[i] || f.c.abs() >= most || !(f.t.iter().any(|t| rows.contains_key(&t.0)) || goal.t.is_empty()) { continue }
+            if used[i] || f.c.abs() >= most || f.t.iter().any(|t| t.1.abs() > most_factor) || !(f.t.iter().any(|t| rows.contains_key(&t.0)) || goal.t.is_empty()) { continue }
             used[i] = true;
             cols.push(i);
             for t in &f.t { let n = rows.len(); rows.entry(t.0).or_insert(n); }
@@ -178,5 +227,15 @@ mod tests {
         }
         println!("{true_} true, {yes} found, {missed} missed");
         assert!(missed * 10 < true_);
+    }
+}
+#[cfg(test)]
+#[test]
+fn with_a_hash() {
+    let p = |t: &str| { let mut s = Sum::default(); let mut k = String::new(); let b: Vec<&str> = t.split_inclusive(|c| c == '+' || c == '-').collect(); let _ = b; let mut i = 0; let c: Vec<char> = t.chars().collect(); while i < c.len() { k.clear(); k.push(c[i]); i += 1; while i < c.len() && c[i] != '+' && c[i] != '-' { k.push(c[i]); i += 1 } if let Some((a, x)) = k.split_once('x') { s = s.plus(&Sum::name(x.parse().unwrap()), a.parse().unwrap()).unwrap() } else { s = s.shift(k.parse().unwrap()).unwrap() } } s };
+    let f: Vec<Sum> = ["+1x9+0", "-1x9+9223372036854775807", "+1x8+0", "-1x8-1x9+18446744073709551615", "+1x10+36342615265549765", "-1x11+1", "+1x11+0", "+1x9-1x11-1", "-1x10+1x11+72059322726834343", "+1x12+0", "-1x12+255", "+1x10-4294967296x13+2166136261", "-1x10+4294967296x13+2128831034", "+1x14+0", "-1x14+4294967295", "+1x10+1x12-4294967296x13-1x14+2166136261", "+16777619x14-4294967296x15+0", "-16777619x14+4294967296x15+4294967295"].iter().map(|s| p(s)).collect();
+    for g in ["-1x9+1x11+1+18446744073709551615", "+1x9-1x11-1", "-1x9+1x11+1"] {
+        let g = p(g);
+        assert!(!matches!(least(&f, &g), Least::Open));
     }
 }

@@ -46,6 +46,7 @@ impl<'a> Reader<'a> {
         let facts = self.list(|r| { let i = r.size()? as u32; let k = r.big()?; if k < 1 << 90 { Some((i, k as i128)) } else { None } })?;
         if times < 1 << 90 { Some(Reason { times: times as i128, facts }) } else { None }
     }
+    pub fn proof(&mut self) -> Option<Proof> { Some(Proof { first: self.list(|r| Some((r.sum()?, r.reason()?)))?, last: self.reason()? }) }
     fn kind(&mut self) -> Option<Kind> {
         Some(match self.byte()? {
             0 => Kind::Number(self.byte()? as u32, false),
@@ -88,6 +89,7 @@ impl Writer {
     pub fn list<T>(&mut self, l: &[T], f: impl Fn(&mut Self, &T)) { self.size(l.len()); for x in l { f(self, x) } }
     pub fn sum(&mut self, s: &Sum) { self.whole(s.c); self.list(&s.t, |w, t| { w.size(t.0 as usize); w.whole(t.1) }) }
     pub fn reason(&mut self, r: &Reason) { self.big(r.times as u128); self.list(&r.facts, |w, f| { w.size(f.0 as usize); w.big(f.1 as u128) }) }
+    pub fn proof(&mut self, p: &Proof) { self.list(&p.first, |w, f| { w.sum(&f.0); w.reason(&f.1) }); self.reason(&p.last) }
     fn kind(&mut self, k: &Kind) {
         match k {
             Kind::Number(w, s) => self.b.extend([*s as u8, *w as u8]),
@@ -178,13 +180,13 @@ impl Stored<'_> {
     fn may<T>(&mut self, f: impl Fn(&mut Reader) -> Option<T>) -> Option<T> { if self.0.byte()? == 1 { f(&mut self.0) } else { None } }
 }
 impl Helper for Stored<'_> {
-    fn reason(&mut self, _: &State, _: &Sum) -> Option<Reason> { self.may(|r| r.reason()) }
+    fn reason(&mut self, _: &State, _: &Sum) -> Option<Proof> { self.may(|r| r.proof()) }
     fn wrap(&mut self, _: &State, _: &Sum, _: u32, _: bool) -> Option<Sum> { self.may(|r| r.sum()) }
     fn differ(&mut self, _: &State, _: &Sum, _: u32, _: bool) -> Option<(Sum, bool)> { self.may(|r| Some((r.sum()?, r.byte()? == 1))) }
     fn memory(&mut self, _: &State, _: &Sum, _: u32, _: bool) -> Option<(usize, Sum)> { self.may(|r| Some((r.size()?, r.sum()?))) }
     fn bits(&mut self, _: &State, _: &Sum) -> Option<u32> { self.may(|r| Some(r.byte()? as u32)) }
     fn table(&mut self, _: &State, _: &Sum, _: u32) -> Option<(usize, usize)> { self.may(|r| Some((r.size()?, r.size()?))) }
-    fn arrive(&mut self, _: &State, _: Option<usize>) -> Option<Way> { match self.0.byte()? { 1 => Some(Way::Names(self.0.list(|r| r.sum())?)), 2 => Some(Way::Never(self.0.reason()?)), _ => None } }
+    fn arrive(&mut self, _: &State, _: Option<usize>) -> Option<Way> { match self.0.byte()? { 1 => Some(Way::Names(self.0.list(|r| r.sum())?)), 2 => Some(Way::Never(self.0.proof()?)), _ => None } }
     fn choice(&mut self, _: &State, _: Cond, _: &Sum, _: &Sum) -> Option<Vec<Sum>> { self.may(|r| r.list(|r| r.sum())) }
     fn call(&mut self, _: &State, _: usize, _: &[Sum]) -> Option<Vec<Sum>> { self.may(|r| r.list(|r| r.sum())) }
 }
@@ -194,7 +196,7 @@ impl<H> Recorded<H> {
     fn may<T>(&mut self, v: Option<T>, f: impl Fn(&mut Writer, &T)) -> Option<T> { self.1.b.push(v.is_some() as u8); if let Some(v) = &v { f(&mut self.1, v) } v }
 }
 impl<H: Helper> Helper for Recorded<H> {
-    fn reason(&mut self, s: &State, g: &Sum) -> Option<Reason> { let v = self.0.reason(s, g); self.may(v, |w, v| w.reason(v)) }
+    fn reason(&mut self, s: &State, g: &Sum) -> Option<Proof> { let v = self.0.reason(s, g); self.may(v, |w, v| w.proof(v)) }
     fn wrap(&mut self, s: &State, x: &Sum, n: u32, signed: bool) -> Option<Sum> { let v = self.0.wrap(s, x, n, signed); self.may(v, |w, v| w.sum(v)) }
     fn differ(&mut self, s: &State, d: &Sum, n: u32, e: bool) -> Option<(Sum, bool)> { let v = self.0.differ(s, d, n, e); self.may(v, |w, v| { w.sum(&v.0); w.b.push(v.1 as u8) }) }
     fn memory(&mut self, s: &State, a: &Sum, n: u32, x: bool) -> Option<(usize, Sum)> { let v = self.0.memory(s, a, n, x); self.may(v, |w, v| { w.size(v.0); w.sum(&v.1) }) }
@@ -202,7 +204,7 @@ impl<H: Helper> Helper for Recorded<H> {
     fn table(&mut self, s: &State, o: &Sum, n: u32) -> Option<(usize, usize)> { let v = self.0.table(s, o, n); self.may(v, |w, v| { w.size(v.0); w.size(v.1) }) }
     fn arrive(&mut self, s: &State, l: Option<usize>) -> Option<Way> {
         let v = self.0.arrive(s, l);
-        match &v { None => self.1.b.push(0), Some(Way::Names(n)) => { self.1.b.push(1); self.1.list(n, |w, s| w.sum(s)) } Some(Way::Never(r)) => { self.1.b.push(2); self.1.reason(r) } }
+        match &v { None => self.1.b.push(0), Some(Way::Names(n)) => { self.1.b.push(1); self.1.list(n, |w, s| w.sum(s)) } Some(Way::Never(r)) => { self.1.b.push(2); self.1.proof(r) } }
         v
     }
     fn choice(&mut self, s: &State, c: Cond, x: &Sum, y: &Sum) -> Option<Vec<Sum>> { let v = self.0.choice(s, c, x, y); self.may(v, |w, v| w.list(v, |w, s| w.sum(s))) }

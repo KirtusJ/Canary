@@ -35,6 +35,8 @@ impl Cond {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Join { And, Or, Xor }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part { Shift, Low, Align, Signed }
 /// What instructions do, as far as the rules are concerned. Widths are in bits, sizes in bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,8 +50,8 @@ pub enum Op {
     Split(Reg, Lin, u32, u32, Part),
     /// r := the lowest w bits of x with their sign, in 32 or 64 bits
     Sign(Reg, Lin, u32, u32),
-    /// r := a number that is at most x and at most y, both modulo 2^w
-    Least(Reg, Lin, Lin, u32),
+    /// r := x and y, x or y, x exclusive or y, bit by bit, both modulo 2^w
+    Bits(Reg, Lin, Lin, u32, Join),
     Times(Reg, Lin, Lin, u32),
     /// r := the place of a bit that is set in x modulo 2^w. If none is: w, or anything
     Find(Reg, Lin, u32, bool),
@@ -161,11 +163,14 @@ impl Body {
 /// μ times the goal is at least the sum of these facts, each taken so often, and a rest that is above -μ.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Reason { pub times: i128, pub facts: Vec<(u32, i128)> }
+/// Conclusions on the way, each with its reason and known from then on, and the reason for the goal itself.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Proof { pub first: Vec<(Sum, Reason)>, pub last: Reason }
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Way { Never(Reason), Names(Vec<Sum>) }
+pub enum Way { Never(Proof), Names(Vec<Sum>) }
 /// The one who knows. Every answer is checked, and `None` never makes anything acceptable.
 pub trait Helper {
-    fn reason(&mut self, s: &State, goal: &Sum) -> Option<Reason>;
+    fn reason(&mut self, s: &State, goal: &Sum) -> Option<Proof>;
     /// t, so that x - 2^w·t is the number itself, with or without a sign
     fn wrap(&mut self, s: &State, x: &Sum, w: u32, signed: bool) -> Option<Sum>;
     /// The same for a difference, which lies between -2^w and 2^w
@@ -330,9 +335,15 @@ impl<'a, H: Helper> Checker<'a, H> {
         if goal.is_number() && goal.c >= 0 { return Ok(()) }
         match self.h.reason(&self.s, &goal) {
             None => Err(Refusal { at: self.at, why: Why::NotShown, goal: Some(goal) }),
-            Some(r) if holds(&self.s.facts, &goal, &r) => Ok(()),
-            Some(_) => self.no(Why::WrongReason),
+            Some(p) => if self.follows(&goal, &p) { Ok(()) } else { self.no(Why::WrongReason) },
         }
+    }
+    fn follows(&mut self, goal: &Sum, p: &Proof) -> bool {
+        for (fact, r) in &p.first {
+            if !holds(&self.s.facts, fact, r) { return false }
+            let _ = self.s.know(fact.clone());
+        }
+        holds(&self.s.facts, goal, &p.last)
     }
     /// The number that the lowest w bits of x are, if the helper knows how to say it.
     fn exact(&mut self, x: &Sum, w: u32, signed: bool) -> Done<Option<Sum>> {
@@ -344,8 +355,28 @@ impl<'a, H: Helper> Checker<'a, H> {
         self.show(&b)?;
         Ok(Some(v))
     }
+    /// The lowest w bits of x as a number. If it is not known how often 2^w fits, that gets a name.
     fn exact_or_new(&mut self, x: &Sum, w: u32) -> Done<Sum> {
-        match self.exact(x, w, false)? { Some(v) => Ok(v), None => { let v = self.s.fresh(0, (1 << w) - 1); self.sum(v) } }
+        if let Some(v) = self.exact(x, w, false)? { return Ok(v) }
+        if !simple(x) { let v = self.s.fresh(0, (1 << w) - 1); return self.sum(v) }
+        Ok(self.split(x, w)?.1)
+    }
+    /// x = 2^k · quotient + rest, the rest between 0 and 2^k - 1. Gives both.
+    fn split(&mut self, x: &Sum, k: u32) -> Done<(Sum, Sum)> {
+        let z = 1i128 << k;
+        // What is a multiple of 2^k anyway belongs to the quotient.
+        let whole = Sum { c: x.c.div_euclid(z), t: x.t.iter().filter(|t| t.1 % z == 0).map(|t| (t.0, t.1 / z)).collect() };
+        let open = self.sum(x.plus(&whole, -z))?;
+        if open.is_number() { return Ok((whole, open)) }
+        // Perhaps this quotient has a name already.
+        let known = self.body.parts.iter().position(|p| p.1 == k && p.0 == open);
+        let q = Sum::name(known.map_or(self.s.names, |i| self.frame.start.names - (self.body.parts.len() - i) as u32));
+        if known.is_none() { self.s.names = self.some(self.s.names.checked_add(1))? }
+        let rest = self.sum(open.plus(&q, -z))?;
+        let high = self.sum(Sum::number(z - 1).sub(&rest))?;
+        let _ = self.s.know(rest.clone());
+        let _ = self.s.know(high);
+        Ok((self.sum(whole.add(&q))?, rest))
     }
     fn signed_or_new(&mut self, x: &Sum, w: u32) -> Done<Sum> {
         match self.exact(x, w, true)? { Some(v) => Ok(v), None => { let v = self.s.fresh(-(1 << (w - 1)), (1 << (w - 1)) - 1); self.sum(v) } }
@@ -406,7 +437,10 @@ impl<'a, H: Helper> Checker<'a, H> {
         if shared { size } else { 1 }
     }
     fn forget(&mut self, from: i64, size: i64) { self.s.slots.retain(|s| s.at + s.size as i64 <= from || s.at >= from + size) }
-    fn put(&mut self, r: Reg, v: Sum) { self.s.regs[r as usize] = Some(v) }
+    fn put(&mut self, r: Reg, v: Sum) {
+        // Long sums cost time and say little.
+        self.s.regs[r as usize] = if simple(&v) { Some(v) } else { None }
+    }
 
     /// What a condition tells about two numbers, as facts.
     pub fn learn(&mut self, c: Cond) -> Done<Vec<Sum>> {
@@ -456,7 +490,7 @@ impl<'a, H: Helper> Checker<'a, H> {
         let shared = self.frame.start.names;
         let names = match self.h.arrive(&self.s, i) {
             None => return self.no(Why::Arrival),
-            Some(Way::Never(r)) => return if holds(&self.s.facts, &Sum::number(-1), &r) { Ok(()) } else { self.no(Why::WrongReason) },
+            Some(Way::Never(p)) => return if self.follows(&Sum::number(-1), &p) { Ok(()) } else { self.no(Why::WrongReason) },
             Some(Way::Names(n)) => n,
         };
         let Some(l) = i.and_then(|i| all.get(i)) else { return self.no(Why::NoLanding) };
@@ -484,7 +518,8 @@ impl<'a, H: Helper> Checker<'a, H> {
                 let d = self.sum(old.sub(new))?;
                 if d.is_number() && d.c == 0 { continue }
                 let less = self.sum(d.shift(-1))?.tight();
-                if self.h.reason(&self.s, &less).is_some_and(|r| holds(&self.s.facts, &less, &r)) || less.is_number() && less.c >= 0 { falls = true }
+                if less.is_number() { if less.c >= 0 { falls = true } else { self.show(&d)? } }
+                else if let Some(p) = self.h.reason(&self.s, &less) { if self.follows(&less, &p) { falls = true } else { return self.no(Why::WrongReason) } }
                 else { self.show(&d)? }
             }
             if !falls || l.rank.is_empty() { return self.no(Why::NotEnding) }
@@ -604,14 +639,7 @@ impl<'a, H: Helper> Checker<'a, H> {
                     Part::Signed => self.signed_or_new(&e, w)?,
                     _ => self.exact_or_new(&e, w)?,
                 };
-                // Perhaps this quotient has a name already.
-                let known = self.body.parts.iter().position(|p| p.1 == k && p.0 == v);
-                let q = Sum::name(known.map_or(self.s.names, |i| self.frame.start.names - (self.body.parts.len() - i) as u32));
-                if known.is_none() { self.s.names = self.some(self.s.names.checked_add(1))? }
-                let low = self.sum(v.plus(&q, -(1 << k)))?;
-                let high = self.sum(Sum::number((1 << k) - 1).sub(&low))?;
-                let _ = self.s.know(low.clone());
-                let _ = self.s.know(high);
+                let (q, low) = self.split(&v, k)?;
                 let v = match part { Part::Shift => q, Part::Low => low, Part::Align => self.sum(q.times(1 << k))?, Part::Signed if w == 64 => q, Part::Signed => self.exact_or_new(&q, w)? };
                 self.put(r, v);
             }
@@ -621,15 +649,15 @@ impl<'a, H: Helper> Checker<'a, H> {
                 let v = if to == 64 { v } else { self.exact_or_new(&v, to)? };
                 self.put(r, v);
             }
-            Op::Least(r, x, y, w) => {
+            Op::Bits(r, x, y, w, join) => {
                 let (x, y) = (self.lin(&x)?, self.lin(&y)?);
                 let x = self.exact_or_new(&x, w)?;
                 let y = if x == y { x.clone() } else { self.exact_or_new(&y, w)? };
                 let v = self.s.fresh(0, (1 << w) - 1);
                 let v = self.sum(v)?;
-                let (a, b) = (self.sum(x.sub(&v))?, self.sum(y.sub(&v))?);
-                let _ = self.s.know(a);
-                let _ = self.s.know(b);
+                // and: at most each. or: at least each. or, exclusive or: at most the sum.
+                let facts = match join { Join::And => vec![x.sub(&v), y.sub(&v)], Join::Or => vec![v.sub(&x), v.sub(&y), x.add(&y).and_then(|s| s.sub(&v))], Join::Xor => vec![x.add(&y).and_then(|s| s.sub(&v))] };
+                for f in facts { let f = self.sum(f)?; let _ = self.s.know(f); }
                 self.put(r, v);
             }
             Op::Times(r, x, y, w) => {
@@ -833,6 +861,7 @@ impl<'a, H: Helper> Checker<'a, H> {
     }
 }
 
+fn simple(x: &Sum) -> bool { x.t.len() <= 8 && x.t.iter().all(|t| t.1.abs() < 1 << 66) }
 /// Is the reason right?  μ·goal - Σ λ·fact  has no names left and is above -μ. Then the goal is above -1, and it is whole.
 pub fn holds(facts: &[Sum], goal: &Sum, r: &Reason) -> bool {
     let sum = || {

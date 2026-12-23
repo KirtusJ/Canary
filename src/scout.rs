@@ -3,14 +3,14 @@
 //! It walks the code as the checker does and remembers how each landing was reached. What the arrivals have in common becomes
 //! the shape of the landing: which registers move together, and by how much. Then every simple comparison between the
 //! values there is tried, and those that hold on every arrival are kept, until nothing changes any more.
-use crate::lp::{least, reason, Least};
+use crate::lp::{least, plainly, prove, reason, rounded, Least};
 use canary::{check::*, module::Recorded, module::Writer, sum::Sum};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Place { Reg(Reg), Slot(i64, u32) }
 #[derive(Clone)]
-struct Arrival { values: BTreeMap<Place, Sum>, facts: Vec<Sum>, known: HashMap<Sum, Option<i128>>, /** How many of the facts were only assumed at the landing it comes from */ own: usize }
+struct Arrival { values: BTreeMap<Place, Sum>, facts: Vec<Sum>, known: HashMap<Sum, Option<i128>>, /** How many of the facts were only assumed at the landing it comes from */ own: usize, /** How many there were before rounding */ plain: usize, /** Comes from a time when the landing looked different */ stale: bool }
 #[derive(Clone, Default)]
 struct Shape { seen: bool, values: Vec<(Place, Sum)>, /** Where each name comes from: a place, what to take off, what to divide by */ names: Vec<(Place, Sum, i128)>, facts: BTreeMap<Vec<(u32, i128)>, (i128, u32)>, dropped: BTreeSet<Vec<(u32, i128)>> }
 type Key = (Option<usize>, usize, bool);
@@ -21,10 +21,10 @@ pub struct Hint { pub at: usize, pub regs: Vec<(Reg, i128)>, pub names: Vec<(u32
 
 /// Answers questions about the present state. Used while exploring and for the final record.
 #[derive(Default)]
-struct Finder { /** Where in the code, and the landings, for keeping track of what is needed */ now: usize, lands: Vec<usize>, waiting: VecDeque<(Sum, usize, usize)>, uses: Vec<(Option<(usize, usize)>, Option<usize>, Vec<u32>)>, facts_of: Vec<Vec<Sum>>, regions: Vec<Region>, shapes: Vec<Shape>, shared: u32, tables: bool, memo: HashMap<(usize, Sum), Option<Reason>>, memo_for: Vec<Sum>, values: Vec<Sum> }
+struct Finder { /** Where in the code, and the landings, for keeping track of what is needed */ now: usize, lands: Vec<usize>, waiting: VecDeque<(Sum, usize, usize)>, uses: Vec<(Option<(usize, usize)>, Option<usize>, Vec<u32>)>, facts_of: Vec<Vec<Sum>>, regions: Vec<Region>, shapes: Vec<Shape>, shared: u32, tables: bool, memo: HashMap<Sum, Proof>, memo_for: Vec<Sum>, values: Vec<Sum> }
 impl Finder {
     fn low(&mut self, f: &[Sum], g: &Sum) -> Option<i128> { if g.is_number() { return Some(g.c) } match least(f, g) { Least::Is(v, _) => Some(v), Least::Never(_) => Some(1 << 80), Least::Open => None } }
-    fn sure(&mut self, f: &[Sum], g: &Sum) -> bool { if g.is_number() { g.c >= 0 } else { reason(f, g).is_some() } }
+    fn sure(&mut self, f: &[Sum], g: &Sum) -> bool { if g.is_number() { g.c >= 0 } else { prove(f, g).is_some() } }
     /// t for x - m·t in low..low+m or, for differences, -m..m
     fn turn(&mut self, f: &[Sum], x: &Sum, m: i128, low: i128, high: i128) -> Option<Sum> {
         let t = Sum { c: 0, t: x.t.iter().filter(|t| t.1 % m == 0).map(|t| (t.0, t.1 / m)).collect() };
@@ -64,14 +64,14 @@ impl Finder {
     }
 }
 impl Helper for Finder {
-    fn reason(&mut self, s: &State, goal: &Sum) -> Option<Reason> {
+    fn reason(&mut self, s: &State, goal: &Sum) -> Option<Proof> {
         // Straight code asks the same again and again.
         let same = s.facts.len() >= self.memo_for.len() && s.facts[..self.memo_for.len()] == self.memo_for[..];
         if !same { self.memo.clear() }
         if !same || s.facts.len() != self.memo_for.len() { self.memo_for = s.facts.clone() }
-        let r = match self.memo.get(&(0, goal.clone())) { Some(r @ Some(_)) => r.clone(), _ => reason(&s.facts, goal) };
+        let r = match self.memo.get(goal) { Some(r) if r.first.is_empty() => Some(r.clone()), _ => prove(&s.facts, goal) };
         if let Some(r) = &r { let what = if self.waiting.front().is_some_and(|w| w.0 == *goal) { self.waiting.pop_front().map(|w| (w.1, w.2)) } else { None }; self.used(what, r) }
-        self.memo.insert((0, goal.clone()), r.clone());
+        if let Some(r) = &r { self.memo.insert(goal.clone(), r.clone()); }
         r
     }
     fn wrap(&mut self, s: &State, x: &Sum, w: u32, signed: bool) -> Option<Sum> {
@@ -133,7 +133,7 @@ impl Helper for Finder {
     }
     fn at(&mut self, p: usize) { self.now = p }
     fn arrive(&mut self, s: &State, i: Option<usize>) -> Option<Way> {
-        if self.dead(s) { let r = reason(&s.facts, &Sum::number(-1))?; self.used(None, &r); return Some(Way::Never(r)) }
+        if self.dead(s) { let p = prove(&s.facts, &Sum::number(-1))?; self.used(None, &p); return Some(Way::Never(p)) }
         let i = i?;
         let names = self.sigma(i, &s.facts, |p| match p { Place::Reg(r) => s.regs[*r as usize].clone(), Place::Slot(at, n) => s.slots.iter().find(|x| x.at == *at && x.size == *n).map(|x| x.value.clone()) })?;
         self.waiting.clear();
@@ -167,10 +167,10 @@ impl Helper for Finder {
     fn call(&mut self, _: &State, _: usize, _: &[Sum]) -> Option<Vec<Sum>> { Some(vec![]) }
 }
 impl Finder {
-    fn used(&mut self, what: Option<(usize, usize)>, r: &Reason) {
+    fn used(&mut self, what: Option<(usize, usize)>, p: &Proof) {
         if self.facts_of.is_empty() { return }
         let way = self.lands.iter().rposition(|l| *l <= self.now);
-        self.uses.push((what, way, r.facts.iter().map(|f| f.0).collect()));
+        self.uses.push((what, way, p.first.iter().map(|f| &f.1).chain([&p.last]).flat_map(|r| r.facts.iter().map(|f| f.0)).collect()));
     }
     /// What the names of a landing are, seen from an arrival.
     fn sigma(&self, i: usize, facts: &[Sum], value: impl Fn(&Place) -> Option<Sum>) -> Option<Vec<Sum>> {
@@ -189,7 +189,7 @@ fn uses(op: &Op, m: &Machine, all: &[Function], calls: &[(usize, usize)], at: us
     match op {
         Op::Set(r, e, _) | Op::Split(r, e, ..) | Op::Sign(r, e, ..) | Op::Find(r, e, ..) | Op::Load(r, e, ..) => (l(e), b(*r)),
         Op::Any(r, _) => (0, b(*r)),
-        Op::Least(r, x, y, _) | Op::Times(r, x, y, _) | Op::Pick(r, _, x, y, _) => (l(x) | l(y), b(*r)),
+        Op::Bits(r, x, y, ..) | Op::Times(r, x, y, _) | Op::Pick(r, _, x, y, _) => (l(x) | l(y), b(*r)),
         Op::Store(a, _, v) => (l(a) | v.as_ref().map_or(0, l), 0),
         Op::Touch { at, .. } => (l(at), 0),
         Op::Atomic(a, _) => (l(a), 0),
@@ -358,6 +358,9 @@ impl<'a> Scout<'a> {
         for (r, n) in e.t { if n != 0 { v = v.and_then(|v| v.plus(c.s.regs[r as usize].as_ref()?, n as i128)) } }
         let Some(mut v) = v else { return };
         if part != Part::Low && !(part == Part::Align && w == 64) { let Some(t) = c.h.wrap(&c.s, &v, w, part == Part::Signed) else { return }; let Some(x) = v.plus(&t, -(1 << w)) else { return }; v = x }
+        let z = 1i128 << k;
+        let whole = Sum { c: v.c.div_euclid(z), t: v.t.iter().filter(|t| t.1 % z == 0).map(|t| (t.0, t.1 / z)).collect() };
+        let Some(v) = v.plus(&whole, -z) else { return };
         if v.is_number() || v.t.iter().any(|t| t.0 >= c.h.shared) || c.body.parts.iter().chain(&self.parts).any(|p| p.0 == v && p.1 == k) || self.parts.len() > 7 { return }
         self.parts.push((v, k));
     }
@@ -379,14 +382,22 @@ impl<'a> Scout<'a> {
         let mut values = BTreeMap::new();
         for r in 0..TEMP { if live >> r & 1 == 1 { if let Some(v) = &c.s.regs[r as usize] { values.insert(Place::Reg(r), v.clone()); } } }
         for s in &c.s.slots { values.insert(Place::Slot(s.at, s.size), s.value.clone()); }
-        let new = Arrival { values, facts: c.s.facts.clone(), known: HashMap::new(), own: key.0.map_or(0, |f| c.body.landings[f].facts.len()) };
+        let new = Arrival { values, facts: c.s.facts.clone(), known: HashMap::new(), own: key.0.map_or(0, |f| c.body.landings[f].facts.len()), plain: c.s.facts.len(), stale: false };
+        // Bounds that hold for whole numbers only
+        let mut names: Vec<u32> = ((c.h.shared - c.body.parts.len() as u32)..c.h.shared).collect();
+        for v in new.values.values() { for t in &v.t { if t.0 >= c.h.shared && !names.contains(&t.0) { names.push(t.0) } } }
+        let mut new = new;
+        let more = rounded(&new.facts, &names);
+        new.facts.extend(more.into_iter().map(|f| f.0));
         let old = self.arrivals[i].get(&key);
-        if old.is_some_and(|o| o.values == new.values && o.facts == new.facts) { return }
+        if old.is_some_and(|o| o.values == new.values && o.facts == new.facts) { self.arrivals[i].get_mut(&key).unwrap().stale = false; return }
         // If the way in has changed, what came around the circle is out of date.
         let before = |k: &Key| k.0.is_none_or(|f| self.turn[f] < self.turn[i]);
-        if before(&key) && old.is_none_or(|o| o.values != new.values) {
-            let stale: Vec<Key> = self.arrivals[i].keys().filter(|k| !before(k)).cloned().collect();
-            for k in stale { self.arrivals[i].remove(&k); }
+        if before(&key) {
+            // c.h is the finder while a way is walked.
+            c.h.shapes[i].facts.clear();
+            c.h.shapes[i].dropped.clear();
+            for (k, a) in &mut self.arrivals[i] { if !before(k) { a.stale = true } }
         }
         self.arrivals[i].insert(key, new);
     }
@@ -451,6 +462,12 @@ impl<'a> Scout<'a> {
         }
         values.sort_by_key(|v| v.0);
         let new_shape = !self.finder.shapes[i].seen || self.finder.shapes[i].values != values || self.finder.shapes[i].names != names;
+        if new_shape {
+            // What came around a circle was seen with the old shape. It has to come again before it counts.
+            let turn = &self.turn;
+            for (k, a) in &mut self.arrivals[i] { if k.0.is_some_and(|f| turn[f] >= turn[i]) { a.stale = true } }
+        }
+        let list: Vec<&Arrival> = self.arrivals[i].values().collect();
         if new_shape { self.finder.shapes[i] = Shape { seen: true, values: values.clone(), names: names.clone(), facts: BTreeMap::new(), dropped: BTreeSet::new() } }
         // What each name is on each arrival
         let ways: Vec<Vec<Sum>> = list.iter().map(|a| names.iter().map(|(p, off, by)| part_of(&a.values[p].sub(off).unwrap_or_default(), *by, &a.facts).unwrap_or_default()).collect()).collect();
@@ -464,6 +481,7 @@ impl<'a> Scout<'a> {
             for (key, names) in arrivals.iter().zip(&ways) {
                 let Some(there) = g.replace(|n| if n < shared { Some(Sum::name(n)) } else { names.get((n - shared) as usize).cloned() }) else { continue 'form };
                 let a = self.arrivals[i].get_mut(key).unwrap();
+                if a.stale { continue }
                 let v = if there.is_number() { Some(there.c) } else { match a.known.get(&there) { Some(v) => *v, None => {
                     let v = match least(&a.facts, &there) { Least::Is(v, _) => Some(v), Least::Never(_) => Some(i128::MAX), Least::Open => None };
                     a.known.insert(there, v);
@@ -473,7 +491,7 @@ impl<'a> Scout<'a> {
                 let v = match (v, shape.facts.get(&f)) {
                     (Some(v), Some(old)) if v < old.0 && a.own > 0 => {
                         let mut path = a.facts[..self.starts].to_vec();
-                        path.extend(a.facts[self.starts + a.own..].iter().cloned());
+                        path.extend(a.facts[self.starts + a.own..a.plain].iter().cloned());
                         let g = g.replace(|n| if n < shared { Some(Sum::name(n)) } else { names.get((n - shared) as usize).cloned() }).unwrap();
                         match least(&path, &g) { Least::Is(w, _) if w <= v => Some(w), _ => Some(v) }
                     }
@@ -524,6 +542,7 @@ impl<'a> Scout<'a> {
         for x in 0..self.finder.shapes[i].names.len() as u32 { let s = Sum::name(shared + x); if !v.contains(&s) { v.push(s) } }
         let mut p: Vec<Sum> = self.finder.values.clone();
         let mut factors = BTreeSet::from([1i128]);
+        for (_, k) in &self.body().parts { if *k < 7 { factors.insert(1 << k); } }
         for r in &self.finder.regions { if !r.bytes.is_number() { let s = Sum { c: 0, ..r.bytes.clone() }.tight(); for t in &r.bytes.t { factors.insert(t.1); } for t in &s.t { factors.insert(t.1); } if !p.contains(&s) { p.push(s) } } }
         for a in v.iter().chain(&p) { add(Some(a.clone())); add(a.times(-1)) }
         for a in &p { for b in &p { if a != b { add(a.sub(b)) } } }
@@ -636,7 +655,13 @@ impl<'a> Scout<'a> {
         let mut queue: BTreeSet<(usize, Option<usize>)> = BTreeSet::from([(0, None)]);
         let most = 40 * (self.body().landings.len() + 2);
         for turn in 0.. {
-            let Some((_, from)) = queue.pop_first() else { break };
+            let Some((_, from)) = queue.pop_first() else {
+                // Nobody may be left out because nothing seemed to change.
+                let left: BTreeSet<usize> = self.arrivals.iter().flat_map(|a| a.iter().filter(|a| a.1.stale).filter_map(|a| a.0.0)).collect();
+                for f in left { queue.insert((self.turn[f], Some(f))); }
+                if queue.is_empty() { break }
+                continue
+            };
             if turn > most { return Err(self.trouble.values().next().cloned().unwrap_or(Self::no(0, Why::Arrival))) }
             let mut reached = self.walk(from)?;
             reached.sort();
@@ -811,7 +836,7 @@ fn prune(start: &[Sum], mut all: Vec<Sum>) -> Vec<Sum> {
         let f = all.remove(i);
         let mut facts = start.to_vec();
         facts.extend(all.iter().cloned());
-        if reason(&facts, &f).is_none() { all.insert(i, f) }
+        if !plainly(&facts, &f) { all.insert(i, f) }
     }
     all
 }

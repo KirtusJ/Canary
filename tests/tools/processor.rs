@@ -79,7 +79,11 @@ impl Model<'_> {
                     Most(m) => Most(match p { Part::Shift => m >> k, Part::Low => m.min(mask(k)), Part::Align => m, Part::Signed => mask(w) }),
                 },
                 Op::Sign(r, e, w, to) => self.r[r as usize] = match self.lin(&e) { Known(v) => Known(((v << (64 - w)) as i64 >> (64 - w)) as u64 & mask(to)), _ => Most(mask(to)) },
-                Op::Least(r, a, b, w) => self.r[r as usize] = match (Self::cut(self.lin(&a), w), Self::cut(self.lin(&b), w)) { (Known(a) | Most(a), Known(b) | Most(b)) => Most(a.min(b)) },
+                Op::Bits(r, a, b, w, j) => self.r[r as usize] = match (Self::cut(self.lin(&a), w), Self::cut(self.lin(&b), w)) {
+                    // The same register twice stands for instructions that only make a number smaller.
+                    (Known(x), Known(y)) if a != b => Known(match j { Join::And => x & y, Join::Or => x | y, Join::Xor => x ^ y }),
+                    (Known(a) | Most(a), Known(b) | Most(b)) => Most(match j { Join::And => a.min(b), _ => a.saturating_add(b).min(mask(w)) }),
+                },
                 Op::Times(r, a, b, w) => self.r[r as usize] = match (self.lin(&a), self.lin(&b)) { (Known(a), Known(b)) => Known(a.wrapping_mul(b) & mask(w)), _ => Most(mask(w)) },
                 Op::Find(r, e, w, d) => self.r[r as usize] = match Self::cut(self.lin(&e), w) { Known(0) => Most(if d { w as u64 } else { u64::MAX }), Known(v) => Most(63 - v.leading_zeros() as u64), _ => Most(mask(w)) },
                 Op::Load(r, a, n, s) => self.r[r as usize] = match self.lin(&a) { Known(a) => { let v = (self.mem)(a, n); let k = 64 - 8 * n; Known(if s == 0 { v } else { ((v << k) as i64 >> k) as u64 & mask(s) }) } _ => Most(u64::MAX) },
