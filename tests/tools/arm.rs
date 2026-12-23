@@ -73,7 +73,7 @@ fn main() {
         to.write_all(&send).unwrap();
         to.flush().unwrap();
         for c in &list {
-            let mut out = vec![0u8; 288 + 3 * 4096];
+            let mut out = vec![0u8; 344 + 3 * 4096];
             from.read_exact(&mut out).unwrap();
             let at = |i: usize| u64::from_le_bytes(out[8 * i..8 * i + 8].try_into().unwrap());
             done += 1;
@@ -90,8 +90,7 @@ fn main() {
                 m.run(&c.ops[j..]);
             }
             if at(33) != 0 { wrong += &format!(" signal {}", at(33)) } else {
-                for i in 0..32 { let v = at(i); match m.r[i] { Known(k) if k != v => wrong += &format!(" r{i} is {v:x}, not {k:x}"), Most(k) if v > k => wrong += &format!(" r{i} is {v:x}, more than {k:x}"), _ => {} } }
-                if at(35) != 0 { wrong += " v8 to v15 changed" }
+                for i in 0..40 { let v = if i < 32 { at(i) } else { at(i + 3) }; match m.r[i] { Known(k) if k != v => wrong += &format!(" r{i} is {v:x}, not {k:x}"), Most(k) if v > k => wrong += &format!(" r{i} is {v:x}, more than {k:x}"), _ => {} } }
                 let f = at(32);
                 for k in [Cond::Eq, Cond::Ne, Cond::Below, Cond::AboveEq, Cond::BelowEq, Cond::Above, Cond::Minus, Cond::Plus, Cond::Less, Cond::GreaterEq, Cond::LessEq, Cond::Greater] {
                     if m.holds(k).is_some_and(|t| Some(t) != k.among((f >> 28) as u8)) { wrong += &format!(" {k:?} is not {:?}", m.holds(k)) }
@@ -99,7 +98,7 @@ fn main() {
                 if !c.ops.iter().any(|o| matches!(o, Op::Flags(..) | Op::NoFlags | Op::Also(..))) && f != entry(c.x, c.y) { wrong += " flags changed" }
                 for (k, from) in PARTS.iter().enumerate() {
                     let was: Vec<u8> = (0..512).flat_map(|i| mix(from + 8 * i ^ c.seed).to_le_bytes()).collect();
-                    wrong += &m.memory(*from, &was, &out[288 + 4096 * k..][..4096]);
+                    wrong += &m.memory(*from, &was, &out[344 + 4096 * k..][..4096]);
                 }
             }
             if wrong.is_empty() { kinds.insert(c.word >> 10); } else {
@@ -117,5 +116,5 @@ fn content(seed: u64, start: u64) -> impl Fn(u64, u32) -> u64 {
     move |a, n| (0..n as u64).fold(0, |v, i| v | byte(a.wrapping_add(i)) << (8 * i))
 }
 fn model<'a>(regs: &[u64; 32], x: u64, y: u64, mem: &'a dyn Fn(u64, u32) -> u64, start: u64) -> Model<'a> {
-    Model::new(std::array::from_fn(|i| if i < 32 { Known(regs[i]) } else { Most(u64::MAX) }), Some((Known(x), Known(y), 64, true)), mem, start)
+    Model::new(std::array::from_fn(|i| match i { 0..=31 => Known(regs[i]), 32..=37 => Known(regs[16 + 2 * (i - 32)]), 38 => Known(regs[0]), 39 => Known(regs[2]), _ => Most(u64::MAX) }), Some((Known(x), Known(y), 64, true)), mem, start)
 }

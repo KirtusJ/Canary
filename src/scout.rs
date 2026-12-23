@@ -251,7 +251,7 @@ fn uses(op: &Op, m: &Machine, all: &[Function], calls: &[(usize, usize)], at: us
         Op::Call(_) => {
             let k = calls.iter().find(|c| c.0 == at).map_or(m.inputs.len(), |c| all[c.1].contract.inputs.iter().filter(|k| !matches!(k, Kind::Fraction(_))).count());
             let read = m.inputs[..k.min(m.inputs.len())].iter().fold(b(m.stack), |v, r| v | b(*r));
-            (read, (0..32).filter(|r| *r != m.stack && !m.kept.contains(r)).fold(0, |v, r| v | b(r)))
+            (read, (0..TEMP).filter(|r| *r != m.stack && !m.kept.contains(r)).fold(0, |v, r| v | b(r)))
         }
         Op::Return => (m.kept.iter().fold(b(m.stack) | if has_output { b(m.output) } else { 0 }, |v, r| v | b(*r)), 0),
         // The last call as a jump
@@ -330,7 +330,7 @@ impl<'a> Scout<'a> {
     /// Which registers and places in the stack have to do with addresses, jumps or divisors, and which only carry data?
     /// A wrong answer costs a fact, never safety. Bits: registers, then whether the flags are asked for, then places.
     fn matters(&mut self) {
-        const FLAGS: u128 = 1 << 34;
+        const FLAGS: u128 = 1 << REGS;
         let c = self.all[self.which].contract.clone();
         let has_output = match c.output { Some(Kind::Number(..)) => !c.gives.is_empty(), Some(Kind::Same(_)) => true, _ => false };
         let calls = self.body().calls.clone();
@@ -364,7 +364,7 @@ impl<'a> Scout<'a> {
             }
         }
         let mut places: Vec<(u8, i64)> = vec![];
-        let mut place = |f: &Fixed, e: &Lin| -> Option<u128> { let p = find(f, e)?; let i = places.iter().position(|q| *q == p).unwrap_or_else(|| { places.push(p); places.len() - 1 }); if i < 90 { Some(1 << (35 + i)) } else { None } };
+        let mut place = |f: &Fixed, e: &Lin| -> Option<u128> { let p = find(f, e)?; let i = places.iter().position(|q| *q == p).unwrap_or_else(|| { places.push(p); places.len() - 1 }); if i < 80 { Some(1 << (REGS + 1 + i)) } else { None } };
         // Every operation with the place in the stack it reads or writes
         let mut list: BTreeMap<usize, Vec<(Op, Option<u128>)>> = BTreeMap::new();
         for (&at, s) in &self.steps {
@@ -398,7 +398,7 @@ impl<'a> Scout<'a> {
                         Op::Load(r, ..) => { let v = p.is_none_or(|p| d & p != 0); if v { d |= 1 << r } else { d &= !(1 << r) } }
                         Op::Store(_, _, v) => if let Some(p) = p { if v.as_ref().is_none_or(|v| d & regs(v) != 0) { d |= p } else { d &= !p } },
                         Op::Divide(q, r, x, y, _, _) => { let v = d & (regs(x) | regs(y)) != 0; for r in [q, r] { if v { d |= 1 << r } else { d &= !(1 << r) } } }
-                        Op::Call(_) => for r in 0..32 { if r != m.stack && !m.kept.contains(&r) { d |= 1 << r } if r == m.output { d &= !(1 << r) } },
+                        Op::Call(_) => for r in 0..TEMP { if r != m.stack && !m.kept.contains(&r) { d |= 1 << r } if r == m.output { d &= !(1 << r) } },
                         Op::Go(to) if !calls.iter().any(|c| c.0 == at) => { join(&mut data, *to as usize, d); ends = true }
                         Op::Jump(_, to) => join(&mut data, *to as usize, d),
                         Op::Go(_) | Op::Return => ends = true,
@@ -552,7 +552,7 @@ impl<'a> Scout<'a> {
         let zero = c.h.round.map_or(0, |r| r.1);
         for s in &c.s.slots {
             let bit = self.places.iter().position(|p| *p == if c.h.round.is_some() && s.at < zero { (1, s.at - zero) } else { (0, s.at) });
-            if self.everything || bit.is_none_or(|b| b >= 90 || live >> (35 + b) & 1 == 1) { values.insert(Place::Slot(s.at, s.size), s.value.clone()); }
+            if self.everything || bit.is_none_or(|b| b >= 80 || live >> (REGS + 1 + b) & 1 == 1) { values.insert(Place::Slot(s.at, s.size), s.value.clone()); }
         }
         // What the facts say about data that nobody asks for only costs time.
         let own = key.0.map_or(0, |f| c.body.landings[f].facts.len());

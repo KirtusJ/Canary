@@ -11,7 +11,7 @@
 #define PAGE 65536
 #define AREA 0x2000000000ul
 typedef struct { uint32_t word, write; int64_t to; uint64_t r[31], sp, nzcv, seed; } In;
-typedef struct { uint64_t r[31], sp, nzcv, fault, jumped, kept; uint8_t part[3][4096]; } Out;
+typedef struct { uint64_t r[31], sp, nzcv, fault, jumped, kept[8]; uint8_t part[3][4096]; } Out;
 In in;
 Out out;
 uint64_t host[40];
@@ -36,13 +36,7 @@ __asm__(".text\n.global enter\nenter:\n"
 "  stp x2, x3, [x0, 16]\n stp x4, x5, [x0, 32]\n stp x6, x7, [x0, 48]\n stp x8, x9, [x0, 64]\n stp x10, x11, [x0, 80]\n stp x12, x13, [x0, 96]\n stp x14, x15, [x0, 112]\n stp x16, x17, [x0, 128]\n"
 "  stp x18, x19, [x0, 144]\n stp x20, x21, [x0, 160]\n stp x22, x23, [x0, 176]\n stp x24, x25, [x0, 192]\n stp x26, x27, [x0, 208]\n stp x28, x29, [x0, 224]\n str x30, [x0, 240]\n"
 "  fmov x2, d31\n stp x2, x1, [x0]\n mov x1, sp\n str x1, [x0, 248]\n mrs x1, nzcv\n str x1, [x0, 256]\n"
-/* What stands in v8 to v15 belongs to the caller. */
-"  adrp x3, in + 16\n add x3, x3, :lo12:in + 16\n mov x4, 0\n"
-"  ldp q16, q17, [x3, 128]\n eor v16.16b, v16.16b, v8.16b\n eor v17.16b, v17.16b, v9.16b\n orr v16.16b, v16.16b, v17.16b\n"
-"  ldp q18, q19, [x3, 160]\n eor v18.16b, v18.16b, v10.16b\n eor v19.16b, v19.16b, v11.16b\n orr v18.16b, v18.16b, v19.16b\n orr v16.16b, v16.16b, v18.16b\n"
-"  ldp q18, q19, [x3, 192]\n eor v18.16b, v18.16b, v12.16b\n eor v19.16b, v19.16b, v13.16b\n orr v18.16b, v18.16b, v19.16b\n orr v16.16b, v16.16b, v18.16b\n"
-"  ldp q18, q19, [x3]\n eor v18.16b, v18.16b, v14.16b\n eor v19.16b, v19.16b, v15.16b\n orr v18.16b, v18.16b, v19.16b\n orr v16.16b, v16.16b, v18.16b\n"
-"  umaxv b16, v16.16b\n umov w4, v16.b[0]\n str x4, [x0, 280]\n"
+"  stp d8, d9, [x0, 280]\n stp d10, d11, [x0, 296]\n stp d12, d13, [x0, 312]\n stp d14, d15, [x0, 328]\n"
 "  adrp x9, host\n add x9, x9, :lo12:host\n ldr x10, [x9, 96]\n mov sp, x10\n"
 "  ldp x19, x20, [x9]\n ldp x21, x22, [x9, 16]\n ldp x23, x24, [x9, 32]\n ldp x25, x26, [x9, 48]\n ldp x27, x28, [x9, 64]\n ldp x29, x30, [x9, 80]\n"
 "  ldp d8, d9, [x9, 112]\n ldp d10, d11, [x9, 128]\n ldp d12, d13, [x9, 144]\n ldp d14, d15, [x9, 160]\n ret\n");

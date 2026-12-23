@@ -7,10 +7,12 @@
 use crate::sum::Sum;
 use alloc::{vec, vec::Vec};
 
-/// A register. 0 to 31 are those of the processor, from [`TEMP`] on places the reader of instructions uses inside one.
+/// A register. 0 to 31 are those of the processor for numbers, from [`VECTORS`] on the halves of eight vectors that belong to
+/// the caller on some machines, from [`TEMP`] on places the reader of instructions uses inside one.
 pub type Reg = u8;
-pub const TEMP: Reg = 32;
-pub const REGS: usize = 34;
+pub const VECTORS: Reg = 32;
+pub const TEMP: Reg = 40;
+pub const REGS: usize = 42;
 
 /// Registers times numbers plus a number, modulo 2^64.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -282,7 +284,8 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
     let stack = s.fresh(0, FULL)?;
     s.regs[m.stack as usize] = Some(stack.clone());
     let data = s.fresh(0, FULL)?;
-    for &r in m.kept { let v = s.fresh(0, FULL)?; s.regs[r as usize] = Some(v); }
+    // What the caller keeps there is nobody's business, so nothing is said about it.
+    for &r in m.kept { s.regs[r as usize] = Some(Sum::name(s.names)); s.names += 1; }
     let mut round = None;
     if b.round != (0, 0) {
         let (at, k) = b.round;

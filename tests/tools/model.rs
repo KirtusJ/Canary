@@ -11,7 +11,7 @@ pub enum Val { Known(u64), Most(u64) }
 use Val::*;
 pub fn mask(w: u32) -> u64 { if w >= 64 { u64::MAX } else { (1 << w) - 1 } }
 pub struct Model<'a> {
-    pub r: [Val; 34], pub flags: Option<(Val, Val, u32, bool)>, pub mem: &'a dyn Fn(u64, u32) -> u64,
+    pub r: [Val; REGS], pub flags: Option<(Val, Val, u32, bool)>, pub mem: &'a dyn Fn(u64, u32) -> u64,
     /// Four bits that are there instead of a comparison
     pub bits: Option<u8>,
     /// Where the instruction stands
@@ -20,7 +20,7 @@ pub struct Model<'a> {
     pub wrote: Vec<(u64, u32, Option<Val>)>,
 }
 impl<'a> Model<'a> {
-    pub fn new(r: [Val; 34], flags: Option<(Val, Val, u32, bool)>, mem: &'a dyn Fn(u64, u32) -> u64, here: u64) -> Self { Model { r, flags, mem, bits: None, here, wrote: vec![] } }
+    pub fn new(r: [Val; REGS], flags: Option<(Val, Val, u32, bool)>, mem: &'a dyn Fn(u64, u32) -> u64, here: u64) -> Self { Model { r, flags, mem, bits: None, here, wrote: vec![] } }
     pub fn lin(&self, e: &Lin) -> Val {
         let mut v = (e.c as u64).wrapping_add(if e.here { self.here } else { 0 });
         for (r, k) in e.t { if k != 0 { match self.r[r as usize] { Known(x) => v = v.wrapping_add(x.wrapping_mul(k as u64)), Most(m) => return if k == 1 && e.t.iter().all(|t| t.1 == 0 || t.0 == r) && e.c == 0 { Most(m) } else { Most(u64::MAX) } } } }

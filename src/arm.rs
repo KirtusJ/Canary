@@ -1,13 +1,14 @@
 //! What ARM64 instructions do, as far as Canary's rules are concerned. An Emperor profile: it decides from the exact word.
 //!
 //! An instruction that is not here does not exist. The basics are ARMv8.0 with vectors; everything newer is asked for.
-use crate::check::{Cond, Join, Lin, Machine, Op, Part, Reg, TEMP};
+use crate::check::{Cond, Join, Lin, Machine, Op, Part, Reg, TEMP, VECTORS};
 use crate::x86::masked;
 use alloc::vec::Vec;
 
-/// AAPCS64: arguments in x0 to x7, the address to return to in x30. x18 belongs to the system, and v8 to v15 are left alone.
+/// AAPCS64: arguments in x0 to x7, the address to return to in x30. x18 belongs to the system,
+/// and the lower halves of v8 to v15 to the caller.
 pub static MACHINE: Machine = Machine {
-    stack: 31, kept: &[19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], inputs: &[0, 1, 2, 3, 4, 5, 6, 7], output: 0,
+    stack: 31, kept: &[19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39], inputs: &[0, 1, 2, 3, 4, 5, 6, 7], output: 0,
     pushed: 0, red: 0, entry: 0, step: 4, link: Some(30), level: 16, fill: 0, decode,
 };
 /// Beyond ARMv8.0: single instructions for shared memory, CRC-32, AES with carry-less products, SHA-1 and SHA-256.
@@ -32,7 +33,18 @@ fn plus(a: Lin, k: i64, b: Lin) -> Lin { Lin { c: a.c.wrapping_add(b.c.wrapping_
 fn signed(v: u32, bits: u32) -> i64 { ((v as i64) << (64 - bits)) >> (64 - bits) }
 /// The place T, unless the result goes nowhere or into a register that is not the function's.
 fn into(r: Reg) -> Option<Reg> { match r { 18 => None, 31 => Some(T), r => Some(r) } }
-fn vector(v: u32) -> Option<()> { if (8..16).contains(&(v & 31)) { None } else { Some(()) } }
+/// A vector is written. Only those that belong to the caller are followed.
+fn vector(v: u32, out: &mut Vec<Op>) -> Option<()> { if let Some(r) = held(v & 31) { out.push(Op::Any(r, ALL)) } Some(()) }
+fn held(v: u32) -> Option<Reg> { if (8..16).contains(&v) { Some(VECTORS + v as u8 - 8) } else { None } }
+/// Vectors to or from memory. The halves that belong to the caller are put away and brought back like numbers.
+fn vectors(v: &[Reg], mut at: Lin, size: u32, load: bool, out: &mut Vec<Op>) -> Option<()> {
+    if size != 8 || v.iter().all(|v| held(*v as u32).is_none()) { out.push(Op::Touch { at, size: size * v.len() as u32, write: !load, align: 1 }); if load { for v in v { vector(*v as u32, out)? } } return Some(()) }
+    for v in v {
+        out.push(match held(*v as u32) { Some(r) if load => Op::Load(r, at, 8, 0), Some(r) => Op::Store(at, 8, Some(Lin::reg(r))), None => Op::Touch { at, size: 8, write: !load, align: 1 } });
+        at = at.more(8);
+    }
+    Some(())
+}
 fn when(b: bool) -> Option<()> { if b { Some(()) } else { None } }
 
 pub fn decode(b: &[u8], at: usize, out: &mut Vec<Op>) -> Option<usize> {
@@ -127,7 +139,15 @@ fn immediate(i: u32, at: usize, out: &mut Vec<Op>) -> Option<()> {
                 2 if s >= r => { out.push(Op::Split(T, a, w, s + 1, Part::Low)); out.push(Op::Split(d, Lin::reg(T), 64, r, Part::Shift)) }
                 2 if s + 1 == r => out.push(Op::Set(d, plus(Lin::number(0), 1i64 << (w - r), a), w)),
                 2 => { out.push(Op::Split(T, a, w, s + 1, Part::Low)); out.push(Op::Set(d, Lin::two(T, 1i64 << (w - r), 0, 0, 0), w)) }
-                1 => out.push(Op::Any(d, full(w))),
+                // A field is taken out, and the lowest bits of another number, or a field of it, are put in its place.
+                1 => {
+                    let (from, to, n) = if s >= r { (r, 0, s - r + 1) } else { (0, w - r, s + 1) };
+                    let old = x(rd);
+                    if to > 0 { out.extend([Op::Split(T, old, 64, to + n, Part::Low), Op::Split(T, Lin::reg(T), 64, to, Part::Shift)]) } else { out.push(Op::Split(T, old, 64, n, Part::Low)) }
+                    out.push(Op::Set(T, plus(old, (1i64 << to).wrapping_neg(), Lin::reg(T)), w));
+                    if from > 0 { out.extend([Op::Split(U, a, w, from, Part::Shift), Op::Split(U, Lin::reg(U), 64, n, Part::Low)]) } else if to + n < w { out.push(Op::Split(U, a, 64, n, Part::Low)) } else { out.push(Op::Set(U, a, 64)) }
+                    out.push(Op::Set(d, Lin::two(T, 1, U, 1i64 << to, 0), w));
+                }
                 _ => return None,
             }
         }
@@ -282,8 +302,8 @@ fn memory(i: u32, at: usize, out: &mut Vec<Op>) -> Option<()> {
                 }
             };
             when(post || f(16, 5) == 0)?;
-            if load { for k in 0..count { vector(rt as u32 + k & 31)? } }
             out.push(Op::Touch { at: base, size: bytes, write: !load, align: 1 });
+            if load { for k in 0..count { vector(rt as u32 + k, out)? } }
             if post { let m = f(16, 5) as Reg; out.push(Op::Set(rn, if m == 31 { base.more(bytes as i64) } else { plus(base, 1, x(m)) }, 64)); when(rn != 18)? }
             Some(())
         }
@@ -304,7 +324,7 @@ fn memory(i: u32, at: usize, out: &mut Vec<Op>) -> Option<()> {
         // Constant data at a distance
         3 if f(24, 1) == 0 => {
             let a = Lin { here: true, ..Lin::number(at as i64 + 4 * signed(f(5, 19), 19)) };
-            if v { when(size < 3)?; vector(rt as u32)?; out.push(Op::Touch { at: a, size: 4 << size, write: false, align: 1 }) }
+            if v { when(size < 3)?; vectors(&[rt], a, 4 << size, true, out)? }
             else { when(size < 3)?; out.push(Op::Load(into(rt)?, a, if size == 1 { 8 } else { 4 }, if size == 2 { 64 } else { 0 })) }
             Some(())
         }
@@ -320,10 +340,7 @@ fn memory(i: u32, at: usize, out: &mut Vec<Op>) -> Option<()> {
             when(!back || rn != 18 && (v || rn == 31 || rn != rt && rn != t2))?;
             if mode == 3 { out.push(Op::Set(rn, base.more(d), 64)) }
             let mut a = if back { base } else { base.more(d) };
-            if v {
-                if load { vector(rt as u32)?; vector(t2 as u32)? }
-                out.push(Op::Touch { at: a, size: 2 * one, write: !load, align: 1 });
-            } else {
+            if v { vectors(&[rt, t2], a, one, load, out)? } else {
                 if load && rt == rn && rn != 31 { out.push(Op::Set(U, a, 64)); a = Lin::reg(U) }
                 for (r, a) in [(rt, a), (t2, a.more(one as i64))] {
                     out.push(if load { Op::Load(into(r)?, a, one, if size == 1 { 64 } else { 0 }) } else { Op::Store(a, one, Some(x(r))) });
@@ -360,7 +377,7 @@ fn memory(i: u32, at: usize, out: &mut Vec<Op>) -> Option<()> {
             };
             when(back.is_none() || !hint && rn != 18 && (v || rn == 31 || rn != rt))?;
             if hint { out.clear(); return Some(()) }
-            if v { if load { vector(rt as u32)? } out.push(Op::Touch { at: a, size: one, write: !load, align: 1 }) }
+            if v { vectors(&[rt], a, one, load, out)? }
             else if load { out.push(Op::Load(into(rt)?, a, one, match o { 2 => 64, 3 => 32, _ => 0 })) }
             else { out.push(Op::Store(a, one, Some(x(rt)))) }
             if let Some(d @ (1.. | ..=-1)) = back { out.push(Op::Set(rn, base.more(d), 64)) }
@@ -377,34 +394,34 @@ fn fractions(i: u32, out: &mut Vec<Op>) -> Option<()> {
     let whole = size < 3 || q == 1;
     let (upper, double) = (size >> 1, size & 1);
     let general = |out: &mut Vec<Op>, w: u32| { out.push(Op::Any(into(rd as Reg)?, full(w))); Some(()) };
-    if f(24, 5) == 0x1f { when(f(29, 3) == 0 && size < 2)?; return vector(rd) }
+    if f(24, 5) == 0x1f { when(f(29, 3) == 0 && size < 2)?; return vector(rd, out) }
     if f(24, 5) == 0x1e && f(29, 2) == 0 {
         // One number
         if f(21, 1) == 0 {
             when(size < 2 && (f(15, 1) == 1 || w == 64))?;
-            return match (f(19, 2), f(16, 3)) { (0, 2 | 3) => vector(rd), (3, 0 | 1) => general(out, w), _ => None };
+            return match (f(19, 2), f(16, 3)) { (0, 2 | 3) => vector(rd, out), (3, 0 | 1) => general(out, w), _ => None };
         }
         if f(10, 6) == 0 {
             let (mode, o) = (f(19, 2), f(16, 3));
             return match o {
-                6 | 7 => { when(mode == 0 && size == f(31, 1) || mode == 1 && size == 2 && w == 64)?; if o == 6 { general(out, w) } else { vector(rd) } }
+                6 | 7 => { when(mode == 0 && size == f(31, 1) || mode == 1 && size == 2 && w == 64)?; if o == 6 { general(out, w) } else { vector(rd, out) } }
                 _ if size > 1 => None,
                 0 | 1 => general(out, w),
-                2 | 3 if mode == 0 => vector(rd),
+                2 | 3 if mode == 0 => vector(rd, out),
                 4 | 5 if mode == 0 => general(out, w),
                 _ => None,
             };
         }
         when(f(31, 1) == 0)?;
         let o = f(15, 6);
-        if f(10, 5) == 16 { return match (size, o) { (0, 4) | (1, 5) => None, (0 | 1, 0..=5 | 7..=12 | 14 | 15) | (3, 4 | 5) => vector(rd), _ => None } }
+        if f(10, 5) == 16 { return match (size, o) { (0, 4) | (1, 5) => None, (0 | 1, 0..=5 | 7..=12 | 14 | 15) | (3, 4 | 5) => vector(rd, out), _ => None } }
         when(size < 2)?;
         return match f(10, 2) {
-            0 if f(12, 1) == 1 => { when(f(5, 5) == 0)?; vector(rd) }
+            0 if f(12, 1) == 1 => { when(f(5, 5) == 0)?; vector(rd, out) }
             0 if f(10, 6) == 8 && rd & 7 == 0 => { when(rd & 8 == 0 || f(16, 5) == 0)?; out.push(Op::NoFlags); Some(()) }
             1 => { out.push(Op::NoFlags); Some(()) }
-            2 => { when(f(12, 4) < 9)?; vector(rd) }
-            3 => vector(rd),
+            2 => { when(f(12, 4) < 9)?; vector(rd, out) }
+            3 => vector(rd, out),
             _ => None,
         };
     }
@@ -532,5 +549,5 @@ fn fractions(i: u32, out: &mut Vec<Op>) -> Option<()> {
         }
     } else { false };
     when(good)?;
-    vector(rd)
+    vector(rd, out)
 }
