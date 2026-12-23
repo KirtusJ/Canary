@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Does the standard library do what it says? Every function against an independent answer from Python.
-usage: library.py CANARY MODULE [ROUNDS]     needs cc for linking. The module is made into an object file and that into a shared library.
+usage: library.py CANARY MODULE [ROUNDS]     needs cc for linking.
+For a module of another processor: FAR="qemu-aarch64" CC=aarch64-linux-gnu-gcc library.py ... The module is made into an object file and that into a shared library.
 That the functions touch only their own memory is not tested here: it is what the checker shows."""
 import base64, binascii, ctypes, hashlib, json, math, os, random, struct, subprocess, sys, tempfile
 from ctypes import c_double, c_float, c_int32, c_int64, c_size_t, c_uint8, c_uint32, c_uint64, c_void_p
@@ -10,12 +11,19 @@ cc = os.environ.get("CC", "cc")
 subprocess.check_call([canary, "object", module, "-o", f"{d}/std.o"])
 if "SPOIL" in os.environ:  # changes one instruction of one function, to see whether this test would notice
     name, k = os.environ["SPOIL"].split(":"); b = bytearray(open(f"{d}/std.o", "rb").read()); code = bytes.fromhex(json.loads(subprocess.check_output([canary, "show", module, name]))["bytes"]); at = b.find(code); q = random.Random(int(k)); b[at + q.randrange(len(code))] ^= 1 << q.randrange(8); open(f"{d}/std.o", "wb").write(b)
-subprocess.check_call([cc, "-shared", "-o", f"{d}/std.so", f"{d}/std.o"])
-lib = ctypes.CDLL(f"{d}/std.so")
+far = os.environ.get("FAR")
+if far is None:
+    subprocess.check_call([cc, "-shared", "-o", f"{d}/std.so", f"{d}/std.o"])
+    lib = ctypes.CDLL(f"{d}/std.so")
 TYPES = {"u8": c_uint8, "u32": c_uint32, "u64": c_uint64, "i32": c_int32, "i64": c_int64, "size": c_size_t, "f32": c_float, "f64": c_double}
 contracts = {f["name"]: f for f in json.load(open(os.path.join(os.path.dirname(__file__), "../std/std.json")))["functions"]}
 names = {f["name"] for f in json.loads(subprocess.check_output([canary, "show", module]))["functions"]}
 r = random.Random(20261223)
+if far is not None:
+    order = sorted(names)
+    open(f"{d}/names.h", "w").write("".join(f"X({n})\n" for n in order))
+    subprocess.check_call([cc, "-O2", "-static", "-I", d, os.path.join(os.path.dirname(__file__), "tools/far.c"), f"{d}/std.o", "-o", f"{d}/far"])
+    there = subprocess.Popen(far.split() + [f"{d}/far"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 set_ = set  # one of the tests is called set
 class Memory:
     """An array with a forbidden pattern on both sides; the pattern must survive."""
@@ -28,12 +36,37 @@ class Memory:
     def list(self): return list(self.a)
     def bytes(self): return bytes(self.a)
     def ok(self): return self.raw.raw[:64] == b"\xa5" * 64 and self.raw.raw[-64:] == b"\xa5" * 64
+class Inside:
+    """A place in memory that can be used for two arguments at once"""
+    def __init__(self, m, at): self.m, self.at = m, at
+def call_far(name, c, args):
+    out = c.get("out", ""); inside = [a.m for a in args if isinstance(a, Inside)][:1]; m = struct.pack("<QQQ", order.index(name), out in ("f32", "f64"), len(args) + len(inside))
+    for a in inside: m += struct.pack("<QQ", 2, len(a.raw)) + a.raw.raw
+    for (_, t), a in zip(c["in"], args):
+        if isinstance(a, Memory): m += struct.pack("<QQ", 3, len(a.raw)) + a.raw.raw
+        elif isinstance(a, Inside): m += struct.pack("<QQ", 4, a.at)
+        elif t == "f32": m += struct.pack("<QfI", 1, a, 0)
+        elif t == "f64": m += struct.pack("<Qd", 1, a)
+        else: m += struct.pack("<QQ", 0, a % 2**64)
+    there.stdin.write(m); there.stdin.flush()
+    back = there.stdout.read(8)
+    for a in [*inside, *args]:
+        if isinstance(a, Memory): a.raw.raw = there.stdout.read(len(a.raw)) if len(a.raw) else b""
+    assert len(back) == 8, name + " did not come back"
+    if out == "f32": return struct.unpack("<f", back[:4])[0]
+    if out == "f64": return struct.unpack("<d", back)[0]
+    t = TYPES.get(out)
+    return t.from_buffer_copy(back).value if t else None
 def call(name, *args):
-    f = getattr(lib, name)
     c = contracts[name]
+    if far is not None:
+        out = call_far(name, c, args)
+        assert all(a.ok() for a in args if isinstance(a, Memory)), name
+        return out
+    f = getattr(lib, name)
     f.restype = TYPES.get(c.get("out"), c_void_p)
     f.argtypes = [TYPES.get(t, c_void_p) for _, t in c["in"]]
-    out = f(*[ctypes.addressof(a.a) if isinstance(a, Memory) else a for a in args])
+    out = f(*[ctypes.addressof(a.a) if isinstance(a, Memory) else ctypes.addressof(a.m.a) + a.at if isinstance(a, Inside) else a for a in args])
     assert all(a.ok() for a in args if isinstance(a, Memory)), name
     return out
 def u8(n, few=None): return [r.choice(few) for _ in range(n)] if few else list(r.randbytes(n))
@@ -48,9 +81,8 @@ def test(f):
 @test
 def move():
     n = size(); b = u8(2 * n + 9); m = Memory("u8", b); s, t = r.randrange(n + 9), r.randrange(n + 9)
-    f = lib.canary_move; f.restype = c_void_p; f.argtypes = [c_void_p, c_void_p, c_size_t]
-    p = ctypes.addressof(m.a)
-    assert f(p + t, p + s, n) == p + t
+    out = call("canary_move", Inside(m, t), Inside(m, s), n)
+    assert far is not None or out == ctypes.addressof(m.a) + t
     b[t:t + n] = b[s:s + n]
     assert m.list() == b and m.ok()
 @test

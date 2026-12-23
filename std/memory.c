@@ -132,7 +132,7 @@ int canary_same(const u8 *a, const u8 *b, size_t n) {
         for (; i <= n - 32; i += 32) p = _mm256_or_si256(p, _mm256_xor_si256(load(a + i), load(b + i)));
         return _mm256_testz_si256(p, p);
     }
-#else
+#endif
     if (n >= 16) {
         b16 p = rd16(a + n - 16) ^ rd16(b + n - 16);
         for (; i <= n - 16; i += 16) p |= rd16(a + i) ^ rd16(b + i);
@@ -140,7 +140,6 @@ int canary_same(const u8 *a, const u8 *b, size_t n) {
         d = h[0] | h[1];
         return (int)(1 ^ ((d | (0 - d)) >> 63));
     }
-#endif
     if (n >= 8) { d = (rd64(a) ^ rd64(b)) | (rd64(a + n - 8) ^ rd64(b + n - 8)); return (int)(1 ^ ((d | (0 - d)) >> 63)); }
     for (; i < n; i++) { d |= (u64)(a[i] ^ b[i]); __asm__("" : "+r"(d)); }
     return (int)(1 ^ ((d | (0 - d)) >> 63));
