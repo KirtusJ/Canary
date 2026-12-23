@@ -7,17 +7,18 @@ use canary::{check::*, module::*, sum::Sum};
 pub const OWN: [(&str, &str); 6] = [("memcpy", "canary_move"), ("memmove", "canary_move"), ("memset", "canary_set"), ("memcmp", "canary_compare"), ("bcmp", "canary_compare"), ("__memcpy_chk", "canary_move")];
 
 #[derive(Default)]
-pub struct Contracts { pub list: Vec<Named>, pub given: Vec<bool>, /** Nothing is wrong if the object files do not have it */ pub optional: Vec<bool>, pub hints: Vec<Vec<Hint>> }
+pub struct Contracts { pub list: Vec<Named>, pub given: Vec<bool>, /** Nothing is wrong if the object files do not have it */ pub optional: Vec<bool>, /** Refused if it cannot be shown to end */ pub ends: Vec<bool>, pub hints: Vec<Vec<Hint>> }
 impl Contracts {
     pub fn read(text: &str) -> Result<Contracts, String> {
         let j = Json::read(text).ok_or("the contracts are not JSON")?;
         let l = j.get("functions").and_then(Json::list).ok_or("contracts are an object with a list \"functions\"")?;
-        let mut c = Contracts { list: vec![], given: vec![], optional: vec![], hints: vec![] };
+        let mut c = Contracts { list: vec![], given: vec![], optional: vec![], ends: vec![], hints: vec![] };
         for f in l {
             let n = contract::read(f)?;
             if c.list.iter().any(|m| m.name == n.name) { return Err(format!("two contracts for {}", n.name)) }
             c.given.push(matches!(f.get("given"), Some(Json::Bool(true))));
             c.optional.push(matches!(f.get("optional"), Some(Json::Bool(true))));
+            c.ends.push(matches!(f.get("ends"), Some(Json::Bool(true))));
             c.hints.push(f.get("facts").and_then(Json::list).unwrap_or(&[]).iter().map(|h| hint(h, &n)).collect::<Result<_, _>>()?);
             c.list.push(n);
         }
@@ -104,6 +105,7 @@ fn one(i: usize, objects: &[Vec<u8>], c: &Contracts, m: &'static Machine, with: 
         SPENT.set(SPENT.get() + s.spent);
         match found {
             Ok(f) if f.body.ends => { second = Some((o, f)); break }
+            Ok(_) if c.ends[i] => no(o, 0, "End", "nobody could show that it always ends".into()),
             Ok(f) => if second.is_none() { second = Some((o, f)) },
             Err(e) => no(o, e.at, &format!("{:?}", e.why), explain(&e, m, n, s.round != (0, 0))),
         }

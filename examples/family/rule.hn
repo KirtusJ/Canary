@@ -1,0 +1,16 @@
+# A rule written in Humboldt. The heavy work is done by functions Canary has checked: the host gives them as powers.
+# Input: measurements, four bytes each. Answers how many are above the average, and writes them sorted.
+fn main(data) {
+    n = len(data) / 4
+    if n == 0 { return 0 }
+    average = host(0, data) / n       # canary_sum_u32
+    sorted = host(1, data)            # canary_sort_u32
+    low = 0
+    high = n
+    while low < high {
+        m = (low + high) / 2
+        if get4(sorted, 4 * m) & 0xffffffff > average { high = m } else { low = m + 1 }
+    }
+    put(sorted)
+    return n - low
+}

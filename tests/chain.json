@@ -1,0 +1,5 @@
+{"functions":[
+{"name":"chain","ends":true,"in":[["a","read u32[n]"],["n","size"],["budget","u32"]],"out":"u64"},
+{"name":"endless","in":[["a","read u32[n]"],["n","size"],["budget","u32"]],"out":"u64"},
+{"name":"endless_promised","in":[["a","read u32[n]"],["n","size"],["budget","u32"]],"out":"u64","ends":true}
+]}

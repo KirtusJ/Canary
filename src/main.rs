@@ -18,7 +18,8 @@ const HELP: &str = "canary: machine code with a contract, checked before it runs
 
   canary adopt OBJECT... CONTRACTS.json [-o OUT.canary] [--with MODULE]... [--limit N] [--json]
         takes functions out of object files, looks for the reasons, and writes a checked module.
-        Of several object files the first that is accepted counts, for each function
+        Of several object files the first that is accepted counts, for each function.
+        NAME.bin: only the machine code of one function (--machine x86-64 or arm64)
   canary check MODULE...                        checks modules and prints their fingerprints
   canary show MODULE [NAME]                     what is in it, as JSON
   canary call MODULE NAME [ARGUMENTS]           runs a function; arguments are a JSON list
@@ -73,14 +74,21 @@ fn run(a: &[String]) -> Result<(), String> {
     let text = |p: &str| if p == "std" { Ok(STD_CONTRACTS.to_string()) } else { std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")) };
     match a.first().map(|s| s.as_str()) {
         Some("adopt") => {
-            let (o, r) = sort(&a[1..], &["-o", "--with", "--limit"], &["--json"])?;
+            let (o, r) = sort(&a[1..], &["-o", "--with", "--limit", "--machine"], &["--json"])?;
             let (contracts, objects) = r.split_last().filter(|r| !r.1.is_empty()).ok_or("adopt needs object files and contracts")?;
             let c = Contracts::read(&text(contracts)?)?;
-            let files = objects.iter().map(|p| std::fs::read(p).map_err(|e| format!("{p}: {e}"))).collect::<Result<Vec<_>, _>>()?;
+            let own = match get(&o, "--machine").as_deref() { None => native::HERE, Some("x86-64") => 1, Some("arm64") => 2, Some(m) => return Err(format!("no such machine: {m}. There are x86-64 and arm64")) };
+            let files = objects.iter().map(|p| {
+                let b = std::fs::read(p).map_err(|e| format!("{p}: {e}"))?;
+                // NAME.bin is the machine code of one function and nothing else, as Emperor keeps it.
+                let Some(name) = std::path::Path::new(p).file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".bin")) else { return Ok(b) };
+                let i = c.list.iter().position(|n| n.name == name).ok_or(format!("{p} holds machine code, and the contracts have no {name}"))?;
+                Ok(object::elf(&Module { machine: own, names: vec![name.into()], functions: vec![Function { contract: c.list[i].contract.clone(), body: Some(Body { code: b, ..Default::default() }) }], proofs: vec![vec![]] }))
+            }).collect::<Result<Vec<_>, String>>()?;
             let with = o.iter().filter(|x| x.0 == "--with").map(|x| checked(x.1)).collect::<Result<Vec<_>, _>>()?;
             let limit = get(&o, "--limit").map_or(Ok(2_000_000), |l| l.parse().map_err(|_| "--limit needs a number"))?;
             let json = get(&o, "--json").is_some();
-            let machine = files.iter().find_map(|f| c.list.iter().find_map(|n| elf::take(f, &n.name).ok())).map_or(native::HERE, |t| t.machine);
+            let machine = files.iter().find_map(|f| c.list.iter().find_map(|n| elf::take(f, &n.name).ok())).map_or(own, |t| t.machine);
             let r = adopt::adopt(&files, &c, machine, &with, limit, &|x, m| if !json { println!("{}", report(x, m)) })?;
             if json { println!("[{}]", r.reports.iter().map(|x| report_json(x, &r.module)).collect::<Vec<_>>().join(",\n")) }
             let refused = r.reports.iter().filter(|x| x.refusal.is_some()).count();

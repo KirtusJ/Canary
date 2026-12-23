@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" role="img" aria-labelledby="t d">
+<title id="t">Fridtjof the Canary</title>
+<desc id="d">A yellow canary with a red scarf stands on wooden skis on the polar ice. From the ski pole hangs a miner's lamp. A ship with three masts lies in the ice behind.</desc>
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#10233f"/><stop offset=".62" stop-color="#33608a"/><stop offset="1" stop-color="#f0b98a"/></linearGradient>
+<linearGradient id="ice" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4fafd"/><stop offset="1" stop-color="#bcd7e6"/></linearGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".85"/><stop offset=".35" stop-color="#ffd76a" stop-opacity=".35"/><stop offset="1" stop-color="#ffd76a" stop-opacity="0"/></radialGradient>
+<clipPath id="frame"><rect width="960" height="420" rx="18"/></clipPath>
+</defs>
+<g clip-path="url(#frame)">
+<rect width="960" height="420" fill="url(#sky)"/>
+<g fill="none" stroke-linecap="round" opacity=".55">
+<path d="M-20 96C140 30 260 120 420 70S700 20 980 92" stroke="#7fe3c0" stroke-width="20" opacity=".35"/>
+<path d="M-20 122C150 62 280 142 440 96S720 52 980 120" stroke="#a5efd5" stroke-width="7" opacity=".5"/>
+</g>
+<g fill="#e8f1f7"><circle cx="86" cy="52" r="1.8"/><circle cx="212" cy="30" r="1.4"/><circle cx="318" cy="150" r="1.4"/><circle cx="640" cy="34" r="1.8"/><circle cx="764" cy="140" r="1.4"/><circle cx="880" cy="44" r="1.8"/><circle cx="560" cy="128" r="1.2"/><circle cx="150" cy="168" r="1.2"/></g>
+<!-- the ship -->
+<g transform="translate(150 196)" fill="#1b2c40" stroke="#1b2c40" stroke-linecap="round">
+<path d="M0 78C8 104 22 112 40 114H150C172 112 186 98 194 72C150 84 48 86 0 78Z" stroke="none"/>
+<path d="M44 82V6M96 84V-8M146 80V14" stroke-width="4" fill="none"/>
+<path d="M194 72L226 58" stroke-width="3" fill="none"/>
+<path d="M28 24H60M26 44H62M76 14H116M74 36H118M132 32H160M130 50H162M44 6L0 78M96 -8L44 82M96 -8L146 80M146 14L226 58" stroke-width="1.6" fill="none"/>
+</g>
+<!-- the ice -->
+<path d="M0 296L70 280L118 292L196 276L280 294L372 282L470 296L590 284L700 298L800 280L880 294L960 282V420H0Z" fill="#d5e6ef"/>
+<path d="M0 334L120 318L260 332L420 316L600 330L760 314L960 330V420H0Z" fill="url(#ice)"/>
+<path d="M40 366L190 356M700 350L860 360M560 396L720 390M250 404L330 400" stroke="#9fc0d2" stroke-width="3" stroke-linecap="round"/>
+<!-- the light -->
+<circle cx="782" cy="200" r="150" fill="url(#glow)"/>
+<!-- the skis -->
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M388 384H716Q742 384 754 362" stroke="#7a4a24" stroke-width="10"/>
+<path d="M404 368H728Q752 368 764 348" stroke="#98602f" stroke-width="10"/>
+<path d="M556 326L550 362M590 322L596 366" stroke="#b5713a" stroke-width="9"/>
+<path d="M532 366H568M578 372H616" stroke="#b5713a" stroke-width="8"/>
+</g>
+<!-- the bird -->
+<path d="M470 288L352 330Q344 334 352 340L372 344Q366 352 376 354L500 330Z" fill="#d99a12"/>
+<path d="M352 332L480 306M374 346L490 320" stroke="#b37a08" stroke-width="3" fill="none" stroke-linecap="round"/>
+<path d="M456 300C452 236 506 190 566 176C584 172 588 158 592 142C600 108 634 90 666 100C700 110 712 146 698 176C690 194 688 204 686 224C682 290 634 336 568 338C516 340 464 334 456 300Z" fill="#ffd23c"/>
+<path d="M686 224C682 290 634 336 568 338C540 339 512 338 490 330C560 330 628 300 652 214C664 220 676 224 686 224Z" fill="#f4b91e"/>
+<path d="M500 236C540 206 612 216 622 254C628 288 560 312 420 326C440 296 462 262 500 236Z" fill="#eaa915"/>
+<path d="M436 320C500 306 556 290 592 262M462 296C508 284 552 268 580 246" stroke="#c4870c" stroke-width="4" fill="none" stroke-linecap="round"/>
+<path d="M702 138L738 152Q741 154 738 157L698 168Q692 152 702 138Z" fill="#e58a4b"/>
+<path d="M698 153L730 154.5" stroke="#b5602b" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="668" cy="138" r="8.5" fill="#1d1a17"/><circle cx="671" cy="135" r="2.8" fill="#fff"/>
+<!-- the scarf -->
+<path d="M566 196C536 176 512 198 486 188C474 184 462 186 456 194L470 206L452 214C468 226 484 232 504 228C528 224 540 232 562 240Z" fill="#a8242b"/>
+<path d="M470 206L494 210" stroke="#7d161c" stroke-width="3" stroke-linecap="round"/>
+<path d="M566 180C600 198 652 206 694 190C700 188 703 192 702 198L698 216C697 222 693 224 688 226C644 240 592 232 556 212C551 209 551 205 554 200L558 186C560 179 562 178 566 180Z" fill="#c9303a"/>
+<path d="M574 196L584 212L594 201L604 218L614 206L625 222L636 208L647 222L657 208L668 219L678 204L688 214" stroke="#fff" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<!-- pole and lamp -->
+<g transform="translate(66 -6)">
+<path d="M752 92L728 392" stroke="#6b4322" stroke-width="7" stroke-linecap="round"/>
+<ellipse cx="730.500" cy="362" rx="17" ry="5" fill="none" stroke="#3a2a1c" stroke-width="4"/>
+<path d="M749 124Q728 122 717 140" stroke="#2a2f36" stroke-width="4" fill="none" stroke-linecap="round"/>
+<g transform="translate(716 140)">
+<path d="M-12 18Q0 -12 12 18" fill="none" stroke="#2a2f36" stroke-width="4"/>
+<rect x="-15" y="16" width="30" height="9" rx="3" fill="#8a6a2f"/>
+<rect x="-12" y="25" width="24" height="40" rx="4" fill="#ffedb0"/>
+<path d="M0 34C8 44 7 56 0 57C-7 56 -8 44 0 34Z" fill="#f48b2a"/>
+<path d="M-12 25V65M-4 25V34M4 25V34M12 25V65" stroke="#8a6a2f" stroke-width="2.500"/>
+<rect x="-16" y="64" width="32" height="12" rx="3" fill="#8a6a2f"/>
+</g>
+</g>
+</g>
+</svg>

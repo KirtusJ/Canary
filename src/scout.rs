@@ -1008,10 +1008,24 @@ impl<'a> Scout<'a> {
     }
 
     /// Numbers that fall on every way from landing to landing, if they can be found.
+    /// How often a number went around is mostly known at the end of a way, though not where it was counted down. Then the facts
+    /// are said without it.
+    fn still(&self, mut names: Vec<Sum>, facts: &[Sum]) -> (Vec<Sum>, Vec<Sum>) {
+        let mut facts = facts.to_vec();
+        let mut turns: Vec<u32> = vec![];
+        for f in &facts { for t in &f.t { if t.1.abs() >= 1 << 32 && t.0 >= self.finder.shared && !turns.contains(&t.0) && turns.len() < 6 { turns.push(t.0) } } }
+        for q in turns {
+            let (Least::Is(low, _), Least::Is(high, _)) = (least(&facts, &Sum::name(q)), least(&facts, &Sum { c: 0, t: vec![(q, -1)] })) else { continue };
+            if low != -high { continue }
+            let known = |x: &Sum| x.replace(|n| Some(if n == q { Sum::number(low) } else { Sum::name(n) })).unwrap_or_else(|| x.clone());
+            for x in facts.iter_mut().chain(&mut names) { *x = known(x); }
+        }
+        (names, facts)
+    }
     fn ranks(&mut self) -> Option<Vec<Vec<Sum>>> {
         let n = self.body().landings.len();
         let mut edges = vec![];
-        for v in 0..n { for (k, a) in &self.arrivals[v] { if let Some(u) = k.0 { let names = self.finder.sigma(v, &a.facts, |p| a.values.get(p).cloned())?; edges.push(Edge { u, v, names, facts: a.facts.clone(), plain: a.plain }) } } }
+        for v in 0..n { for (k, a) in &self.arrivals[v] { if let Some(u) = k.0 { let names = self.finder.sigma(v, &a.facts, |p| a.values.get(p).cloned())?; let (names, facts) = self.still(names, &a.facts); edges.push(Edge { u, v, names, plain: a.plain.min(facts.len()), facts }) } } }
         self.budget = 60000;
         let all: Vec<usize> = (0..edges.len()).collect();
         let mut out = vec![vec![]; n];

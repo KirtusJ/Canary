@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Canary">
+<rect width="128" height="128" rx="28" fill="#173152"/>
+<g transform="translate(5 8) scale(.9)">
+<path d="M30 78L10 100Q8 104 13 104L28 101L46 92Z" fill="#d99a12"/>
+<path d="M26 82C28 60 46 50 62 46C68 44 69 40 70 36C73 22 88 15 101 20C114 25 118 39 112 50C108 57 108 61 107 68C104 92 86 108 62 107C42 106 25 98 26 82Z" fill="#ffd23c"/>
+<path d="M42 66C58 54 82 58 84 72C85 86 58 94 18 98C24 88 32 76 42 66Z" fill="#eaa915"/>
+<path d="M113 35L126 40L112 47Z" fill="#e58a4b"/><circle cx="101" cy="35" r="4.500" fill="#1d1a17"/>
+<path d="M62 48C76 56 94 59 110 52L108 65C92 71 74 69 58 60Z" fill="#c9303a"/>
+</g>
+</svg>
