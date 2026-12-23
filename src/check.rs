@@ -380,7 +380,13 @@ impl<'a, H: Helper> Checker<'a, H> {
     fn exact_or_new(&mut self, x: &Sum, w: u32) -> Done<Sum> {
         if let Some(v) = self.exact(x, w, false)? { return Ok(v) }
         if !simple(x) { let v = self.s.fresh(0, (1 << w) - 1); return self.sum(v) }
-        Ok(self.split(x, w)?.1)
+        let low = self.split(x, w)?.1;
+        if x.t.len() < 2 { return Ok(low) }
+        // A long sum gets a name, so that what is made of it stays short.
+        let v = self.s.fresh(0, (1 << w) - 1);
+        let v = self.sum(v)?;
+        for f in [v.sub(&low), low.sub(&v)] { let f = self.sum(f)?; let _ = self.s.know(f); }
+        Ok(v)
     }
     /// x = 2^k · quotient + rest, the rest between 0 and 2^k - 1. Gives both.
     fn split(&mut self, x: &Sum, k: u32) -> Done<(Sum, Sum)> {
