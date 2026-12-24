@@ -10,8 +10,9 @@ pub const OWN: [(&str, &str); 6] = [("memcpy", "canary_move"), ("memmove", "cana
 pub struct Contracts { pub list: Vec<Named>, pub given: Vec<bool>, /** Nothing is wrong if the object files do not have it */ pub optional: Vec<bool>, /** Refused if it cannot be shown to end */ pub ends: Vec<bool>, pub hints: Vec<Vec<Hint>> }
 impl Contracts {
     pub fn read(text: &str) -> Result<Contracts, String> {
-        let j = Json::read(text).ok_or("the contracts are not JSON")?;
+        let j = Json::read(text).ok_or_else(|| format!("the contracts are not JSON: {}", crate::json::trouble(text)))?;
         let l = j.get("functions").and_then(Json::list).ok_or("contracts are an object with a list \"functions\"")?;
+        contract::words(&j, &["functions", "about"])?;
         let mut c = Contracts { list: vec![], given: vec![], optional: vec![], ends: vec![], hints: vec![] };
         for f in l {
             let n = contract::read(f)?;
@@ -19,6 +20,7 @@ impl Contracts {
             c.given.push(matches!(f.get("given"), Some(Json::Bool(true))));
             c.optional.push(matches!(f.get("optional"), Some(Json::Bool(true))));
             c.ends.push(matches!(f.get("ends"), Some(Json::Bool(true))));
+            if !matches!(f.get("facts"), None | Some(Json::Null | Json::List(_))) { return Err(format!("{}: facts is a list", n.name)) }
             c.hints.push(f.get("facts").and_then(Json::list).unwrap_or(&[]).iter().map(|h| hint(h, &n)).collect::<Result<_, _>>()?);
             c.list.push(n);
         }
@@ -28,7 +30,9 @@ impl Contracts {
 /// `{"at": 64, "fact": "r1 + 4*n - r2 >= 0"}`: registers are r0 to r31, the rest are names of the contract.
 fn hint(h: &Json, n: &Named) -> Result<Hint, String> {
     let bad = || format!("{}: a fact is {{\"at\": place in the code, \"fact\": \"r1 + 4*n >= r2\"}}", n.name);
-    let at = h.get("at").and_then(Json::whole).ok_or_else(bad)? as usize;
+    contract::words(h, &["at", "fact"]).map_err(|e| format!("{}: in facts, {e}", n.name))?;
+    // Refusals give places in hexadecimal, so facts take them that way too: "at": "0x1c"
+    let at = h.get("at").and_then(|a| a.whole().or_else(|| i64::from_str_radix(a.text()?.strip_prefix("0x")?, 16).ok())).filter(|a| *a >= 0).ok_or_else(bad)? as usize;
     let count = n.contract.inputs.len() + n.contract.free as usize;
     let mut names: Vec<String> = n.names[..count].to_vec();
     names.extend((0..32).map(|r| format!("r{r}")));
@@ -140,7 +144,12 @@ pub fn explain(e: &Refusal, m: &Machine, n: &Named, round: bool) -> String {
     match e.why {
         Why::Instruction => "this instruction is not one Canary knows".into(),
         Why::Leaves => "a jump leaves the function".into(),
-        Why::NotShown => format!("nobody could show that {} >= 0", goal.unwrap_or_default()),
+        // Without a name in it, nothing the caller could promise would help as it stands.
+        Why::NotShown => match &e.goal {
+            Some(g) if g.is_number() && g.c < -(1 << 62) => "a number may go below 0 or above its largest value here and wrap around. A condition may be missing, such as \"needs\": [\"n >= 1\"]".into(),
+            Some(g) if g.is_number() && g.c < 0 => format!("nobody could show that {} >= 0: as far as is known, this goes {} beyond what is allowed whenever it is reached", g.c, -g.c),
+            _ => format!("nobody could show that {} >= 0", goal.unwrap_or_default()),
+        },
         Why::Memory => "the address is in none of the memory the contract gives".into(),
         Why::Permission => "memory is used in a way the contract does not allow: written though it may only be read, or shared and not".into(),
         Why::Aligned => "an address may not be aligned as this instruction needs it".into(),
@@ -150,6 +159,8 @@ pub fn explain(e: &Refusal, m: &Machine, n: &Named, round: bool) -> String {
         Why::Output => "the result is not known well enough for what the contract gives".into(),
         Why::Arrival => "the scout found no description that fits every way to a landing".into(),
         Why::NotEnding => "it calls a function that may never end".into(),
+        Why::Contract => format!("the contract does not fit the machine: at most {} whole numbers and addresses and 8 fractions go in, and only an address can be given back by its name", m.inputs.len()),
+        Why::CallUnknown => "it calls something the object file has no name for, such as a static function in the same section. `-ffunction-sections` keeps functions apart".into(),
         w => format!("{w:?}"),
     }
 }

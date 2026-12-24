@@ -41,6 +41,7 @@ flags="-std=gnu11 -O2 -ffreestanding -fno-stack-protector -fno-jump-tables -ffun
 gcc $flags -c tests/corpus/corpus.c -o "$d/corpus.o"
 $canary adopt "$d/corpus.o" tests/corpus/corpus.json 2>/dev/null | tail -1
 title "changed machine code, explained anew and run"; $x/hunt "$d/corpus.o" tests/corpus/corpus.json $((n / 200)) 5 | tail -1
+title "the edges of ordinary use"; python3 tests/edges.py $canary | tail -5
 title "hostile messages and damaged object files"; python3 tests/hostile.py $canary "$d/corpus.o" $((n / 600))
 if module mcp; then title "the tool server with the official client"; python3 tests/mcp_client.py $canary; fi
 if have lean; then title "the proof"; lean proof/Canary.lean && echo "holds"; fi

@@ -9,6 +9,18 @@ impl Json {
     pub fn list(&self) -> Option<&[Json]> { if let List(l) = self { Some(l) } else { None } }
     pub fn whole(&self) -> Option<i64> { if let Number(n) = self { if n.fract() == 0.0 && n.abs() < 9e15 { return Some(*n as i64) } } None }
 }
+/// Where a text stops being JSON, for somebody who has to repair it.
+pub fn trouble(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut at = 0;
+    let whole = value(b, &mut at, 0).is_some();
+    if whole { skip(b, &mut at) }
+    let at = (0..=at.min(b.len())).rev().find(|a| s.is_char_boundary(*a)).unwrap_or(0);
+    let line = s[..at].matches('\n').count() + 1;
+    let column = s[..at].chars().rev().take_while(|c| *c != '\n').count() + 1;
+    let what = match s[at..].chars().next() { None => "it ends too early".to_string(), Some(_) if whole => "something follows after the end".into(), Some('}' | ']') if s[..at].trim_end().ends_with(',') => "there is a comma before the end of a list".into(), Some('/' | '#') => "JSON has no comments. \"about\" is for readers".into(), Some(',' | '}' | ']') if s[..at].trim_end().ends_with('"') => "a word stands here twice, or a value is missing".into(), Some(c) => format!("{c:?} is not expected here") };
+    format!("line {line}, column {column}: {what}")
+}
 fn skip(b: &[u8], at: &mut usize) { while matches!(b.get(*at), Some(b' ' | b'\n' | b'\r' | b'\t')) { *at += 1 } }
 fn value(b: &[u8], at: &mut usize, deep: u32) -> Option<Json> {
     if deep > 64 { return None }

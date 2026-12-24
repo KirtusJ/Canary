@@ -11,6 +11,7 @@
 | [`tools/hunt.rs`](tools/hunt.rs) | Everything together. Machine code of real functions is changed at random, the scout explains it anew, and what is accepted runs with fenced memory, a stack of exactly the promised size and marked registers. Any fault is a hole | A hole that random changes do not meet |
 | [`library.py`](library.py) | Wrong answers of the library, compared with Python | Wrong answers for inputs that were not tried |
 | [`workers.c`](workers.c) | Lost, doubled or torn values between threads | A race that did not happen. On x86-64 and with QEMU many cannot |
+| [`edges.py`](edges.py) | A wrong number, a word passed over in silence, a header a compiler does not take, a status that says the opposite. Numbers at the ends of every range, misspelled contracts, names that are words of C and C++. [`edges_mutants.py`](edges_mutants.py) puts 36 mistakes back, one at a time, to see that it notices | A mistake nobody thought of making |
 | [`link.sh`](link.sh) | Object files that other tools do not take, and anything a small program would carry without need | |
 | [`mcp_client.py`](mcp_client.py), [`hostile.py`](hostile.py) | A tool server that breaks the protocol, or falls over | |
 | [`chain.s`](chain.s) | That blocks may jump back to earlier ones, that their end is found, and that a missing end is noticed | |
