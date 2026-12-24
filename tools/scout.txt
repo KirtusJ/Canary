@@ -495,8 +495,8 @@ fn join_one(s, e, x) {
     reduce(w, D, how)
     g = common(w, D, get8(h, e + STRIDE))
     if g == get8(h, e + STRIDE) { return 1 }
-    if g > 1 { set8(h, e + STRIDE, g) change(s, e, 2) v_set(s, CHANGED, 1) return 1 }
     add_sum(w, D, S1, ONE)
+    set8(h, e + STRIDE, g)
     set8(h, e, 2)
     v_set(s, CHANGED, 1)
     return base_part(s, e)
