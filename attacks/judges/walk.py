@@ -18,14 +18,14 @@ class Bytes:
         s.at += 1; v = s.b[s.at - 1]
         if v > top: raise Refused('2', f'{v} is no such answer')
         return v
-    def n(s):
+    def n(s, most=2**126):
         v = k = 0
         while True:
-            b = s.byte(); v |= (b & 127) << k; k += 7; fits(v)
+            b = s.byte(); v |= (b & 127) << k; k += 7; v < most or fits(most)
             if b < 128: break
         if b == 0 and k > 7: raise Refused('2.2', 'a number not in its shortest form')
         return v
-    def z(s): v = s.n(); return fits(v >> 1 if v & 1 == 0 else -(v + 1 >> 1))
+    def z(s): v = s.n(2**127); return fits(v >> 1 if v & 1 == 0 else -(v + 1 >> 1))
     def sum(s, names=None):
         k = s.byte(6); c = s.z(); t = []
         for _ in range(k):
@@ -347,7 +347,7 @@ class Meet(Refused):
 # ==== the file, 2.1
 def up(n, k): return -(-n // k) * k
 def build(machine, layout, tables_of_doors, code, functions, tables, data, names):
-    """functions: (place, contract, claims, {place: Link}, answers)"""
+    """functions: (place, contract, claims, {place: Link}, answers). names: (name, names of the inputs or nothing)"""
     notes = b''; doors_at = []
     for t in tables_of_doors:
         doors_at.append(len(notes)); notes += bytes([len(t)])
@@ -359,7 +359,7 @@ def build(machine, layout, tables_of_doors, code, functions, tables, data, names
         (e, b), used, parts, orders = f[2]; rows.append((f[0], c, len(notes), len(links))); notes += wn(e) + wn(b) + bytes([len(used)]) + b''.join(map(wn, used)) + bytes([len(parts)]) + b''.join(ws(x) + bytes([k]) for x, k in parts) + bytes([orders])
         for p in sorted(f[3]): links.append((p, len(notes))); notes += f[3][p].write()
         notes += f[4]
-    nm = b''.join(bytes([len(n)]) + n.encode() for n in names)
+    nm = b''.join(b''.join(bytes([len(n)]) + n.encode() + (bytes([len(more)]) if not i else b'') for i, n in enumerate([f, *more])) for f, more in names)
     b = b'CN02' + bytes([machine, layout, 0, 0]) + struct.pack('<8I', len(doors_at), len(functions), len(tables), len(links), len(code), len(data), len(notes), len(nm)) + bytes(24)
     b += b''.join(struct.pack('<I', x) for x in doors_at) + b''.join(struct.pack('<4I', *r) for r in rows) + b''.join(struct.pack('<IIQII', at, count, big, size, 0) for at, count, big, size in tables) + b''.join(struct.pack('<2I', *l) for l in links)
     for part in (code, data, notes): b += bytes(-len(b) % 64) + part
@@ -379,8 +379,9 @@ def check(file):
     code, data = file[parts[0]:parts[0] + nc], file[parts[1]:parts[1] + nd]; r = Bytes(file, parts[2], parts[2] + nn); here = lambda: r.at - parts[2]
     def expect(p, what): p == here() or refuse('2.5', f'{what} begins elsewhere')
     q = Bytes(file, parts[3], parts[3] + nm); names = []
-    def word(q): n = q.byte(63); n or refuse('2.5', 'no name'); b = bytes(q.byte() for _ in range(n)); all(c in b'abcdefghijklmnopqrstuvwxyz0123456789_' for c in b) or refuse('2.5', 'a letter in a name'); return b.decode()
-    names = [word(q) for _ in range(F)]; q.at == q.end or refuse('2.5', 'the names')
+    def word(q): n = q.byte(63); n or refuse('2.5', 'no name'); b = bytes(q.byte() for _ in range(n)); all(c in b'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_' for c in b) or refuse('2.5', 'a letter in a name'); return b.decode()
+    def named(): n = word(q); more = [word(q) for _ in range(q.byte())]; len(set(more)) == len(more) or refuse('2.5', 'two inputs with one name'); return n, len(more)
+    names = [named() for _ in range(F)]; q.at == q.end or refuse('2.5', 'the names')
     last = 0; tables = []
     for a, count, big, size, zero in tabs:
         if a % 64 or a < last or size not in (1, 2, 4, 8) or zero or not count or a + count * size > nd: refuse('2.5', 'a constant table')
@@ -395,6 +396,7 @@ def check(file):
         doors.append(t)
     contracts = []
     for row in rows: expect(row[1], 'a contract'); contracts.append(Contract.read(r, D))
+    for (_, n), c in zip(names, contracts): n in (0, len(c.inputs)) or refuse('2.5', 'the names of the inputs')
     places = [x[0] for x in rows]; a64 = machine == 2
     if places[0] or any(b <= a for a, b in zip(places, places[1:])) or places[-1] >= nc or a64 and (nc % 4 or any(p % 4 for p in places)) or rows[0][3] or any(b[3] < a[3] for a, b in zip(rows, rows[1:])) or rows[-1][3] > L: refuse('2.5', 'the places of functions')
     data_at = up(nc, 64 if layout == 0 else 65536); made = []
@@ -407,7 +409,7 @@ def check(file):
         for p, note in mine:
             if not places[i] <= p < end or p <= before or a64 and p % 4: refuse('2.5', 'the place of a link')
             before = p; expect(note, 'a link'); links[p] = Link.read(r, base + np, orders, machine)
-        made.append(Walk(machine, code, places[i], end, contracts[i], list(made), tables, data_at, doors, (block, used, ps, orders), links, Reader(r)).go()); made[-1].name = names[i]
+        made.append(Walk(machine, code, places[i], end, contracts[i], list(made), tables, data_at, doors, (block, used, ps, orders), links, Reader(r)).go()); made[-1].name = names[i][0]
         if i + 1 < F: expect(rows[i + 1][2], 'the next claims')
     r.at == r.end or refuse('2.5', 'notes that nobody read'); return made
 # ==== making

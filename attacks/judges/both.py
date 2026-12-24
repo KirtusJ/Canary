@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Two readings of the rules, the same modules, whole and damaged: do they say the same?
 usage: both.py CHECK SECONDS [SEED] [MODULE...]    CHECK is a command that ends with 0 if it accepts the module whose name is added to it.
-Without modules it takes those that my reading makes for the good functions of both books. Needs z3-solver.
+It takes the modules that my reading makes for the good functions of both books, and those that are named. Needs z3-solver.
 A damaged module gets the right SHA-256 again, and the places in its tables are moved with what they point to."""
 import collections, hashlib, os, random, shlex, signal, struct, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -52,7 +52,7 @@ def mine(m):
 def main():
     command = shlex.split(sys.argv[1]); seconds = float(sys.argv[2]); seed = int(sys.argv[3]) if len(sys.argv) > 3 else 1; r = random.Random(seed); whole = []
     for f in sys.argv[4:]: whole.append((os.path.basename(f), open(f, 'rb').read()))
-    if not whole:
+    if 'ONLY' not in os.environ:
         for machine in ('x86-64', 'arm64'):
             for a in book.read(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', machine + '.txt')): whole.append((machine + ' ' + a.name, modules.make(machine, a, 'good')))
     end = time.time() + seconds; said = collections.Counter(); told = 0
