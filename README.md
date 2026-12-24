@@ -32,7 +32,7 @@ The array can be empty, and this function writes to it anyway. With `<` instead 
 
 [Write for it](docs/contracts.md) · [What is safe](docs/safety.md) · [The file](docs/format.md) · [The reviews](acr/README.md) · [The proof](proof/Canary.lean) · [Tests](tests/README.md) · [Artwork](design/README.md) · [License](LICENSE)
 
-This is an alpha, version 0.1.1. The first reviews by others found serious holes in 0.1, and [they are closed](acr/07_Reviews.md). A [second review](acr/second/README.md) looked at ordinary use and at what is said here. As far as we know, all of them were done by AI models, and no person has reviewed the checker yet. The next version is [being planned](https://github.com/KirtusJ/Canary/tree/foundation/plan). Do not rely on this one where a mistake would hurt.
+This is an alpha, version 0.1.1. The [first reviews by others](acr/07_Reviews.md) found serious holes in 0.1, and they are closed. A [second review](acr/second/README.md) looked at ordinary use and at what is said here. As far as we know, all of these reviews were made by AI models, and no person has examined the checker yet. The next version is [being planned](https://github.com/KirtusJ/Canary/tree/foundation/plan). Do not rely on this one where a mistake would hurt.
 
 ## How it works
 

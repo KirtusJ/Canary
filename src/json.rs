@@ -18,7 +18,8 @@ pub fn trouble(s: &str) -> String {
     let at = (0..=at.min(b.len())).rev().find(|a| s.is_char_boundary(*a)).unwrap_or(0);
     let line = s[..at].matches('\n').count() + 1;
     let column = s[..at].chars().rev().take_while(|c| *c != '\n').count() + 1;
-    let what = match s[at..].chars().next() { None => "it ends too early".to_string(), Some(_) if whole => "something follows after the end".into(), Some('}' | ']') if s[..at].trim_end().ends_with(',') => "there is a comma before the end of a list".into(), Some('/' | '#') => "JSON has no comments. \"about\" is for readers".into(), Some(':') if s[..at].trim_end().ends_with('"') => "this word stands here twice, or it stands in a list [...] where only values can stand".into(), Some(',' | '}' | ']') if s[..at].trim_end().ends_with('"') => "a value is missing".into(), Some(c) => format!("{c:?} is not expected here") };
+    let number = s[..at].rsplit(|c: char| !(c.is_ascii_digit() || "+-.eE".contains(c))).next().unwrap_or("");
+    let what = if number.parse().is_ok_and(f64::is_infinite) { "this number is too large. \"Infinity\" is written as a text".into() } else { match s[at..].chars().next() { None => "it ends too early".to_string(), Some(_) if whole => "something follows after the end".into(), Some('}' | ']') if s[..at].trim_end().ends_with(',') => "there is a comma before the end of a list".into(), Some('/' | '#') => "JSON has no comments. \"about\" is for readers".into(), Some(':') if s[..at].trim_end().ends_with('"') => "this word stands here twice, or it stands in a list [...] where only values can stand".into(), Some(',' | '}' | ']') if s[..at].trim_end().ends_with('"') => "a value is missing".into(), Some(c) => format!("{c:?} is not expected here") } };
     format!("line {line}, column {column}: {what}")
 }
 fn skip(b: &[u8], at: &mut usize) { while matches!(b.get(*at), Some(b' ' | b'\n' | b'\r' | b'\t')) { *at += 1 } }
@@ -56,7 +57,7 @@ fn value(b: &[u8], at: &mut usize, deep: u32) -> Option<Json> {
             let s = std::str::from_utf8(&b[from..*at]).ok()?;
             let d = s.strip_prefix('-').unwrap_or(s).as_bytes();
             if !d.first()?.is_ascii_digit() || d.len() > 1 && d[0] == b'0' && d[1].is_ascii_digit() || s.ends_with('.') || s.contains(".e") { return None }
-            s.parse().ok().map(Number)
+            s.parse().ok().filter(|n: &f64| n.is_finite()).map(Number)
         }
     }
 }
@@ -98,9 +99,7 @@ pub fn quote(s: &str) -> String {
 impl std::fmt::Display for Json {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Null => f.write_str("null"), Bool(b) => write!(f, "{b}"), 
-            // Too large for 64 bits, it was read as infinity. JSON has no word for that, but this number is read as the same again.
-            Number(n) if n.is_infinite() => f.write_str(if *n > 0.0 { "1e999" } else { "-1e999" }), Number(n) => write!(f, "{n}"), Text(t) => f.write_str(&quote(t)),
+            Null => f.write_str("null"), Bool(b) => write!(f, "{b}"), Number(n) => write!(f, "{n}"), Text(t) => f.write_str(&quote(t)),
             List(l) => { f.write_str("[")?; for (i, v) in l.iter().enumerate() { if i > 0 { f.write_str(",")? } write!(f, "{v}")? } f.write_str("]") }
             Object(o) => { f.write_str("{")?; for (i, (k, v)) in o.iter().enumerate() { if i > 0 { f.write_str(",")? } write!(f, "{}:{v}", quote(k))? } f.write_str("}") }
         }

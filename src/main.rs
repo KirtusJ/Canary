@@ -283,7 +283,7 @@ fn whole(j: &Json, bits: u32, signed: Option<bool>) -> Result<u64, String> {
 }
 /// A fraction. Three have no number in JSON and are texts, with the names Protocol Buffers and others use.
 fn fraction(j: &Json, bytes: usize) -> Result<f64, String> {
-    let v = match j { Json::Number(v) if v.is_infinite() => return Err("this number is too large for a fraction. \"Infinity\" is written as a text".into()), Json::Number(v) => *v, Json::Text(t) if t == "NaN" => f64::NAN, Json::Text(t) if t == "Infinity" => f64::INFINITY, Json::Text(t) if t == "-Infinity" => f64::NEG_INFINITY, _ => return Err("a fraction is a number, or \"NaN\", \"Infinity\" or \"-Infinity\"".into()) };
+    let v = match j { Json::Number(v) => *v, Json::Text(t) if t == "NaN" => f64::NAN, Json::Text(t) if t == "Infinity" => f64::INFINITY, Json::Text(t) if t == "-Infinity" => f64::NEG_INFINITY, _ => return Err("a fraction is a number, or \"NaN\", \"Infinity\" or \"-Infinity\"".into()) };
     if v.is_finite() && bytes == 4 && (v as f32).is_infinite() { return Err(format!("{v:e} is too large for f32")) }
     Ok(v)
 }
