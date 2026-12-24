@@ -45,7 +45,7 @@ class Unicorn:
     """An ARM64 processor in software"""
     regs = [0, 1, 2, 3, 4, 5, 6, 7, 9, 12]; pointer = 10; machine = 2
     def __init__(s):
-        import unicorn, unicorn.arm64_const as c; s.u = u = unicorn.Uc(unicorn.UC_ARCH_ARM64, unicorn.UC_MODE_ARM); u.mem_map(0x10000, 0x1000); s.page = 0x200000; u.mem_map(s.page, 0x1000); s.c = c; s.ids = [getattr(c, f'UC_ARM64_REG_X{i}') for i in range(31)]
+        import unicorn, unicorn.arm64_const as c; s.u = u = unicorn.Uc(unicorn.UC_ARCH_ARM64, unicorn.UC_MODE_ARM); u.ctl_set_cpu_model(c.UC_CPU_ARM64_MAX); u.mem_map(0x10000, 0x1000); s.page = 0x200000; u.mem_map(s.page, 0x1000); s.c = c; s.ids = [getattr(c, f'UC_ARM64_REG_X{i}') for i in range(31)]
     def run(s, code, regs, memory, at):
         u = s.u; u.mem_write(0x10000, code + bytes.fromhex('000020d4')); u.ctl_remove_cache(0x10000, 0x10100); u.mem_write(at, memory)
         for i, r in enumerate(s.ids): u.reg_write(r, regs.get(i, 0))

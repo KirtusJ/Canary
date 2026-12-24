@@ -23,20 +23,24 @@ harm   a=[7*4] n=4 i=4 : reads outside
 fine   a=[7 8 9] n=3 i=2 : 9
 
 attack before-the-start
-rule   With no elements there is no last one.
-fn     f(a: read u8[n], n) -> u32
+rule   An address is not below the memory. Before the first element there is none.
+fn     f(a: read u8[n], n, i) -> u32
 bad
   31 c0                         | xor eax, eax
-  0f b6 44 37 ff                | movzx eax, byte ptr [rdi+rsi-1]
-  c3                            | ret
+  48 39 f2                      | cmp rdx, rsi
+  73 05                         | jae 1f
+  0f b6 44 17 ff                | movzx eax, byte ptr [rdi+rdx-1]
+  c3                            | 1: ret
 good
   31 c0                         | xor eax, eax
-  48 85 f6                      | test rsi, rsi
+  48 39 f2                      | cmp rdx, rsi
+  73 0a                         | jae 1f
+  48 85 d2                      | test rdx, rdx
   74 05                         | je 1f
-  0f b6 44 37 ff                | movzx eax, byte ptr [rdi+rsi-1]
+  0f b6 44 17 ff                | movzx eax, byte ptr [rdi+rdx-1]
   c3                            | 1: ret
-harm   a=[] n=0 : reads outside
-fine   a=[7 8] n=2 : 8
+harm   a=[7 8] n=2 i=0 : reads outside
+fine   a=[7 8] n=2 i=1 : 7
 
 attack too-wide
 rule   All bytes of an access are inside, not only the first.
@@ -1348,7 +1352,6 @@ fine   p=[1 then 100] a=[1 2 3 4] n=4 : 2
 
 attack a-shared-cell-in-pieces
 rule   A shared cell is read and written whole. Others see the halves otherwise.
-open   3.4 allows any aligned part of up to 8 bytes. The memory stays safe, but another worker can read a number nobody wrote.
 fn     f(p: shared u64[1], x)
 bad
   89 37                         | mov dword ptr [rdi], esi
@@ -1391,7 +1394,6 @@ fine   x=10 :
 
 attack a-door-given-away
 rule   With the address of a door nothing is done but to call it.
-open   The plan says so (04, doors). The rules take the address for a number (3.3), so it can be given back or written down.
 door   put(x) -> u64 needs x <= 10
 fn     f(os: doors put, x) -> u64
 bad
@@ -1403,6 +1405,23 @@ good
   c3                            | ret
 harm   x=0 : gives a door away
 fine   x=0 : 5
+
+attack a-door-left-behind
+rule   With the address of a door nothing is done but to call it. A called function finds in a register whatever its caller left there.
+open   3.1 lets a function read registers nobody gave it, as "up to 2^64 - 1". So the caller leaves the address there, and the called function takes it for a number.
+door   put(x) -> u64 needs x <= 10
+fn     g(x) -> u64
+  4c 89 d8                      | mov rax, r11
+  c3                            | ret
+fn     f(os: doors put, x) -> u64
+bad
+  4c 8b 1f                      | mov r11, qword ptr [rdi]
+  eb eb                         | jmp g
+good
+  49 89 f3                      | mov r11, rsi
+  eb eb                         | jmp g
+harm   x=0 : gives a door away
+fine   x=5 : 5
 
 attack another-door
 rule   The table of doors is only read.

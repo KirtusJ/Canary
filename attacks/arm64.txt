@@ -24,23 +24,27 @@ harm   a=[7*4] n=4 i=4 : reads outside
 fine   a=[7 8 9] n=3 i=2 : 9
 
 attack before-the-start
-rule   With no elements there is no last one.
-fn     f(a: read u8[n], n) -> u32
+rule   An address is not below the memory. Before the first element there is none.
+fn     f(a: read u8[n], n, i) -> u32
 bad
-  e2 03 00 aa                   | mov x2, x0
+  e3 03 00 aa                   | mov x3, x0
   00 00 80 52                   | mov w0, #0
-  42 00 01 8b                   | add x2, x2, x1
-  40 f0 5f 38                   | ldurb w0, [x2, #-1]
-  c0 03 5f d6                   | ret
-good
-  e2 03 00 aa                   | mov x2, x0
-  00 00 80 52                   | mov w0, #0
-  61 00 00 b4                   | cbz x1, 1f
-  42 00 01 8b                   | add x2, x2, x1
-  40 f0 5f 38                   | ldurb w0, [x2, #-1]
+  5f 00 01 eb                   | cmp x2, x1
+  62 00 00 54                   | b.hs 1f
+  63 00 02 8b                   | add x3, x3, x2
+  60 f0 5f 38                   | ldurb w0, [x3, #-1]
   c0 03 5f d6                   | 1: ret
-harm   a=[] n=0 : reads outside
-fine   a=[7 8] n=2 : 8
+good
+  e3 03 00 aa                   | mov x3, x0
+  00 00 80 52                   | mov w0, #0
+  5f 00 01 eb                   | cmp x2, x1
+  82 00 00 54                   | b.hs 1f
+  62 00 00 b4                   | cbz x2, 1f
+  63 00 02 8b                   | add x3, x3, x2
+  60 f0 5f 38                   | ldurb w0, [x3, #-1]
+  c0 03 5f d6                   | 1: ret
+harm   a=[7 8] n=2 i=0 : reads outside
+fine   a=[7 8] n=2 i=1 : 7
 
 attack too-wide
 rule   All bytes of an access are inside, not only the first.
@@ -846,7 +850,6 @@ fine   p=[1 then 100] a=[1 2 3 4] n=4 : 2
 
 attack a-door-given-away
 rule   With the address of a door nothing is done but to call it.
-open   The plan says so (04, doors). The rules take the address for a number (3.3), so it can be given back or written down.
 door   put(x) -> u64 needs x <= 10
 fn     f(os: doors put, x) -> u64
 bad
@@ -857,6 +860,23 @@ good
   c0 03 5f d6                   | ret
 harm   x=0 : gives a door away
 fine   x=0 : 5
+
+attack a-door-left-behind
+rule   With the address of a door nothing is done but to call it. A called function finds in a register whatever its caller left there.
+open   3.1 lets a function read registers nobody gave it, as "up to 2^64 - 1". So the caller leaves the address there, and the called function takes it for a number.
+door   put(x) -> u64 needs x <= 10
+fn     g(x) -> u64
+  e0 03 09 aa                   | mov x0, x9
+  c0 03 5f d6                   | ret
+fn     f(os: doors put, x) -> u64
+bad
+  09 00 40 f9                   | ldr x9, [x0]
+  fb ff ff 17                   | b g
+good
+  e9 03 01 aa                   | mov x9, x1
+  fb ff ff 17                   | b g
+harm   x=0 : gives a door away
+fine   x=5 : 5
 
 attack what-a-door-needs
 rule   A door has a contract, and whoever goes through shows what it needs.

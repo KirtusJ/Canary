@@ -123,13 +123,17 @@ class State:
     def widened(s, x, w, clear):
         l, h, p = s.lower(x), s.upper(x), 1 << w
         return summed(x.add(-p * (l // p))) if w < 64 and clear and l is not None and h is not None and l // p == h // p else summed(x, w, clear)
+    def known(s, r):
+        h = s.get(r)
+        if h[0] == 'door': raise Refused('3.3', 'a door is no number')
+        return h
     def get(s, r): return summed(name(0).add(s.f)) if r == s.sp else s.reg[r]
     # 3.3
     def read(s, x, w):
         if x[0] is None: return 'sum', x[1].reduced(w), w              # a sum given as it is: a place in the data
         c, rs = x[0], list(x[1])
         if not rs: return 'sum', Sum(c).reduced(w), w
-        def v(r): h = s.get(r); return upto(ALL) if h[0] == 'door' else h
+        v = s.known
         hs = [v(r) for _, r in rs]
         if any(h[0] == 'upto' for h in hs) and not any(h[0] == 'sum' for h in hs) and (c < 0 or any(k < 0 for k, _ in rs) or c + sum(k * h[1] for (k, _), h in zip(rs, hs)) > (1 << w) - 1): return 'upto', (1 << w) - 1
         for _, r in rs:
@@ -144,7 +148,7 @@ class State:
         t = t.reduced(W); return ('upto', (1 << w) - 1) if t.long else ('sum', t, W)
     def size(s, x, w):
         if is_num(x): return x[0] % (1 << w)
-        h = s.get(x[1][0][1]); top = (1 << w) - 1
+        h = s.known(x[1][0][1]); top = (1 << w) - 1
         if h[0] == 'upto': return min(h[1], top)
         if h[0] == 'sum' and h[2] >= w:
             r = h[1].reduced(w)
@@ -152,7 +156,7 @@ class State:
         return top
     def full(s, x, w): r = s.read(x, w); return r[1] if r[0] == 'sum' and r[2] == w else None
     def held(s, x): return is_reg(x) and s.get(x[1][0][1])[0] == 'sum'
-    def loose(s, x): return is_reg(x) and s.get(x[1][0][1])[0] != 'sum'
+    def loose(s, x): return is_reg(x) and s.known(x[1][0][1])[0] != 'sum'
     @staticmethod
     def result_of(x, w): return summed(x) if w == 64 else summed(x, w, True)
     # ---- 4.1
@@ -360,7 +364,7 @@ class State:
         area, o = s.base(a)
         if write and area['mode'] not in ('write', 'shared'): raise Refused('3.4', 'this memory is not to be written')
         if area['mode'] == 'shared':
-            if n > 8: raise Refused('3.4', 'too much of shared memory at once')
+            if n != area['element']: raise Refused('3.4', 'a shared cell in pieces')
             z = max(z, n)
         rest = area['bytes'].plus(o, -1).add(-n)
         if not (s.above(o) and s.above(rest)):
@@ -389,7 +393,7 @@ class State:
             s.forget(o, n); v = None
             if n == 8:
                 if is_num(y): v = summed(Sum(y[0]).reduced(64))
-                elif is_reg(y) and s.get(y[1][0][1])[0] != 'door': v = s.get(y[1][0][1])
+                elif is_reg(y): v = s.get(y[1][0][1])
             elif n == 4:
                 r = s.read(y, 32)
                 if r[0] == 'upto': v = r
@@ -397,6 +401,7 @@ class State:
             if v:
                 if len(s.stack) >= 32: raise Refused('3.4', 'more than 32 values on the stack')
                 s.stack[o] = (n, v)
+        elif is_reg(y) and s.known(y[1][0][1]) is None: pass
         elif area['kind'] == 'doors': raise Refused('4.6', 'doors are not written')
         elif area['below'] is not None:
             if not s.whole(area, o, n): raise Refused('4.6', 'not a whole element of an array with a promise')

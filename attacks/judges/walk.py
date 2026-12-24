@@ -56,6 +56,7 @@ class Contract:
                 for s in i[2:]:
                     if s is not None and any(n not in nums for n, _ in s.t): refuse('2.3', 'a length may only use numbers')
                 if i[3] is not None and (not 1 <= i[1] <= 4 or i[0] == 18): refuse('2.3', 'a promise on such memory')
+                if i[0] == 18 and i[1] > 8: refuse('2.3', 'shared memory is made of whole numbers')
         if sum(i[0] not in (9, 10) for i in c.inputs) > 6 or sum(i[0] in (9, 10) for i in c.inputs) > 8: refuse('2.3', 'too many inputs')
         t = c.result = r.byte()
         if not (t <= 10 or 48 <= t < 62 and t - 48 < k and 16 <= c.inputs[t - 48][0] <= 18): refuse('2.3', 'no such result')
@@ -193,7 +194,6 @@ class Walk:
             def inst(v): return v.put(lambda n: name(n) if n < s.F else stands[n] if n in stands else refuse('5.2', 'a name that stands for nothing yet'))
             def same(r, w, c, V, item):
                 raw = st.get(r) if r < 34 else st.reg[34]
-                if raw[0] == 'door': raw = upto(ALL)
                 if c and raw[0] == 'sum' and raw[2] == w and raw[3]: H = raw[1]
                 else:
                     k = 64 if c else w; v = st.read(reg(r), k)
@@ -341,6 +341,7 @@ class Walk:
             w = BITS[c.result]; v = st.full(reg(0), w); v = st.exact(v, w, c.result > 4) if v is not None else refuse('5.7', 'the result is not known'); v is not None or refuse('5.7', 'the result is not known'); k = len(c.inputs)
             for x in c.gives: st.show(x.put(lambda n: v if n == k else s.input[n]), 'what the contract gives')
         if c.result >= 48 and ((v := st.full(reg(0), 64)) is None or v.plus(s.input[c.result - 48], -1).reduced(64) != Sum(0)): refuse('5.7', 'another address than that of the input')
+        if st.get(0)[0] == 'door': refuse('5.7', 'the address of a door as the result')
 class Meet(Refused):
     def __init__(s, rule, what, place, item, d=None): super().__init__(rule, what); s.place, s.item, s.d = place, item, d
 # ==== the file, 2.1
