@@ -17,6 +17,7 @@ impl Contracts {
         for f in l {
             let n = contract::read(f)?;
             if c.list.iter().any(|m| m.name == n.name) { return Err(format!("two contracts for {}", n.name)) }
+            if empty(&n.contract) { return Err(format!("{}: no input can keep this contract: what it needs contradicts itself, or a length would be below 0", n.name)) }
             c.given.push(matches!(f.get("given"), Some(Json::Bool(true))));
             c.optional.push(matches!(f.get("optional"), Some(Json::Bool(true))));
             c.ends.push(matches!(f.get("ends"), Some(Json::Bool(true))));
@@ -40,6 +41,18 @@ fn hint(h: &Json, n: &Named) -> Result<Hint, String> {
     let (a, b): (Vec<&(u32, i128)>, Vec<&(u32, i128)>) = s.t.iter().partition(|t| (t.0 as usize) < count);
     if a.iter().any(|t: &&(u32, i128)| matches!(n.contract.inputs.get(t.0 as usize), Some(k) if !matches!(k, Kind::Number(..)))) { return Err(format!("{}: facts are about numbers, not about addresses", n.name)) }
     Ok(Hint { at, regs: b.iter().map(|t| ((t.0 as usize - count) as Reg, t.1)).collect(), names: a.iter().map(|t| (t.0, t.1)).collect(), c: s.c })
+}
+
+/// Is there no input at all that keeps this contract? Then everything would be true of the function, and nothing worth knowing.
+/// This finds what sums can show. It is a service to the writer and no part of what is checked.
+fn empty(c: &Contract) -> bool {
+    let mut f = c.needs.clone();
+    for (i, k) in c.inputs.iter().enumerate() {
+        let x = Sum::name(i as u32);
+        let mut between = |low: i128, high: i128| f.extend([x.shift(-low), Sum::number(high).sub(&x)].into_iter().flatten());
+        match k { Kind::Number(w, true) => between(-(1i128 << (w - 1)), (1i128 << (w - 1)) - 1), Kind::Number(w, false) => between(0, (1i128 << w) - 1), Kind::Memory { bytes, .. } => f.push(bytes.clone()), _ => {} }
+    }
+    lp::reason(&f, &Sum::number(-1)).is_some()
 }
 
 pub struct Report { /** Which of the object files */ pub object: usize, pub name: String, pub refusal: Option<String>, /** Where, and what is missing, in the names of the contract and of registers */ pub at: usize, pub kind: String, pub work: u64, pub time: std::time::Duration }

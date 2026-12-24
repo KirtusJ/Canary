@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Does tests/edges.py notice a mistake? Puts one mistake at a time into a copy of the part around the checker, builds it, and runs the test.
-The rules of the checker have their own list in mutants.py. usage: edges_mutants.py [WORK FOLDER]     takes about half a minute for each"""
+The rules of the checker have their own list in mutants.py. usage: edges_mutants.py [WORK FOLDER]     takes about half a minute for each. ONLY=TEXT: those with this text"""
 import os, shutil, subprocess, sys
 here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 work = sys.argv[1] if len(sys.argv) > 1 else '/tmp/edges_mutants'
@@ -13,7 +13,7 @@ LIST = [
  (M, 'Json::Number(n) if n.abs() > EXACT', 'Json::Number(n) if n.abs() > 9.1e15', 'numbers that JSON may have rounded'),
  (M, 'if v.is_finite() && bytes == 4 && (v as f32).is_infinite()', 'if false', 'a number too large for f32 becomes infinite'),
  (M, 'if v.is_nan() { "\\"NaN\\"".into() } else if v.is_infinite()', 'if false { "".into() } else if false', 'NaN and infinity are written as no JSON'),
- (M, 'if bytes == 4 { format!("{:?}", v as f32) } else { format!("{v:?}") } }', 'format!("{v}") }', 'fractions are written at full length'),
+ (M, 'if bytes == 4 { format!("{:?}", v as f32) } else { format!("{v:?}") } }', '{ format!("{v}") } }', 'fractions are written at full length'),
  (M, 'v.unsigned_abs()', 'v.wrapping_abs()', 'the smallest number of 64 bits is written as a number'),
  (M, 'Element::Fraction => fraction_text(if unit', 'Element::Fraction if false => fraction_text(if unit', 'fractions in memory are shown as their bits'),
  (M, 'Element::Signed => { let k', 'Element::Signed if false => { let k', 'negative numbers in memory are shown without a sign'),
@@ -35,6 +35,8 @@ LIST = [
  (A, 'contract::words(&j, &["functions", "about"])?;', '', 'words beside "functions" are passed over'),
  (A, 'contract::words(h, &["at", "fact"])', 'Ok::<(), String>(())', 'words nobody knows in facts'),
  (A, 'Some(g) if g.is_number() && g.c < -(1 << 62) =>', 'Some(g) if false && g.is_number() =>', 'the message for a number below 0 does not help'),
+ (A, 'if empty(&n.contract) { return', 'if false { return', 'a contract nobody can keep'),
+ (A, 'lp::reason(&f, &Sum::number(-1)).is_some()', 'c.needs.len() > 1 || lp::reason(&f, &Sum::number(-1)).is_some()', 'narrow contracts are taken for empty ones'),
  (J, "s[..at].matches('\\n').count() + 1", '1', 'the line of a mistake in JSON is always the first'),
  (O, "while among(TAKEN, &x) || x.ends_with(\"_t\")", 'while x.ends_with("_t")', 'words of C and C++ as names in a header'),
  (O, "while among(TAKEN, &x) || x.ends_with(\"_t\")", 'while among(TAKEN, &x)', 'names of types as names in a header'),
@@ -51,10 +53,12 @@ def judge():
     if b.returncode: return 'does not build: ' + b.stderr[:300]
     t = subprocess.run([sys.executable, 'tests/edges.py', work + '/target/release/canary'], cwd=work, env=env, capture_output=True, text=True)
     return 'nothing is wrong' if t.returncode == 0 else 'noticed by ' + str(t.stdout.count('WRONG:')) + ' checks' if 'WRONG:' in t.stdout else 'the test broke: ' + t.stderr[-300:]
-print('unchanged:', judge(), flush=True); missed = 0
+print('unchanged:', judge(), flush=True); missed = tried = 0
 for file, old, new, what in LIST:
+    if os.environ.get('ONLY', '') not in what: continue
+    tried += 1
     text = open(f'{here}/{file}').read()
     if old not in text: print(f'{file}: cannot be found any more: {what}'); missed += 1; continue
     open(f'{work}/{file}', 'w').write(text.replace(old, new, 1)); r = judge(); open(f'{work}/{file}', 'w').write(text)
     missed += not r.startswith('noticed'); print(f'{r}: {what}', flush=True)
-print(f'{len(LIST)} mistakes, {missed} not noticed'); sys.exit(missed > 0)
+print(f'{tried} mistakes, {missed} not noticed'); sys.exit(missed > 0)

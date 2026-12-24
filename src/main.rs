@@ -377,7 +377,7 @@ fn filter(m: &Module, name: &str, input: Vec<u8>) -> Result<Vec<u8>, No> {
     loop {
         let v = [Value::Memory(input.clone()), Value::Number(n), Value::Memory(vec![0; room as usize]), Value::Number(room)];
         match native::call(&l, m, i, &v, &[], true) {
-            Ok(r) => { if r.number as i64 > room as i64 || (r.number as i64) < 0 { return Err(No(1, format!("it gives {}", r.number as i64))) } return Ok(r.memory[1][..r.number as usize].to_vec()) }
+            Ok(r) => { if !l.intact() { return Err(No(3, "ALARM: the code was changed while it ran".into())) } if r.number as i64 > room as i64 || (r.number as i64) < 0 { return Err(No(1, format!("it gives {}", r.number as i64))) } return Ok(r.memory[1][..r.number as usize].to_vec()) }
             Err(Fault::Contract(_)) if room < n.saturating_mul(64).max(1 << 20) => room *= 2,
             Err(e) => return Err(e.into()),
         }

@@ -15,7 +15,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-aarch64-linux-gnu qemu-user clang llvm
-      - run: pip install --break-system-packages capstone==5.0.7 mcp
+      - run: pip install --break-system-packages capstone==5.0.7 mcp z3-solver
+      - name: Splendida, for a second opinion on the reasons
+        run: |
+          git init -q ../splendida && git -C ../splendida fetch -q --depth 1 https://github.com/KirtusJ/Splendida 229b72d5b2b566f139eb50a7de7455df45afa2bc
+          git -C ../splendida checkout -q FETCH_HEAD
+          cargo build -q --release --offline --locked --manifest-path ../splendida/Cargo.toml --bin splendida-order
+          echo "SPLENDIDA=$(realpath ../splendida/target/release/splendida-order)" >> "$GITHUB_ENV"
       - run: tests/run.sh
   arm64:
     runs-on: ubuntu-24.04-arm

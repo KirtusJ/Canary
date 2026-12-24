@@ -78,7 +78,7 @@ s, r, e = call('clear', [[1], 2]); ok(s == 1 and 'contract' in e, 'too little me
 # --- a word that means nothing is a mistake
 good = {'name': 'clear', 'in': memory}
 for more, near in (({'end': True}, 'ends'), ({'need': ['n <= 5']}, 'needs'), ({'Needs': ['n <= 5']}, 'needs'), ({'gives ': []}, 'gives'), ({'fact': []}, 'facts'), ({'piece': 'n'}, 'pieces'), ({'Out': 'size'}, 'out'), ({'args': []}, 'about'),
-                   ({'ends': 'true'}, 'without quotes'), ({'ends': 1}, 'true or false'), ({'given': 'true'}, 'true or false'), ({'out': 64}, 'out is a text'), ({'pieces': True}, 'pieces is a text'), ({'facts': 'r7 >= 1'}, 'facts is a list'), ({'facts': [{'at': 0, 'facts': 'r7 >= 1'}]}, 'fact')):
+                   ({'ends': 'true'}, 'without quotes'), ({'ends': 1}, 'true or false'), ({'given': 'true'}, 'true or false'), ({'out': 64}, 'out is a text'), ({'pieces': True}, 'pieces is a text'), ({'facts': 'r7 >= 1'}, 'facts is a list'), ({'facts': [{'at': 0, 'fact': 'r7 >= 1', 'when': 1}]}, 'no "when"')):
     s, o, e = run('adopt', O, file('x.json', contracts({**good, **more}))); ok(s == 2 and near in e and 'clear' in e, f'contract with {json.dumps(more)}', (s, o, e))
 s, o, e = run('adopt', O, file('x.json', {**contracts(good), 'needs': ['n <= 5']})); ok(s == 2 and '"needs"' in e, 'needs beside functions', (s, o, e))
 s, o, e = run('adopt', O, file('x.json', contracts({**good, 'out': None, 'needs': None}))); ok(s == 0, 'null is the same as nothing', (s, o, e))
@@ -87,6 +87,9 @@ for n in ('', '2nd', 'my factor', 'a-b', 'result', 'n'): s, o, e = run('adopt', 
 for n in ('scale.part.0', 'größe', 'x' * 65): s, o, e = run('adopt', O, file('x.json', contracts(good, {'name': n, 'in': []}))); ok(s == 2 and '64 letters' in e and 'accepted' not in o, f'a function called {n[:12]}', (s, o, e))
 for t, near in (('{"functions":[{"name":"clear",}]}', 'column 31'), ('{"functions":[\n{"name":"clear" // the loop\n}]}', 'line 2'), ('{"functions":[]', 'too early')): s, o, e = run('adopt', O, file('x.json', t)); ok(s == 2 and near in e, f'broken JSON: {near}', (s, o, e))
 for n, near in (('1 <= n <= 5', 'one comparison'), ('n <= 0x10', '0x10 cannot stand'), ('2*(n+1) <= 8', 'cannot stand')): s, o, e = run('adopt', O, file('x.json', contracts({**good, 'needs': [n]}))); ok(s == 2 and near in e, f'needs {n}', (s, o, e))
+
+for n in (['1 <= 0'], ['n >= 5', 'n <= 4'], ['n < 0'], ['n > 18446744073709551615']): s, o, e = run('adopt', O, file('x.json', contracts({**good, 'needs': n}))); ok(s == 2 and 'no input can keep' in e, f'a contract nobody can keep: {n}', (s, o, e))
+for n in (['n >= 5', 'n <= 6'], ['n >= 1', 'n <= 18446744073709551615']): s, o, e = run('adopt', O, file('x.json', contracts({**good, 'needs': n}))); ok(s == 0, f'a contract that is only narrow: {n}', (s, o, e))
 
 # --- a refusal says what to do, and takes nothing away
 for f, near in (({'name': 'past', 'in': memory}, 'n - 1 >= 0'), ({'name': 'last', 'in': [['a', 'read u32[n]'], ['n', 'size']], 'out': 'u32'}, 'n >= 1'), ({'name': 'next', 'in': [['a', 'read u32[n]'], ['n', 'size']], 'out': 'u32'}, 'beyond'),
@@ -105,12 +108,12 @@ same = {run('adopt', O, J, '-o', f'{d}/{i}.canary')[0] or open(f'{d}/{i}.canary'
 
 # --- whatever adopt takes, C and C++ take the header
 odd = contracts({'name': 'words', 'about': 'sum */ of int /* and\nmore', 'in': [['int', 'write u32[to]'], ['to', 'size'], ['new', 'u32'], ['uint32_t', 'u32']], 'pieces': 'to'}, {'name': 'clear', 'in': [['bool', 'write u32[from]'], ['from', 'size']], 'pieces': 'from'},
-    {'name': 'same_u8', 'in': [['linux', 'u8']], 'out': 'u8'}, {'name': 'same_f64', 'in': [['NULL', 'f64']], 'out': 'f64'}, {'name': 'past', 'in': [['größe', 'write u32[n+1]'], ['n', 'size']], 'needs': ['n <= 1000']})
+    {'name': 'copy_u32', 'in': [['to', 'write u32[n]'], ['from', 'read u32[n]'], ['n', 'size']], 'pieces': 'n'}, {'name': 'same_u8', 'in': [['linux', 'u8']], 'out': 'u8'}, {'name': 'same_f64', 'in': [['NULL', 'f64']], 'out': 'f64'}, {'name': 'past', 'in': [['größe', 'write u32[n+1]'], ['n', 'size']], 'needs': ['n <= 1000']})
 X = file('odd.json', odd); s, o, e = run('adopt', O, X, '-o', f'{d}/odd.canary'); ok(s == 0, 'odd names are accepted', (o, e))
 s, o, e = run('header', X, '-o', f'{d}/odd.h'); ok(s == 0 and not o and os.path.exists(f'{d}/odd.h'), 'header -o writes a file', (s, o[:80], e)); run('object', f'{d}/odd.canary', '-o', f'{d}/odd.o')
 if not os.path.exists(f'{d}/odd.h'): open(f'{d}/odd.h', 'w').write(o)
 s, o, e = run('header', 'std'); file('std.h', o)
-use = '#include "odd.h"\n#include "std.h"\nint main(void) { uint32_t a[8] = {9, 9, 9, 9, 9, 9, 9, 9}; words_part(a, 2, 3, 2, 6); clear_part(a, 3, 5); return a[1] == 9 && a[2] == 5 && a[3] == 0 && a[4] == 0 && a[5] == 5 && a[6] == 9 && same_u8(200) == 200 && same_f64(0.5) == 0.5 ? 0 : 1; }\n'
+use = '#include "odd.h"\n#include "std.h"\nint main(void) { uint32_t a[8] = {9, 9, 9, 9, 9, 9, 9, 9}; words_part(a, 2, 3, 2, 6); clear_part(a, 3, 5); uint32_t b[8]; copy_u32_part(b, a, 1, 7); return b[2] == 5 &&  a[1] == 9 && a[2] == 5 && a[3] == 0 && a[4] == 0 && a[5] == 5 && a[6] == 9 && same_u8(200) == 200 && same_f64(0.5) == 0.5 ? 0 : 1; }\n'
 file('use.c', use); file('use.cpp', use)
 for cc, std, f in (('gcc', 'c11', 'use.c'), ('gcc', 'gnu17', 'use.c'), ('gcc', 'c2x', 'use.c'), ('clang', 'c11', 'use.c'), ('clang', 'c2x', 'use.c'), ('g++', 'c++11', 'use.cpp'), ('g++', 'gnu++20', 'use.cpp'), ('clang++', 'c++20', 'use.cpp')):
     if not shutil.which(cc): continue
