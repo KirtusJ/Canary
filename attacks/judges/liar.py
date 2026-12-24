@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Modules for the bad functions of the books, with a false reason in the one place where there is no true one.
-usage: liar.py FOLDER          writes NAME.canary for each bad function that can be explained this way
+usage: liar.py FOLDER [x86-64|arm64]          writes NAME.canary for each bad function that can be explained this way
 My maker gives up on a bad function where something cannot be shown. Here it writes "the last fact shows it" there and goes on as if it did.
 So every other rule is kept, and a checker has to refuse the module at this very place. If it does not look there, it accepts.
 Some rules are not about showing: a register that is not given back, a jump to nowhere. There it closes one eye, and only once: the module
@@ -11,13 +11,20 @@ narrow, a fact that is none."""
 import copy, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import book, both, modules, processors, rules, walk; from rules import Refused, Sum
-truth, can = walk.Search.reason, walk.Search.can; lies = []; told = []; quiet = [0]
+truth, can, precise = walk.Search.reason, walk.Search.can, walk.Search.exact; begin_ = walk.Search.__init__; lies = []; told = []; quiet = [0]; forced = [0]
 def reason(s, st, g, why):
     try: return truth(s, st, g, why)
     except Refused as e:
         if e.rule != '1.6' or quiet[0]: raise
-        if (why, g) in lies or ('1.6', why) in lies: s.out += b'\0'; told.append((why, g)); return
+        if forced[0] or (why, g) in lies or ('1.6', why) in lies: s.out += b'\0'; told.append((why, g)); return
         e.goal = g; raise
+def exact(s, st, x, w, lo, hi, sure=0):
+    """As in walk.py. But where that finds that a sum may go around, this one can say that it does not"""
+    before, k = st.keep(), len(s.out); r = precise(s, st, x, w, lo, hi)
+    if s.out[k] or not over(s, sure): return r
+    st.back(before); s.out[k:] = b'\1'; forced[0] = 1
+    try: return st.exact_by(x, w, lo, hi, 1, None)
+    finally: forced[0] = 0
 def blind(old):
     def refuse(rule, what='', *a):
         if (rule, what) in lies and not quiet[0]: told.append((rule, what)); return None
@@ -47,8 +54,9 @@ def make(machine, a):
                 p = both.Parts(m); p.bodies[0][at:at + n] = bs; return p.write(), said + [('6', text)]
         at += n
     raise why
-def with_lies(machine, a, code, places, data_at):
-    walk.Search.reason, walk.Search.can = reason, careful; lies.clear()
+def with_lies(machine, a, code, places, data_at, sure=0):
+    def begin(s): begin_(s); count[0] = 0
+    walk.Search.reason, walk.Search.can = reason, lambda s, st, g: careful(s, st, g) or over(s, sure); walk.Search.exact = lambda *x: exact(*x, sure); walk.Search.__init__ = begin; lies.clear()
     for m, old in EYES: m.refuse = blind(old)
     try:
         while True:
@@ -60,7 +68,7 @@ def with_lies(machine, a, code, places, data_at):
                 lies.append(new)
             except (IndexError, TypeError, AttributeError, KeyError, ValueError): raise Refused('making', f'cannot go on after {lies}')
     finally:
-        walk.Search.reason, walk.Search.can = truth, can
+        walk.Search.reason, walk.Search.can, walk.Search.exact, walk.Search.__init__ = truth, can, precise, begin_
         for m, old in EYES: m.refuse = old
 def untrue(l, F):
     """Copies of a link with one false claim in each"""
@@ -91,7 +99,7 @@ def lying_links(machine, a):
     for x, k, r in calls: done[(x[2], bytes(r[1][2]))] = (x, r)
     def again(contracts={}, links={}, sure=0):
         """The same module with other contracts and links. sure: the place, counted from 1, where something false is taken for shown. None if nothing is false"""
-        lies.clear(); walk.Search.reason, walk.Search.can = reason, lambda s, st, g: careful(s, st, g) or over(s, sure)
+        lies.clear(); walk.Search.reason, walk.Search.can = reason, lambda s, st, g: careful(s, st, g) or over(s, sure); walk.Search.exact = lambda *x: exact(*x, sure)
         for m, old in EYES: m.refuse = blind(old)
         try:
             while True:
@@ -113,7 +121,7 @@ def lying_links(machine, a):
                 except Refused as e: return None if e.rule in ('2.3', '2.4', '2.5') else m
                 return m
         finally:
-            walk.Search.reason, walk.Search.can = truth, can
+            walk.Search.reason, walk.Search.can, walk.Search.exact = truth, can, precise
             for m, old in EYES: m.refuse = old
     for i, (place, contract, claims, links, answers) in enumerate(functions):
         F = 1 + len(walk.KEPT[head[0]]) + len(contract.inputs) + len(claims[1])
@@ -142,9 +150,20 @@ def other(contract):
                 yield f'no promise about memory {i}', at(*x[:3], None)
                 for d in (1, -1): yield f'a promise about memory {i} {d} larger', at(*x[:3], x[3].add(d))
         elif x[0] <= 8: yield f'a need that input {i} is small', put(lambda c: c.needs.append(Sum(1000, ((i, -1),))))
+def bolder(machine, a):
+    """The same bad function, and something else that is false is taken for shown"""
+    code, places, data_at = book.image(machine, a, 'bad')
+    for k in range(1, 9):
+        try: m, said = with_lies(machine, a, code, places, data_at, k)
+        except Refused: m = None
+        if count[0] < k: break
+        if m:
+            try: walk.check(m)
+            except Refused as e:
+                if e.rule not in ('2.3', '2.4', '2.5'): yield f'taken for shown in the bad one, place {k}', m
 def main():
     out = sys.argv[1]; os.makedirs(out, exist_ok=True); here = os.path.dirname(os.path.abspath(__file__)); n = 0; other = []; wrong = 0
-    for machine in ('x86-64', 'arm64'):
+    for machine in sys.argv[2:] or ('x86-64', 'arm64'):
         for a in book.read(os.path.join(here, '..', machine + '.txt')):
             if a.open: continue
             try: m, said = make(machine, a)
@@ -154,9 +173,9 @@ def main():
             except Refused as e:
                 if os.environ.get('SAY'): print(f'{machine} {a.name}: {len(said)} false, {e}')
     k = 0
-    for machine in ('x86-64', 'arm64'):
+    for machine in sys.argv[2:] or ('x86-64', 'arm64'):
         for a in book.read(os.path.join(here, '..', machine + '.txt')):
-            for j, (what, m) in enumerate(lying_links(machine, a)):
+            for j, (what, m) in enumerate([*lying_links(machine, a), *bolder(machine, a)]):
                 k += 1; open(os.path.join(out, f'{machine}-{a.name}-{j}.canary'), 'wb').write(m)
                 try: walk.check(m); wrong += 1; print('ACCEPTED by my own reading:', machine, a.name, what, j)
                 except Refused: pass
