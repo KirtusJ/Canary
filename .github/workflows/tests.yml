@@ -22,6 +22,11 @@ jobs:
           git -C ../splendida checkout -q FETCH_HEAD
           cargo build -q --release --offline --locked --manifest-path ../splendida/Cargo.toml --bin splendida-order
           echo "SPLENDIDA=$(realpath ../splendida/target/release/splendida-order)" >> "$GITHUB_ENV"
+      - name: The checker is the one published in Emperor, at a fixed commit of its branch canary
+        run: |
+          git init -q ../emperor && git -C ../emperor fetch -q --depth 1 https://github.com/KirtusJ/Emperor c88ac2c467fa3cdbe0b496390b3f6229c35b317c
+          git -C ../emperor checkout -q FETCH_HEAD
+          for f in check sum x86 arm module; do cmp "src/$f.rs" "../emperor/languages/contracts/$f.rs"; done
       - run: tests/run.sh
   arm64:
     runs-on: ubuntu-24.04-arm
