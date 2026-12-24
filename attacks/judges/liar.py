@@ -70,12 +70,15 @@ def untrue(l, F):
         yield 'a register one larger', put(lambda n: n.regs.__setitem__(i, (g, w, c, v.add(1))))
         if v.t: yield 'a register that is 0', put(lambda n: n.regs.__setitem__(i, (g, w, c, Sum(0))))
         if w < 64 and not c: yield 'a register that is clear', put(lambda n: n.regs.__setitem__(i, (g, w, True, v)))
+        if w == 64: yield 'the lowest half, and clear', put(lambda n: n.regs.__setitem__(i, (g, 32, True, v)))
     for i, (d, size, w, c, v) in enumerate(l.stack): yield 'a value on the stack one larger', put(lambda n: n.stack.__setitem__(i, (d, size, w, c, v.add(1))))
     for i, (lo, hi) in enumerate(l.names):
         yield 'a name that is not that large', put(lambda n: n.names.__setitem__(i, (lo, lo + (hi - lo) // 4096))); yield 'a name that is not that small', put(lambda n: n.names.__setitem__(i, (lo + (hi - lo) // 4096 + 1, hi)))
         yield 'a fact about a name', put(lambda n: n.facts.append(Sum(-lo - 5, ((F + i, 1),))))
     for i, f in enumerate(l.facts): yield 'a fact one stronger', put(lambda n: n.facts.__setitem__(i, f.add(-1)))
-    for i, o in enumerate(l.order): yield 'an order one larger', put(lambda n: n.order.__setitem__(i, o.add(1)))
+    for i, o in enumerate(l.order):
+        yield 'an order one larger', put(lambda n: n.order.__setitem__(i, o.add(1))); yield 'an order below 0', put(lambda n: n.order.__setitem__(i, o.add(-1 << 20)))
+        for n, _ in o.t: yield 'an order that grows', put(lambda m: m.order.__setitem__(i, Sum(1 << 62, ((n, -1),))))
 def lying_links(machine, a):
     """For a good function: (what is false, the module)"""
     calls = []; built = []; make_, build_ = walk.make_function, walk.build
@@ -86,30 +89,59 @@ def lying_links(machine, a):
     finally: walk.make_function, walk.build = make_, build_
     head = list(built[-1]); functions = head[4]; done = {}
     for x, k, r in calls: done[(x[2], bytes(r[1][2]))] = (x, r)
-    def again(i, contract, links):
-        place, c0, claims, l0, answers = functions[i]; x, r = done[(place, bytes(answers))]
-        lies.clear(); walk.Search.reason, walk.Search.can = reason, careful
+    def again(contracts={}, links={}, sure=0):
+        """The same module with other contracts and links. sure: the place, counted from 1, where something false is taken for shown. None if nothing is false"""
+        lies.clear(); walk.Search.reason, walk.Search.can = reason, lambda s, st, g: careful(s, st, g) or over(s, sure)
         for m, old in EYES: m.refuse = blind(old)
         try:
             while True:
-                told.clear(); ans = walk.Search(); w = walk.Maker(x[0], x[1], x[2], x[3], contract, x[5], x[6], x[7], x[8], claims, links, ans); w.targets, w.loose, w.was, w.orders_at = set(links), set(), {}, {}
-                first = 1 + len(walk.KEPT[x[0]]); w.numbers = ans.numbers = [first + n for n in contract.numbers()]
-                try: w.go()
+                told.clear(); made = []; new = []; count[0] = 0
+                try:
+                    for i, (place, contract, claims, l, answers) in enumerate(functions):
+                        x, r = done[(place, bytes(answers))]; contract = contracts.get(i, contract); l = {**l, **links.get(i, {})}; ans = walk.Search()
+                        w = walk.Maker(x[0], x[1], x[2], x[3], contract, made, x[6], x[7], x[8], claims, l, ans); w.targets, w.loose, w.was, w.orders_at = set(l), set(), {}, {}
+                        first = 1 + len(walk.KEPT[x[0]]); w.numbers = ans.numbers = [first + n for n in contract.numbers()]
+                        made.append(w.go()); new.append((place, contract, claims, l, bytes(ans.out)))
                 except Refused as e:
-                    new = (e.what, e.goal) if e.rule == '1.6' and getattr(e, 'goal', None) is not None else (e.rule, e.what)
-                    if len(lies) > 3 or new in lies: return None
-                    lies.append(new); continue
+                    why = (e.what, e.goal) if e.rule == '1.6' and getattr(e, 'goal', None) is not None else (e.rule, e.what)
+                    if len(lies) > 7 or why in lies or quiet[0]: return None
+                    lies.append(why); continue
                 except (IndexError, TypeError, AttributeError, KeyError, ValueError): return None
-                h = list(head); h[4] = list(functions); h[4][i] = (place, contract, claims, links, bytes(ans.out)); return build_(*h) if told else None
+                h = list(head); h[4] = new; m = build_(*h)
+                if not told: return None
+                try: walk.check(m)
+                except Refused as e: return None if e.rule in ('2.3', '2.4', '2.5') else m
+                return m
         finally:
             walk.Search.reason, walk.Search.can = truth, can
             for m, old in EYES: m.refuse = old
     for i, (place, contract, claims, links, answers) in enumerate(functions):
         F = 1 + len(walk.KEPT[head[0]]) + len(contract.inputs) + len(claims[1])
         for p, l in sorted(links.items()):
-            for what, n in untrue(l, F): m = again(i, contract, {**links, p: n}); m and (yield f'{what} at {p:#x}', m)
-        if 1 <= contract.result <= 8:
-            c = copy.deepcopy(contract); c.gives = [*c.gives, Sum(-1, ((len(c.inputs), -1),))]; m = again(i, c, links); m and (yield 'a result below 0', m)
+            for what, n in untrue(l, F): m = again({}, {i: {p: n}}); m and (yield f'{what} at {p:#x}', m)
+        for what, c in other(contract): m = again({i: c}); m and (yield what, m)
+    for k in range(1, 40):
+        m = again(sure=k); m and (yield f'taken for shown, place {k}', m)
+        if count[0] < k: break
+count = [0]
+def over(s, sure):
+    if quiet[0]: return False
+    count[0] += 1; return count[0] == sure
+def other(contract):
+    """Contracts that say something else"""
+    def put(f): c = copy.deepcopy(contract); f(c); return c
+    k = len(contract.inputs)
+    if 1 <= contract.result <= 8: yield 'a result below 0', put(lambda c: setattr(c, 'gives', [*c.gives, Sum(-1, ((k, -1),))]))
+    for i, x in enumerate(contract.inputs):
+        def at(*new): return put(lambda c: c.inputs.__setitem__(i, new))
+        if 16 <= x[0] <= 18:
+            for d in (1, -1, 100): yield f'memory {i} with a length {d} larger', at(x[0], x[1], x[2].add(d), x[3])
+            if x[0] < 18: yield f'memory {i} lent in another way', at(33 - x[0], *x[1:])
+            if x[3] is None and x[1] < 5 and x[0] < 18: yield f'a promise about memory {i}', at(*x[:3], Sum(7))
+            if x[3] is not None:
+                yield f'no promise about memory {i}', at(*x[:3], None)
+                for d in (1, -1): yield f'a promise about memory {i} {d} larger', at(*x[:3], x[3].add(d))
+        elif x[0] <= 8: yield f'a need that input {i} is small', put(lambda c: c.needs.append(Sum(1000, ((i, -1),))))
 def main():
     out = sys.argv[1]; os.makedirs(out, exist_ok=True); here = os.path.dirname(os.path.abspath(__file__)); n = 0; other = []; wrong = 0
     for machine in ('x86-64', 'arm64'):
