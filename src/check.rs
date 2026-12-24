@@ -822,7 +822,8 @@ impl<'a, H: Helper> Checker<'a, H> {
                         _ => None,
                     },
                 };
-                let most = v.unwrap_or(if defined { w as i128 } else { (1 << w) - 1 });
+                // Of zero, bsf and bsr write nothing at all: with 32 bits the upper half of the register stays, too.
+                let most = v.unwrap_or(if defined { w as i128 } else { FULL });
                 let v = self.s.fresh(0, most);
                 let v = self.sum(v)?;
                 self.put(r, v)?;

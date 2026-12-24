@@ -1,6 +1,8 @@
 //! Modules written by an enemy: each one would do harm if it were accepted. All of them have to be refused.
 //! usage: attack        Prints what was accepted, and fails if anything was.
 use canary::{check::*, module::*, sum::Sum};
+/// What the scout once gave for a function that must not hold: see the bit scan of zero.
+const PEEK: [u8; 61] = [1, 0, 1, 10, 2, 1, 0, 1, 1, 6, 1, 1, 0, 1, 1, 7, 1, 0, 1, 0, 0, 1, 0, 1, 1, 13, 1, 1, 0, 1, 1, 14, 1, 1, 0, 0, 0, 1, 0, 128, 128, 128, 128, 16, 2, 16, 1, 13, 1, 1, 0, 128, 128, 128, 128, 16, 2, 14, 1, 15, 1];
 fn s(t: &[(u32, i128)], c: i128) -> Sum { Sum { c, t: t.to_vec() } }
 fn body(code: &[u8]) -> Body { Body { code: code.to_vec(), stack: 0, ..Default::default() } }
 fn module(machine: u8, list: Vec<(Contract, Option<Body>, Vec<u8>)>) -> Module {
@@ -110,6 +112,9 @@ fn main() {
     list.push(("ARM64: return after a call without the address to return to", module(2, vec![(number(), Some(body(&[0xc0, 0x03, 0x5f, 0xd6])), vec![]), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0, 0, 0, 0x94, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![1, 0])])));
     list.push(("ARM64: the register of the system, x18", module(2, vec![(number(), Some(body(&[0x32, 0x00, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6])), vec![])])));
     list.push(("ARM64: a list of calls that names a place where there is none", module(2, vec![(number(), Some(body(&[0xc0, 0x03, 0x5f, 0xd6])), vec![]), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0x20, 0x00, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![])])));
+    // bsf eax, esi; shr rax, 32; mov rax, [rdi+8*rax]: of zero, bsf leaves the whole register, so the index can be anything.
+    // The reasons are those of the scout, which found them while the checker believed that 32 bits are written.
+    list.push(("the upper half after a bit scan of zero", module(1, vec![(Contract { inputs: vec![Kind::Memory { element: 8, bytes: s(&[], 8), mode: Mode::Read }, Kind::Number(32, false)], free: 0, output: Some(Kind::Number(64, false)), needs: vec![], gives: vec![] }, Some(body(&[0x0f, 0xbc, 0xc6, 0x48, 0xc1, 0xe8, 0x20, 0x48, 0x8b, 0x04, 0xc7, 0xc3])), PEEK.to_vec())])));
     // Bad functions with every liar. rdi: an array that may be empty, rsi: how long it is.
     let mut lies = 0;
     let bad_code: [(&str, Mode, &[u8]); 6] = [
