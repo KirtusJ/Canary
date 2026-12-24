@@ -8,16 +8,15 @@ A step that writes the stack pointer obeys 3.4.
 
 ## 4.1 Moving and adding
 
-**`set d = x (w)`** Machine, w ≥ 32: d becomes x mod 2^w. w < 32: the lowest w bits of d become those of x, the others stay.
+**`set d = x, k`** (1 ≤ k ≤ 64) Machine: d becomes x mod 2^k. State: x is read at k bits.
 
-State: x is read at w bits.
+- *Up to m*: d holds it.
+- A sum s with W = k: if k is 64, d holds `s (64)`; if k is 8, 16 or 32, `s (k, clear)`. For another k, s is cut at k, and d holds the rest r (64); if the cut fails, *up to 2^k − 1*.
+- A sum with W < k: if k is 32 or 64, d holds `s (W)`. Otherwise *up to 2^k − 1*.
 
-- w ≥ 32: *up to m*: d holds it. A sum s with W = w: d holds `s (w, clear)`, or `s (64)` if w = 64. W < w: d holds `s (W)`.
-- w < 32: let H = N − N mod 2^w, if d held a number N (64), counted from 0 to 2^64 − 1. If it held one: from *up to m*, d holds *up to H + m*; from a sum with W = w that is within 0 to 2^w − 1, d holds `H + s (64)`. In all other cases: from a sum, d holds `s (W)`, and from *up to m*, *up to 2^64 − 1*.
+**`merge d = x (w)`** (w is 8 or 16) Machine: the lowest w bits of d become those of x, the others stay. State: x is read at w bits. Let H = N − N mod 2^w, if d held a number N (64), counted from 0 to 2^64 − 1. If it held one: from *up to m*, d holds *up to H + m*; from a sum with W = w that is within 0 to 2^w − 1, d holds `H + s (64)`. In all other cases: from a sum, d holds `s (W)`, and from *up to m*, *up to 2^64 − 1*.
 
 **`some d ≤ m`** Machine: d becomes some number from 0 to m. State: d holds *up to m*.
-
-**`low d = x, k`** (1 ≤ k ≤ 64) Machine: d becomes x mod 2^k. State: x is read at k bits. *Up to m*: d holds it. A sum s with W = k: if k is 8, 16 or 32, d holds `s (k, clear)`; otherwise s is cut at k, and d holds the rest r (64). If the cut fails, or W < k: d holds *up to 2^k − 1*.
 
 **`sign d = x, k (w)`** (k < w, w ≥ 32) Machine: the lowest k bits of x are taken as a number with a sign. d becomes that mod 2^w. State: x is read at k bits. A sum with W = k is made exact with a sign: d holds that as (64), or as (32, clear) if w = 32. Otherwise, or if it fails: d holds *up to 2^w − 1*.
 
@@ -31,7 +30,7 @@ In these, 1 ≤ k < w.
 
 **`align d = x, k (w)`** Machine: d becomes (x mod 2^w) − (x mod 2^k). State: if x is a register that holds *up to m*: d holds *up to* its size at w bits. Otherwise x is read at w bits to a sum s with W = w. If w < 64, it is made exact without a sign. Then it is cut at k, and d holds `s − r` (64). If W < w, or something fails, or the sum is long: *up to 2^w − 1*.
 
-(To shift left is `set d = 2^k·x`.)
+(To shift left is `set d = 2^k·x, w`. A factor of 2^63 is −2^63.)
 
 ## 4.3 Bit by bit
 
@@ -39,8 +38,8 @@ w is 8 to 64. Machine: d becomes x mod 2^w and, or, exclusive or, y mod 2^w. If 
 
 **`and d = x, y (w)`** State, the first that fits:
 
-1. x and y the same register: `set d = x`, but d is always written as a whole: for w < 32, `low d = x, w`.
-2. y a number: b = 0: d holds 0 (64). All ones: as in 1. b = 2^k − 1: `low d = x, k`. b = 2^w − 2^k: `align d = x, k (w)`. Otherwise *up to* the smaller of b and the size of x.
+1. x and y the same register: `set d = x, w`.
+2. y a number: b = 0: d holds 0 (64). All ones: as in 1. b = 2^k − 1: `set d = x, k`. b = 2^w − 2^k: `align d = x, k (w)`. Otherwise *up to* the smaller of b and the size of x.
 3. Both hold *up to* or a door: *up to* the smaller of the sizes.
 4. Otherwise: m is the smaller of the sizes. x and y are read at w bits. v is a new name, 0 to m. Then for x, and then for y: if the reading gave a sum with W = w, it is made exact without a sign, and unless that fails, `that − v` is noted. d holds v (64).
 
@@ -54,7 +53,7 @@ w is 8 to 64. Machine: d becomes x mod 2^w and, or, exclusive or, y mod 2^w. If 
 **`xor d = x, y (w)`** State:
 
 1. The same register: d holds 0 (64). b = 0: as in 1 of `and`.
-2. b all ones: w ≥ 32: `set d = −1 − x (w)`. w < 32: `low d = −1 − x, w`.
+2. b all ones: `set d = −1 − x, w`.
 3. b = 2^k − 1, x a register that holds a sum: x is read at w bits to s with W = w, and s is within 0 to b: d holds `b − s` (64).
 4. As 4 of `or`.
 
@@ -62,9 +61,9 @@ In 3 of `or` and of `xor`, if the last condition is not met, the reading stays d
 
 ## 4.4 Multiplying, dividing, counting
 
-**`mul d = x, y (w)`** (w ≥ 32) Machine: d becomes x·y mod 2^w. State: if one is a number c from −2^63 to 2^63 − 1: `set d = c·x (w)`. If both are registers that hold sums: both are read at w bits. If both give sums with W = w and this pair, in one order or the other, is kept as a product (below), d holds that product as (w, clear) or (64). Otherwise: the sizes of both multiplied, if that is at most 2^w − 1: d holds *up to* it; if not, *up to 2^w − 1*.
+**`mul d = x, y (w)`** (w ≥ 32) Machine: d becomes x·y mod 2^w. State: if one is a number c from −2^63 to 2^63 − 1: `set d = c·x, w`. If both are registers that hold sums: both are read at w bits. If both give sums with W = w and this pair, in one order or the other, is kept as a product (below), d holds that product as (w, clear) or (64). Otherwise: the sizes of both multiplied, if that is at most 2^w − 1: d holds *up to* it; if not, *up to 2^w − 1*.
 
-**`high d = x, y (w)`** (w ≥ 32) Machine: d becomes (x mod 2^w)·(y mod 2^w) div 2^w. State: *up to* the smaller of the sizes.
+**`under d = x, y (w)`** Machine: d becomes some number that is above neither x mod 2^w nor y mod 2^w. (The upper half of a product is one, and so is x shifted right by an unknown distance.) State: d holds *up to* the smaller of the sizes.
 
 **`divide d, e = x, y (w)`**, *stops* or not (w ≥ 32) Machine: d and e become quotient and rest, without a sign. If y mod 2^w is 0: with *stops* the processor stops the program; without, d becomes 0 and e becomes x. State:
 
@@ -139,6 +138,6 @@ n is 1, 2, 4 or 8 for `load`, `store` and `shared`, and up to 64 for `touch`.
 
 ## 4.8 Going elsewhere
 
-These end an instruction. They are explained on [page 5](5_Walk.md).
+They are explained on [page 5](5_Walk.md).
 
 **`jump c, place`**, **`go place`**, **`call place`**, **`call x`** (a door), **`return`**, and **`needs k`**: the instruction exists only on some processors.

@@ -9,7 +9,7 @@ These pages say what a module is and what a checker does with it. A checker buil
 | [3 State](3_State.md) | what is kept about registers, stack and memory |
 | [4 Steps](4_Steps.md) | what each step of an instruction does to the machine, and to the state |
 | [5 Walk](5_Walk.md) | the way through a function: links, jumps, calls, returns, whether it ends |
-| 6 Processors | how the bytes of an instruction become steps, on x86-64 and on ARM64. *Not written yet* |
+| [6 Processors](6_Processors.md) | how the bytes of an instruction become steps, with the lists [x86-64.txt](x86-64.txt) and [arm64.txt](arm64.txt) |
 
 **Status:** a draft. No checker follows it yet. Canary 0.1 follows older rules, which only its source states.
 
