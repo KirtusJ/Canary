@@ -7,7 +7,7 @@ canary header FILE.canary       the same functions for C
 canary page                     the language, on one page
 
   -o, --output FILE   where the result goes
-  -                   as the name of a file: standard input
+  -                   as the name of a file: standard input, or behind -o standard output
   --for x86-64        for this processor (as if nothing is said)
   --for arm64         for that one
   --aloud             messages to standard output too, for programs that call this one

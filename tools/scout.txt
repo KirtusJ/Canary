@@ -90,7 +90,7 @@ fn all_links(s, places, n) {
             p = ahead(s, at)
             if p == 0 {
                 if b[get8(w, CODE) + at] == 204 or get8(w, ARM) and get4(b, get8(w, CODE) + at) == 0 { at += 1 + 3 * get8(w, ARM) continue }
-                put("function ", decimal(i), ": the instruction at ", decimal(at - first), " is not in the list\n")
+                put("refused: rule 80 function ", decimal(i), " at ", decimal(at - first), "\n")
                 return 0
             }
             x = get8(w, TARGET)
@@ -809,6 +809,7 @@ fn guesses(s) {
         for i in 0 .. n { if get8(h, link_record(s, i)) { if round_ == 0 { steps_together(s, i) as_at_first(s, i) } pairs(s, i, round_) } }
         if not settled(s, f) { return 0 }
         if v(s, NEWPART) { return 1 }
+        if done_already(s, f) { return 1 }
         for i in 0 .. n { closer(s, i) }
     }
     for turn_ in 0 .. 3 { walk_loosely(s, f, 2) }
@@ -821,10 +822,20 @@ fn guesses(s) {
         if not some { return 1 }
         if not settled(s, f) { return 0 }
         if v(s, NEWPART) { return 1 }
+        if done_already(s, f) { return 1 }
     }
     return 1
 }
 const ROUNDS = 4
+# Is it accepted with what is known by now, and shown to end? Then looking for more would only take time
+fn done_already(s, f) {
+    w = s[0]
+    ranks(s)
+    s[6] = 300
+    r = real(s, f)
+    set8(w, WHY, 0)
+    return r and get8(w, MARKS) & 1 == 0
+}
 # The total TRY would be needed here. At the link where this way began that may hold, or what is left of it after a fact learned on the way
 fn wish(s) {
     w = s[0]

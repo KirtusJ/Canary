@@ -74,7 +74,7 @@ A need is a sum that is not negative when the function starts. A give is one tha
 
 ## 2.4 Doors
 
-A door table stands in the notes as: how many doors (one byte, 1 to 64), and for each its name (one byte for the length, 1 to 63, then bytes from `a-z 0-9 _`), its contract, the bytes of stack it may use (`n`, at most 2^20, a multiple of 16), and marks (one byte, 0 to 3): 1 it always returns, 2 several may use it at once.
+A door table stands in the notes as: how many doors (one byte, 1 to 64), and for each its name (one byte for the length, 1 to 63, then bytes from `a-z A-Z 0-9 _`), its contract, the bytes of stack it may use (`n`, at most 2^20, a multiple of 16), and marks (one byte, 0 to 3): 1 it always returns, 2 several may use it at once.
 
 The contract of a door has no input of kind 32.
 
@@ -88,7 +88,7 @@ Without a gap: all door tables; the contracts of all functions; then for each fu
 
 **Constant tables** begin at multiples of 64 in the data, in rising order, without overlapping, and end inside the data. An element has 1, 2, 4 or 8 bytes. There is at least one. The largest element is really the largest, read without a sign. Bytes of the data that belong to no table are 0.
 
-**Names** hold for each function, in order, one byte for the length, 1 to 63, and as many bytes from `a-z 0-9 _`.
+**Names** hold for each function, in order, its name; then one byte, 0 or how many inputs it has; and in the second case a name for each input, no two the same. A name is one byte for the length, 1 to 63, and as many bytes from `a-z A-Z 0-9 _`. Nothing in these rules depends on what a name says. They are there for people, and for headers in other languages.
 
 ## 2.6 Claims
 
