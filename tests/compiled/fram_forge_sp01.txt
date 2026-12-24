@@ -1,0 +1,3 @@
+# SP01 proof / exact least-counterexample verifier for cmp rax, imm8
+fn fram_forge_sp01(limit, imm8) -> i64
+    on x86-64 400fb6c631c9483d800000000f92c1c1e1084801c14881c100ffffff48ffc748c7c0ffffffff39f97404730389c8c389f8c3
