@@ -68,6 +68,7 @@ fine   a=[7 8 9] n=3 i=2 : 9
 pip install unicorn z3-solver capstone                          # and LLVM, to write new ones
 python3 judges/book.py x86-64.txt                               # are the bytes what the text beside them says?
 python3 judges/emulate.py x86-64.txt                            # runs all of them in an emulator that sees each access
+python3 judges/real.py                                          # the same on a real processor. It says how
 python3 judges/modules.py x86-64.txt                            # my reading of the rules, on both kinds
 python3 judges/forms.py /tmp/forms                              # writes the modules about the form, and reads them
 python3 judges/both.py "humboldt run check.hb table.bin" 600    # two checkers on the same modules, whole and damaged
