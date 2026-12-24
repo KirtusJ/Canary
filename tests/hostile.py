@@ -3,7 +3,7 @@
 usage: hostile.py CANARY OBJECT.o [NUMBER]"""
 import subprocess, random, json, os, sys, collections
 import tempfile
-JUMP = 'b' if os.uname().machine == 'aarch64' else 'jmp'
+JUMP, KIND, RETURN, GO = ('b', b'\x02', b'\xc0\x03\x5f\xd6', b'\0\0\0\x14') if os.uname().machine == 'aarch64' else ('jmp', b'\x01', b'\xc3', b'\xe9\0\0\0\0')
 C = os.path.abspath(sys.argv[1]); R = random.Random(5); d = tempfile.mkdtemp(); bad = 0
 # hostile lines to the tool server
 def serve(lines, t=60):
@@ -27,10 +27,10 @@ def number(v):
     return b + bytes([v])
 def text(b): return number(len(b)) + b
 n = 40000
-m = b"CN01\x01" + number(n)
+m = b"CN01" + KIND + number(n)
 for i in range(n):
     # contract: no inputs, no free names, no result, nothing needed or given. Then code, data, calls, no stack, not said to end.
-    m += text(b"f%d" % i) + bytes(5) + b"\x01" + (text(b"\xc3") + bytes(2) if i == 0 else text(b"\xe9\0\0\0\0") + b"\0\x01\0" + number(i - 1)) + bytes(9) + text(b"" if i == 0 else b"\x01\0")
+    m += text(b"f%d" % i) + bytes(5) + b"\x01" + (text(RETURN) + bytes(2) if i == 0 else text(GO) + b"\0\x01\0" + number(i - 1)) + bytes(9) + text(b"" if i == 0 else b"\x01\0")
 open(d + '/chain.canary', 'wb').write(m + hashlib.sha256(m).digest())
 p = subprocess.run([C, 'call', d + '/chain.canary', f'f{n - 1}'], capture_output=True, text=True, timeout=300)
 if p.returncode or p.stdout != '{}\n': bad += 1; print('a long chain of calls in a module:', p.returncode, p.stderr[:200])
