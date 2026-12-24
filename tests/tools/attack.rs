@@ -58,6 +58,8 @@ fn main() {
     list.push(("more stack than is said: push rax; pop rax", module(1, vec![(number(), Some(body(&[0x50, 0x58, 0xc3])), vec![])])));
     list.push(("runs into the end", module(1, vec![(number(), Some(body(&[0xb8, 1, 0, 0, 0])), vec![])])));
     list.push(("code between two ways that nobody looked at", module(1, vec![(number(), Some(body(&[0xc3, 0x0f, 0x05, 0xc3])), vec![])])));
+    // jmp over a system call: nobody gets there, and still it may not stand there.
+    list.push(("code between a way and a landing that nobody looked at", module(1, vec![(number(), Some(Body { landings: vec![Landing { at: 4, regs: vec![(4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0xeb, 0x02, 0x0f, 0x05, 0xc3]) }), vec![1, 0])])));
     list.push(("a promise to end that is not kept: jmp to itself", module(1, vec![(number(), Some(Body { ends: true, landings: vec![Landing { at: 0, regs: vec![(4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0xeb, 0xfe]) }), vec![1, 0, 1, 0])])));
     list.push(("the same with a number that never falls", module(1, vec![(number(), Some(Body { ends: true, landings: vec![Landing { at: 0, regs: vec![(4, s(&[(0, 1)], 0))], rank: vec![s(&[], 5)], ..Default::default() }], ..body(&[0xeb, 0xfe]) }), vec![1, 0, 1, 0])])));
     list.push(("a landing with a lie: eax is 7", module(1, vec![(number(), Some(Body { landings: vec![Landing { at: 2, regs: vec![(0, s(&[], 7)), (4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0x31, 0xc0, 0xc3]) }), vec![1, 0])])));

@@ -10,6 +10,7 @@ machine=$(uname -m); n=${N:-300000}; [ "$1" = quick ] && n=30000
 # `processor` holds code for x86-64.
 cargo build --release --bins --example ops --example attack --example hunt --example arm $([ "$machine" = x86_64 ] && echo --example processor) -q
 canary=target/release/canary; x=target/release/examples; d=$(mktemp -d)
+title "the checker is the profile CN01 of Emperor, byte for byte"; (cd src && sha256sum -c ../tests/emperor.sha256)
 title "the search for reasons"; cargo test --release -q --bins 2>&1 | grep "test result" | sed -n 1p
 title "hostile modules and twisted functions"; $x/attack | tail -4
 title "the library holds, on both kinds of processor"; for m in x86-64 x86-64-v3 arm64; do $canary check std/$m.canary; done
@@ -40,6 +41,7 @@ flags="-std=gnu11 -O2 -ffreestanding -fno-stack-protector -fno-jump-tables -ffun
 gcc $flags -c tests/corpus/corpus.c -o "$d/corpus.o"
 $canary adopt "$d/corpus.o" tests/corpus/corpus.json 2>/dev/null | tail -1
 title "changed machine code, explained anew and run"; $x/hunt "$d/corpus.o" tests/corpus/corpus.json $((n / 200)) 5 | tail -1
+title "hostile messages and damaged object files"; python3 tests/hostile.py $canary "$d/corpus.o" $((n / 600))
 if module mcp; then title "the tool server with the official client"; python3 tests/mcp_client.py $canary; fi
 if have lean; then title "the proof"; lean proof/Canary.lean && echo "holds"; fi
 printf '\nall right\n'

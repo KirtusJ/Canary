@@ -32,7 +32,7 @@ It costs nothing while the function runs.
 | Its rules | the main ones are [proven in Lean](../proof/Canary.lean) for a smaller processor, for any helper. That the Rust program follows them is seen by reading and by tests |
 | The meaning of instructions | taken from the manuals of Intel, AMD and ARM, and compared with real processors, Capstone and LLVM |
 | The processor and the system | do what their manuals say. ARM64: unaligned access to normal memory is allowed |
-| The loader | brings the bytes to the processor unchanged. `canary` compares a SHA-256 before each start |
+| The loader | brings the bytes to the processor unchanged. `canary call` compares the code in memory with what was checked after every call, by SHA-256 |
 
 ## What comes first
 
@@ -40,7 +40,7 @@ Where two things cannot both be had, this is the order: people, data that cannot
 
 - **No way out.** There is no `unsafe`, no option and no comment that lets a function pass. What cannot be shown is refused. Where that hurts, the way is to write it differently, to add the missing rule to the checker, with a proof and tests, or to leave the function in C and to call it a *given* one, by name.
 - **A helper never decides.** The scout, a language model or a person may say why something holds. The answer goes through the same door as everything else. If they fall silent or lie, a function is refused at worst.
-- **The tripwire.** A module carries a fingerprint over every byte, and is refused if one is different. The program in memory can be compared with it at any time. When something happens in a checked function that the checker had excluded, `canary call` stops at once and says so, and does not go on: then something the promise rests on is broken, such as the memory of the machine, or Canary itself.
+- **The tripwire.** A module carries a fingerprint over every byte, and is refused if one is different. When something happens in a checked function that the checker had excluded, `canary call` stops at once and says so, and does not go on: then something the promise rests on is broken, such as the memory of the machine, or Canary itself. The same happens if the code in memory is no longer what was checked.
 
 ## Reporting
 
