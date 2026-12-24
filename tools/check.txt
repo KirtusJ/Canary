@@ -2,6 +2,7 @@
 # Nothing it prints is needed by anybody but people. Its exit status is 0 if the module is accepted, and 1 if not.
 use x86, arm
 fn want(s, what) { return 1 }
+fn meets(s, place) { return 0 }
 fn main(table, b) {
     s = list(8)
     w = bytes(SIZE)

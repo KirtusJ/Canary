@@ -5,11 +5,11 @@ data ACC = 00 01 03 02 0a 0b 0c 0c 05 04 07 06 09 08
 
 fn field(w, low, n) { return get8(w, AI) >> low & (1 << n) - 1 }
 fn field_s(w, low, n) { v = field(w, low, n) return v - (v >> n - 1 << n) }
-fn arm_instruction(s, at) {
+# The row for the instruction there, or 0
+fn arm_read(s, at) {
     w = s[0]
     b = s[1]
     t = s[2]
-    if at + 4 > get8(w, NEXT) { return no(s, 81) }
     i = get4(b, get8(w, CODE) + at)
     set8(w, AI, i)
     q = get4(t, 8) + (i >> 21 & 255) * 2
@@ -17,12 +17,34 @@ fn arm_instruction(s, at) {
     q = get2(t, q)
     r = get4(t, 12) + q * 12
     while q < n { if (i ^ get4(t, r)) & get4(t, r + 4) == 0 { break } q += 1 r += 12 }
-    if q == n { return no(s, 80) }
-    g = 32 << (i >> 31)
-    set8(w, AW, g)
-    if not arm_fits(w, t[r + 10], i) { return no(s, 80) }
+    if q == n { return 0 }
+    set8(w, AW, 32 << (i >> 31))
+    if not arm_fits(w, t[r + 10], i) { return 0 }
+    return r
+}
+fn arm_instruction(s, at) {
+    w = s[0]
+    t = s[2]
+    if at + 4 > get8(w, NEXT) { return no(s, 81) }
+    r = arm_read(s, at)
+    if r == 0 { return no(s, 80) }
     if t[r + 11] { set8(w, NEEDS, get8(w, NEEDS) | t[r + 11]) }
     if not arm_steps(s, at, t[r + 9]) { return no(s, 80) }
+    return at + 4
+}
+fn arm_ahead(s, at) {
+    w = s[0]
+    t = s[2]
+    set8(w, TARGET, -1)
+    set8(w, SEEN, -1)
+    r = arm_read(s, at)
+    if r == 0 { return 0 }
+    m = t[r + 9]
+    if m == 22 { set8(w, TARGET, at + 4 * field_s(w, 0, 26)) }
+    if m == 26 or m == 27 { set8(w, TARGET, at + 4 * field_s(w, 5, 19)) }
+    if m == 28 { set8(w, TARGET, at + 4 * field_s(w, 5, 14)) }
+    if m == 0 { set8(w, SEEN, at + (field_s(w, 5, 19) * 4 | field(w, 29, 2))) }
+    if m == 31 { set8(w, SEEN, at + 4 * field_s(w, 5, 19)) }
     return at + 4
 }
 fn arm_fits(w, c, i) {

@@ -19,7 +19,7 @@ One byte is read:
 
 - **0, nobody gets here.** A reason follows. `−1` is shown with it (1.6, step 3; it has no lower end that helps). Done.
 - **1, the names come from what is there.**
-- **2, the names are written.** For each name of the link a sum follows, in names of the present state.
+- **2, names are written.** For each name of the link a sum follows, in names of the present state, or one byte 255: this one comes from what is there, as with 1.
 
 There has to be a link at this place in this function. Then:
 
@@ -29,7 +29,7 @@ There has to be a link at this place in this function. Then:
    - V (w), not clear: it is read at w bits and has to give a sum with W = w: H.
    - V (w, clear): if it holds `s (w, clear)`, H is s. Otherwise it is read at 64 bits and has to give a sum H with W = 64, and H and then 2^w − 1 − H are shown.
 
-   With byte 1, if V is just a name of the link, once and with nothing added, and that name does not stand for anything yet, it now stands for H. Otherwise V, with what its names stand for in their place (a name that stands for nothing yet is refused), and H have to be **equal at w bits**: their difference reduced to w bits is 0; or else H − V and then V − H are shown.
+   If V is just a name of the link, once and with nothing added, and that name does not stand for anything yet, it now stands for H. Otherwise V, with what its names stand for in their place (a name that stands for nothing yet is refused), and H have to be **equal at w bits**: their difference reduced to w bits is 0; or else H − V and then V − H are shown.
 3. **Values on the stack**, in the order of the list: there has to be a value with this place and size. H and V are found and compared as for a register. A value *up to m* on the stack is first given a name, 0 to m, as in 3.3.
 4. Every name of the link now has to stand for something. For each one, in order: `sum − low` and `high − sum` are shown.
 5. **Facts** of the link, in order: each is shown, with what the names stand for in their place, and then noted.
