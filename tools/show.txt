@@ -147,7 +147,9 @@ data CKINDS = "void\0uint8_t\0uint16_t\0uint32_t\0uint64_t\0int8_t\0int16_t\0int
 fn header(s) {
     b = s[M]
     put("/* Made by canary from a module it accepts, for ", processor(b), ". What stands behind needs is yours to keep. */\n")
-    put("#pragma once\n#include <stdint.h>\n#if defined(_WIN32) && defined(__x86_64__)\n#define CANARY __attribute__((sysv_abi))\n#else\n#define CANARY\n#endif\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n")
+    put("#pragma once\n#include <stdint.h>\n")
+    if b[4] == 1 { put("#if defined(_MSC_VER) && !defined(__clang__)\n#error \"These functions take their values as on Linux, and cl cannot call them. clang-cl, clang and gcc can, and Rust with extern \\\"sysv64\\\"\"\n#endif\n#if defined(__x86_64__)\n#define CANARY __attribute__((sysv_abi))\n#endif\n") }
+    put("#ifndef CANARY\n#define CANARY\n#endif\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n")
     for i in 0 .. counted(b, 1) {
         put("\n/* ")
         contract(s, i)

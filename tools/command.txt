@@ -168,6 +168,8 @@ fn out_of(o, d, what) {
     }
     k = OBJECT
     if what == "header" { k = SHOW }
+    # A name that ends like an object file for Windows makes one
+    if what == "object" and kind(o[INTO]) == 2 { i = o[INTO] if len(i) > 4 { if i[len(i) - 4 : len(i)] == ".obj" { what = "coff object" } } }
     if part(k, d, what, o) { return 1 }
     return tell(o, copied(host(6, OUTPUT)))
 }

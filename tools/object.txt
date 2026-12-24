@@ -1,5 +1,5 @@
-# The code of a module for others: one function as it is, or an object file (ELF, 64 bits) with a name for each function.
-#   humboldt run object.hb module.canary object      or `code NAME`
+# The code of a module for others: one function as it is, or an object file with a name for each function.
+#   humboldt run object.hb module.canary object      ELF with 64 bits, `coff object` for Windows, or `code NAME`
 use module
 fn main(b, how) {
     if how[0 : 5] == "code " {
@@ -13,6 +13,7 @@ fn main(b, how) {
     align = 16
     if counted(b, 5) > 0 { size = round64(size) + counted(b, 5) align = 64 }
     text = b[code_at(b) : code_at(b) + size]
+    if how == "coff object" { return coff(b, n, text, align) }
     names = bytes(1 + n * 65)
     syms = bytes(24 * (n + 2))
     set2(syms, 28, 0x0003)
@@ -55,6 +56,37 @@ fn main(b, how) {
     section_(q, 4, 3 << 32 | 23, list4(z, len(SECTIONS), 0, 1))
     section_(q, 5, 1 << 32 | 33, list4(z, 0, 0, 1))
     put(h, text, bytes(t - 64 - len(text)), syms, names[0 : k], SECTIONS, bytes(e - z - len(SECTIONS)), q)
+    return 0
+}
+# An object file for Windows. Short names stand in the table of names, longer ones behind it
+fn coff(b, n, text, align) {
+    h = bytes(60)
+    machine = 0x8664
+    if b[4] == 2 { machine = 0xaa64 }
+    set2(h, 0, machine)
+    set2(h, 2, 1)
+    set4(h, 8, 60 + len(text))
+    set4(h, 12, n)
+    paste(h, 20, ".text")
+    set4(h, 36, len(text))
+    set4(h, 40, 60)
+    flags = 0x60500020
+    if align == 64 { flags = 0x60700020 }
+    set4(h, 56, flags)
+    syms = bytes(18 * n)
+    names = bytes(4 + n * 65)
+    k = 4
+    for i in 0 .. n {
+        a = 18 * i
+        w = named(b, i)
+        if len(w) > 8 { set4(syms, a + 4, k) paste(names, k, w) k += len(w) + 1 } else { paste(syms, a, w) }
+        set4(syms, a + 8, begins(b, i))
+        set2(syms, a + 12, 1)
+        set2(syms, a + 14, 0x20)
+        syms[a + 16] = 2
+    }
+    set4(names, 0, k)
+    put(h, text, syms, names[0 : k])
     return 0
 }
 data SECTIONS = "\0.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack\0"
