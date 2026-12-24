@@ -4,7 +4,7 @@
 
 22 of 44 are accepted. 11 more were left out because they use constant tables or call others, which a body given as bytes cannot say yet.
 
-The other 22 are the work list for the scout. No refusal is known to be a mistake of the checker, and none was looked at closely enough to say so of each:
+The other 22 are the work list for the scout. No refusal is known to be a mistake of the checker, and none was looked at closely enough to say so of each. What it looks like from the messages, not yet looked into:
 
 | | |
 |---|---|
@@ -15,7 +15,7 @@ The other 22 are the work list for the scout. No refusal is known to be a mistak
 
 ## EC01
 
-EC01 is a binary contract format that another session made on 24 December 2026, without knowing these pages, and that Kirtus Justus passed on to check against. It arrives at much of the same: numbers in seven bits with one shortest form, sums with rising names and no zero, a concrete example in place of a solver, a text for heads without JSON, and `about` texts outside of what is judged. That is worth something as a second opinion.
+EC01 is a binary contract format that another session made on 24 December 2026 and that Kirtus Justus passed on to check against. It has much of the same: numbers in seven bits with one shortest form, sums with rising names and no zero, a concrete example in place of a solver, a text for heads without JSON, and `about` texts outside of what is judged. Its specification names CN01 and CN02 as sources for some of that, so this is agreement and not independent confirmation.
 
 Taken from it: a module now keeps the names of the inputs (2.5), so that a listing and a C header speak as the author did. Not taken: a format of its own beside the module. Here a contract is part of the module, and the text of a head is the only other form.
 
