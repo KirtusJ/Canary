@@ -9,7 +9,7 @@ const KEEPS = 0     # 0 nobody came yet, 1 always this sum, 2 this sum and STRID
 const HOW = 8 const STRIDE = 16 const NAME = 24 const SUM = 32 const LEVEL = 160 const PLACE = 168 const BYTES4 = 176
 const FACTS_AT = 128 const FL = 18432 const GUESS = 144     # for each link up to 128 guesses: the sum, 128 alive
 # Numbers in s[10]
-const WALK = 0 const CHANGED = 8 const LOST = 16 const PARTS = 24 const LEVELS = 32 const AT = 40 const FAIL = 48 const ANSWERSAT = 56 const NT = 64 const EB = 72 const EE = 80 const LOOPS = 88 const NEWPART = 96 const KEPTGOAL = 222464 const WISHES = 144 const LANDED = 152 const WISH = 217728 const WAYCOUNT = 128 const RANKING = 136 const LWHY = 104 const LAT = 112
+const WALK = 0 const CHANGED = 8 const LOST = 16 const PARTS = 24 const LEVELS = 32 const AT = 40 const FAIL = 48 const ANSWERSAT = 56 const NT = 64 const EB = 72 const EE = 80 const LOOPS = 88 const NEWPART = 96 const KEPTGOAL = 222464 const GOESTO = 160 const WISHES = 144 const LANDED = 152 const WISH = 217728 const WAYCOUNT = 128 const RANKING = 136 const LWHY = 104 const LAT = 112
 const PARTLIST = 256    # 16 times: the sum, k
 const TABLELIST = 2560
 const START_X = 5120    # s[11], for each link 32 names of 160: first sum, 128 kind (0 nobody, 1 sum, 2 none), 136 how much more each time, 144 kind of that
@@ -1197,6 +1197,7 @@ fn test_ranks(s, i) {
     a = LOOP + v(s, RANKING) * 40
     first = get8(x, a)
     if i < first or i > get8(x, a + 8) { return 1 }
+    v_set(s, GOESTO, i)
     c = s[13]
     s[6] = 60
     for j in 0 .. 256 {
@@ -1218,7 +1219,7 @@ fn falls_here(s, from_, a, j) {
     if not with_link(s, D, S4) { return 0 }
     keep(w, S5, D)
     add_sum(w, TRY, S5, LESS)
-    if get8(w, LONG) == get8(s[10], a) { add(w, TRY, TRY, LESS) }
+    if v(s, GOESTO) == get8(s[10], a) { add(w, TRY, TRY, LESS) }
     return provable(s, TRY)
 }
 # ---- the real walk, with what was found. Its answers stay in the module
