@@ -1,0 +1,50 @@
+# Gates with one mistake each, to see whether the test notices. One that it could not notice is a wall that asks for a half of the
+# password only: nobody knows the password, the test neither.
+#   humboldt run broken.txt gate.s =3 --output gate      the third one. Behind the last one it says so and ends with 1
+use gate
+# What it is, which lines are changed, and what they become
+data MISTAKES =
+  "the signal of an earlier clock ends a case\0        cmp     w20, #27\0        cmp     w20, #99\0"
+  "four bytes beside the frame stay\0        str     wzr, [x19, #28] \0        str     wzr, [x19, #24] \0"
+  "what is below the frame stays\0        sub     x2, x21, x0\n\0        mov     x2, #16\n\0"
+  "the signal before stays in the frame\0        mov     x2, #144\n        bl      fill\n\0        add     x0, x0, #144\n\0"
+  "the address before stays in the frame\0        str     xzr, [x19, #176]\n\0\0"
+  "what is above the frame stays\0        sub     x2, x2, x0\n        bl      fill\n        mov     x1, x26\0        mov     x1, x26\0"
+  "a register that is in no frame stays\0        msr     tpidr_el0, xzr\0        mov     x3, x3\0"
+  "the stack pointer of the code decides where the kernel writes\0        .quad   0x80000000\0        .quad   0\0"
+  "nobody is asked for the password\0        .word   0x09000015, 0\n        .word   0x00000020, 60\n        .word   0x07000015, 0\0        .word   0x00000015, 0\n        .word   0x00000020, 60\n        .word   0x00000015, 0\0"
+  "the wall does not stand\0        mov     x1, #2\n        add     x2, x19, #48\0        mov     x1, #1\n        add     x2, x19, #48\0"
+  "the gate's memory stays open\0        mov     x0, #DATA\n        mov     x2, #0\0        mov     x0, #DATA\n        mov     x2, #3\0"
+  "the code can be written and run\0        mov     x2, #5   \0        mov     x2, #7   \0"
+  "the memory is not filled\0        mov     x2, #PIECE\n        bl      fill\n        mov     x0, x23\0        mov     x0, x23\0"
+  "all memory can be written\0        tbnz    w3, #0, 4f\0        b       4f\0"
+  "a piece stays open for the next code\0        cset    w2, hi\0        mov     w2, #1\0"
+  "the code before stays behind the new one\0        mov     x2, #PIECE\n        bl      fill\n        mov     x0, #CODE\0        mov     x0, #CODE\0"
+  "flags come in unseen\0        and     x3, x3, #0xf0000000\n        str     x3, [x19, #448]\0        str     x3, [x19, #448]\0"
+  "how numbers are rounded is not set\0        str     x3, [x19, #472]\0\0"
+  "writing beside the memory is not told\0        mov     x0, #1\n3:      ret\0        mov     x0, #0\n3:      ret\0"
+  "the address of a fault is another\0        ldr     x3, [x21, #16]\0        ldr     x3, [x21, #24]\0"
+  "vectors do not come in\0        add     x1, x19, #480\n        mov     x2, #512\0        add     x1, x19, #480\n        mov     x2, #496\0"
+  "the memory comes back from the wrong side\0        sub     x9, x9, x10\0        sub     x9, x9, #0\0"
+fn main(text, which) {
+    i = 0
+    for k in 1 .. number(which) { i = behind(behind(behind(i))) if i >= len(MISTAKES) { put("there are no more\n") return 1 } }
+    a = behind(i)
+    b = behind(a)
+    old = MISTAKES[a : b - 1]
+    new = MISTAKES[b : behind(b) - 1]
+    at = 0
+    n = 0
+    found = 0
+    while at + len(old) <= len(text) { if text[at : at + len(old)] == old { found += 1 n = at } at += 1 }
+    if found != 1 { put(MISTAKES[i : a - 1], ": these lines are there ", decimal(found), " times\n") return 2 }
+    t = bytes(len(text) - len(old) + len(new))
+    paste(t, 0, text[0 : n])
+    paste(t, n, new)
+    paste(t, n + len(new), text[n + len(old) : len(text)])
+    f = built(t)
+    if f == 1 { return 2 }
+    put(f)
+    return 0
+}
+fn behind(i) { return find(MISTAKES, 0, i) + 1 }

@@ -1,0 +1,335 @@
+# Text in the spelling of GNU as becomes ARM64 machine code. Only the instructions that gate.s uses.
+# s = assemble(text, where): s[OUT] is the code, s[SIZE] how many bytes, or s[ERROR] says what is wrong and s[LINE] where.
+# where: the address of the first byte.
+
+# One row for each form: name, operands, what each of them fills in, a zero byte behind each, then the word, high byte first.
+# Operands: x w a register, r either (then x sets bit 31), s the stack pointer, # a number, n a name, l the word lsl, and [ ] as they stand.
+# Filled in: d at 0, n at 5, m at 16, a at 10, i 12 bits at 10, 2 a shift by 12, s a shift at 10, u 16 bits at 5, h which quarter,
+# I a pattern of bits, q w b 12 bits times 8 4 1, y 9 bits at 12, p P 7 bits times 8 4 at 15, c a condition, turned round, at 12,
+# r R distances of 19 and 26 bits, A of 21 bits in bytes, T of 14 bits, B a bit at 19, k has to be 2
+data FORMS = "mov\0rr\0dm\0" 2a 00 03 e0 "mov\0sx\0dn\0" 91 00 00 00 "mov\0r#\0dM\0" 52 80 00 00
+  "movk\0r#\0du\0" 72 80 00 00 "movk\0r#l#\0duh\0" 72 80 00 00
+  "add\0rr#\0dni\0" 11 00 00 00 "add\0rr#l#\0dni2\0" 11 00 00 00 "add\0rrr\0dnm\0" 0b 00 00 00 "add\0rrrl#\0dnms\0" 0b 00 00 00
+  "sub\0rr#\0dni\0" 51 00 00 00 "sub\0rrr\0dnm\0" 4b 00 00 00 "subs\0rr#\0dni\0" 71 00 00 00 "subs\0rrr\0dnm\0" 6b 00 00 00
+  "cmp\0r#\0ni\0" 71 00 00 1f "cmp\0r#l#\0ni2\0" 71 00 00 1f "cmp\0rr\0nm\0" 6b 00 00 1f "tst\0r#\0nI\0" 72 00 00 1f "and\0rr#\0dnI\0" 12 00 00 00
+  "orr\0rrr\0dnm\0" 2a 00 00 00 "mul\0rrr\0dnm\0" 1b 00 7c 00 "msub\0rrrr\0dnma\0" 1b 00 80 00 "udiv\0rrr\0dnm\0" 1a c0 08 00 "lsr\0rrr\0dnm\0" 1a c0 24 00
+  "cset\0rn\0dc\0" 1a 9f 07 e0 "msr tpidr_el0\0x\0d\0" d5 1b d0 40
+  "ldr\0x[x]\0dn\0" f9 40 00 00 "ldr\0x[x#]\0dnq\0" f9 40 00 00 "ldr\0w[x]\0dn\0" b9 40 00 00 "ldr\0w[x#]\0dnw\0" b9 40 00 00 "ldr\0x[x]#\0dny\0" f8 40 04 00 "ldrb\0w[x]#\0dny\0" 38 40 04 00
+  "str\0x[x]\0dn\0" f9 00 00 00 "str\0x[x#]\0dnq\0" f9 00 00 00 "str\0w[x]\0dn\0" b9 00 00 00 "str\0w[x#]\0dnw\0" b9 00 00 00 "str\0w[xxl#]\0dnmk\0" b8 20 78 00
+  "ldp\0xx[x]\0dan\0" a9 40 00 00 "ldp\0xx[x#]\0danp\0" a9 40 00 00 "ldp\0xx[x]#\0danp\0" a8 c0 00 00 "ldp\0ww[x]\0dan\0" 29 40 00 00
+  "stp\0xx[x]\0dan\0" a9 00 00 00 "stp\0xx[x#]\0danp\0" a9 00 00 00 "stp\0xx[x]#\0danp\0" a8 80 00 00 "stp\0ww[x]\0dan\0" 29 00 00 00 "stp\0ww[x#]\0danP\0" 29 00 00 00
+  "adr\0xn\0dA\0" 10 00 00 00 "b\0n\0R\0" 14 00 00 00 "bl\0n\0R\0" 94 00 00 00
+  "b.eq\0n\0r\0" 54 00 00 00 "b.ne\0n\0r\0" 54 00 00 01 "b.hs\0n\0r\0" 54 00 00 02 "b.hi\0n\0r\0" 54 00 00 08 "b.lt\0n\0r\0" 54 00 00 0b "b.le\0n\0r\0" 54 00 00 0d
+  "cbz\0rn\0dr\0" 34 00 00 00 "cbnz\0rn\0dr\0" 35 00 00 00 "tbnz\0r#n\0dBT\0" 37 00 00 00
+  "ret\0\0\0" d6 5f 03 c0 "svc\0#\0u\0" d4 00 00 01 "brk\0#\0u\0" d4 20 00 00 "dc cvau\0x\0d\0" d5 0b 7b 20 "ic ivau\0x\0d\0" d5 0b 75 20 "dsb ish\0\0\0" d5 03 3b 9f "isb\0\0\0" d5 03 3f df
+const FORM_WORD = 4
+
+const TEXT = 0
+const OUT = 1
+const SIZE = 2
+const NAMES = 3      # 32 bytes for each name: where it begins, where it ends, its value, 1 if it is a place
+const COUNT = 4
+const ERROR = 5
+const LINE = 6
+const WHERE = 7
+const SHAPE = 8      # the operands of this line as letters
+const VALUES = 9     # and their values, 8 bytes each
+const AT = 10        # reading, and the end of the line
+const END = 11
+const PASS = 12      # 1: only the places, 2: the code
+
+fn assemble(text, where) {
+    s = list(13)
+    s[TEXT] = text
+    s[WHERE] = where
+    s[OUT] = bytes(count(text, '\n') * 16 + 64)
+    s[NAMES] = bytes(count(text, '\n') * 32 + 32)
+    s[COUNT] = 0
+    s[SHAPE] = bytes(64)
+    s[VALUES] = bytes(512)
+    for pass in 1 .. 3 {
+        s[PASS] = pass
+        s[SIZE] = 0
+        at = 0
+        n = 0
+        while at < len(text) and kind(s[ERROR]) == 0 {
+            n += 1
+            e = find(text, '\n', at)
+            s[AT] = at
+            s[END] = no_comment(text, at, e)
+            line(s)
+            at = e + 1
+        }
+        if kind(s[ERROR]) != 0 { s[LINE] = n return s }
+    }
+    return s
+}
+# Where a line ends, without what stands behind //
+fn no_comment(t, at, e) { while at + 1 < e { if t[at] == '/' and t[at + 1] == '/' { return at } at += 1 } return e }
+fn fail(s, why) { if kind(s[ERROR]) == 0 { s[ERROR] = why } return 0 }
+
+# ---- Reading
+# The next sign that is no space, or 0
+fn sign(s) {
+    t = s[TEXT]
+    at = s[AT]
+    while at < s[END] { if t[at] > ' ' { break } at += 1 }
+    s[AT] = at
+    if at < s[END] { return t[at] }
+    return 0
+}
+fn part(c) { return c >= '0' and c <= '9' or c == '_' or c == '.' or (c | 32) >= 'a' and (c | 32) <= 'z' }
+fn word(s) {
+    sign(s)
+    t = s[TEXT]
+    at = s[AT]
+    e = at
+    while e < s[END] { if part(t[e]) == 0 { break } e += 1 }
+    s[AT] = e
+    return t[at : e]
+}
+fn line(s) {
+    if sign(s) == 0 { return 0 }
+    at = s[AT]
+    w = word(s)
+    if len(w) == 0 { return fail(s, "a word is missing") }
+    if sign(s) == ':' {
+        s[AT] = s[AT] + 1
+        if s[PASS] == 1 { name(s, at, at + len(w)) value(s, s[WHERE] + s[SIZE], 1) }
+        return line(s)
+    }
+    if w[0] == '.' { return order(s, w) }
+    if w == "dc" or w == "ic" or w == "dsb" or w == "msr" { w = both(w, word(s)) }
+    if s[PASS] == 2 { put_word(s, form(s, w)) }
+    s[SIZE] = s[SIZE] + 4
+    return 1
+}
+# Some names have two words
+fn both(a, b) { w = bytes(len(a) + 1 + len(b)) paste(w, 0, a) w[len(a)] = ' ' paste(w, len(a) + 1, b) return w }
+fn name(s, from, to) {
+    k = s[COUNT] * 32
+    set8(s[NAMES], k, from)
+    set8(s[NAMES], k + 8, to)
+    s[COUNT] = s[COUNT] + 1
+}
+fn value(s, v, place) { k = s[COUNT] * 32 - 32 set8(s[NAMES], k + 16, v) set8(s[NAMES], k + 24, place) }
+fn put_word(s, v) { if kind(s[ERROR]) == 0 { set4(s[OUT], s[SIZE], v) } }
+fn order(s, w) {
+    if w == ".equ" {
+        sign(s)
+        at = s[AT]
+        n = word(s)
+        comma(s)
+        v = number_(s)
+        if s[PASS] == 1 { name(s, at, at + len(n)) value(s, v, 0) }
+        return 1
+    }
+    if w == ".balign" {
+        n = number_(s)
+        while (s[SIZE] + s[WHERE]) % n != 0 { if s[PASS] == 2 { put_word(s, 0xd503201f) } s[SIZE] = s[SIZE] + 4 }
+        return 1
+    }
+    n = (w == ".byte") + 4 * (w == ".word") + 8 * (w == ".quad")
+    if n == 0 { return fail(s, "there is no such order") }
+    loop {
+        v = number_(s)
+        if s[PASS] == 2 and kind(s[ERROR]) == 0 { for i in 0 .. n { s[OUT][s[SIZE] + i] = v >> 8 * i & 255 } }
+        s[SIZE] = s[SIZE] + n
+        if sign(s) != ',' { return 1 }
+        comma(s)
+    }
+}
+fn comma(s) { if sign(s) != ',' { return fail(s, "a comma is missing") } s[AT] = s[AT] + 1 return 1 }
+# A number, or a name that has a value. In the first pass a name may still be unknown.
+fn number_(s) {
+    minus = 0
+    if sign(s) == '-' { minus = 1 s[AT] = s[AT] + 1 }
+    w = word(s)
+    v = known(s, w)
+    if minus { return -v }
+    return v
+}
+fn known(s, w) {
+    if len(w) == 0 { return fail(s, "a number is missing") }
+    if w[0] >= '0' and w[0] <= '9' {
+        v = 0
+        if len(w) > 2 { if w[1] == 'x' {
+            for i in 2 .. len(w) {
+                c = w[i] | 32
+                if c > '9' { c -= 39 }
+                if c < '0' or c > '0' + 15 or i > 17 { return fail(s, "no such number") }
+                v = v << 4 | c - '0'
+            }
+            return v
+        } }
+        for i in 0 .. len(w) { if w[i] < '0' or w[i] > '9' { return fail(s, "no such number") } }
+        return number(w)
+    }
+    for i in 0 .. s[COUNT] {
+        k = i * 32
+        if s[TEXT][get8(s[NAMES], k) : get8(s[NAMES], k + 8)] == w { return get8(s[NAMES], k + 16) }
+    }
+    if s[PASS] == 1 { return 0 }
+    return fail(s, "nobody has this name")
+}
+# Where a jump goes: a name, or a number with b or f behind it, the nearest one before or behind
+fn place(s, w) {
+    e = len(w) - 1
+    if e < 1 or w[0] > '9' { return known(s, w) }
+    here = s[WHERE] + s[SIZE]
+    best = -1
+    for i in 0 .. s[COUNT] {
+        k = i * 32
+        v = get8(s[NAMES], k + 16)
+        if s[TEXT][get8(s[NAMES], k) : get8(s[NAMES], k + 8)] != w[0 : e] { continue }
+        if w[e] == 'b' { if v <= here { best = v } } else { if v > here { return v } }
+    }
+    if best < 0 { return fail(s, "nothing there has this number") }
+    return best
+}
+
+# ---- One instruction
+# Reads the operands into SHAPE and VALUES. Gives how many letters.
+fn operands(s) {
+    n = 0
+    p = s[SHAPE]
+    loop {
+        c = sign(s)
+        if c == 0 { return n }
+        if c == ',' { s[AT] = s[AT] + 1 continue }
+        if n > 60 { fail(s, "too many operands") return n }
+        if c == '[' or c == ']' { p[n] = c n += 1 s[AT] = s[AT] + 1 continue }
+        if c == '#' { s[AT] = s[AT] + 1 p[n] = c set8(s[VALUES], n * 8, number_(s)) n += 1 continue }
+        w = word(s)
+        if len(w) == 0 { fail(s, "this sign has no meaning here") return n }
+        p[n] = register(s, w, n)
+        n += 1
+    }
+}
+fn register(s, w, n) {
+    v = s[VALUES]
+    if w == "sp" { set8(v, n * 8, 31) return 's' }
+    if w == "lsl" { return 'l' }
+    if w == "xzr" or w == "wzr" { set8(v, n * 8, 31) return w[0] }
+    if len(w) > 1 and len(w) < 4 { if w[0] == 'x' or w[0] == 'w' {
+        k = 0
+        for i in 1 .. len(w) { if w[i] < '0' or w[i] > '9' { k = 99 break } k = k * 10 + w[i] - '0' }
+        if k < 31 { set8(v, n * 8, k) return w[0] }
+    } }
+    # a name: a condition or a place, looked at when it is known which
+    set8(v, n * 8, s[AT] - len(w) << 32 | s[AT])
+    return 'n'
+}
+fn form(s, w) {
+    n = operands(s)
+    i = 0
+    seen = 0
+    while i < len(FORMS) {
+        a = find(FORMS, 0, i)
+        b = find(FORMS, 0, a + 1)
+        c = find(FORMS, 0, b + 1)
+        if FORMS[i : a] == w {
+            seen = 1
+            if fits(s, FORMS[a + 1 : b], n) { return filled(s, FORMS[b + 1 : c], FORMS[a + 1 : b], get4b(FORMS, c + 1)) }
+        }
+        i = c + 5
+    }
+    if seen { return fail(s, "not with these operands") }
+    return fail(s, "there is no such instruction here")
+}
+fn fits(s, f, n) {
+    if len(f) != n { return 0 }
+    wide = 0
+    for i in 0 .. n {
+        c = s[SHAPE][i]
+        if f[i] == 'r' {
+            # all of them have the same width
+            if c != 'x' and c != 'w' { return 0 }
+            if wide != 0 and wide != c { return 0 }
+            wide = c
+            continue
+        }
+        if f[i] != c { return 0 }
+    }
+    return 1
+}
+fn filled(s, how, f, o) {
+    k = 0
+    if len(f) > 0 { if f[0] == 'r' and s[SHAPE][0] == 'x' { o = o | 0x80000000 } }
+    for i in 0 .. len(f) {
+        if f[i] == '[' or f[i] == ']' or f[i] == 'l' { continue }
+        o = o | fill(s, how[k], get8(s[VALUES], i * 8), o)
+        k += 1
+    }
+    # `mov` is one of three: movz as in the table, movn, or orr with register 31
+    if o & NOT != 0 { return o & 0xffffffff ^ 0x40000000 }
+    if o & ORR != 0 { return o & 0xffffffff ^ 0x52800000 | 0x320003e0 }
+    return o
+}
+const NOT = 0x100000000
+const ORR = 0x200000000
+fn small(s, v, n) { if v < 0 or v >> n != 0 { return fail(s, "this number is too large here") } return v }
+fn even(s, v, size) { if v % size != 0 { return fail(s, "this number has to be a multiple") } return v / size }
+fn fill(s, h, v, o) {
+    if h == 'd' { return v }
+    if h == 'n' { return v << 5 }
+    if h == 'm' { return v << 16 }
+    if h == 'a' { return v << 10 }
+    if h == 'i' { return small(s, v, 12) << 10 }
+    if h == '2' { if v != 12 { fail(s, "only by 12") } return 1 << 22 }
+    if h == 's' { return small(s, v, 6) << 10 }
+    if h == 'u' { return small(s, v, 16) << 5 }
+    if h == 'h' { return small(s, even(s, v, 16), 2) << 21 }
+    if h == 'q' { return small(s, even(s, v, 8), 12) << 10 }
+    if h == 'w' { return small(s, even(s, v, 4), 12) << 10 }
+    if h == 'y' { return small(s, v + 256, 9) - 256 << 12 & 0x1ff000 }
+    if h == 'p' { return small(s, even(s, v, 8) + 64, 7) - 64 << 15 & 0x3f8000 }
+    if h == 'P' { return small(s, even(s, v, 4) + 64, 7) - 64 << 15 & 0x3f8000 }
+    if h == 'B' { return small(s, v, 5) << 19 }
+    if h == 'k' { if v != 2 { fail(s, "only by 2") } return 0 }
+    if h == 'M' { return moved(s, v, o) }
+    if h == 'I' { return pattern(s, v, o >> 31) }
+    w = s[TEXT][v >> 32 : v & 0xffffffff]
+    if h == 'c' { return condition(s, w) << 12 }
+    v = place(s, w) - s[WHERE] - s[SIZE]
+    if h == 'A' { return (small(s, v + 0x100000, 21) - 0x100000 & 3) << 29 | (v >> 2 & 0x7ffff) << 5 }
+    v = even(s, v, 4)
+    if h == 'r' { return small(s, v + 0x40000, 19) - 0x40000 << 5 & 0xffffe0 }
+    if h == 'R' { return small(s, v + 0x2000000, 26) - 0x2000000 & 0x3ffffff }
+    if h == 'T' { return small(s, v + 0x2000, 14) - 0x2000 << 5 & 0x7ffe0 }
+    return fail(s, "a mistake in the table")
+}
+fn condition(s, w) {
+    if w == "eq" { return 1 }
+    if w == "hi" { return 9 }
+    return fail(s, "no such condition")
+}
+# A number into a register: 16 bits at one of four places, or all others set, or a pattern
+fn moved(s, v, o) {
+    long_ = o >> 31
+    for h in 0 .. 2 + 2 * long_ { if v & (0xffff << 16 * h ^ -1) == 0 { return h << 21 | (v >> 16 * h & 0xffff) << 5 } }
+    for h in 0 .. 2 + 2 * long_ { x = v ^ -1 if x & (0xffff << 16 * h ^ -1) == 0 { return h << 21 | (x >> 16 * h & 0xffff) << 5 | NOT } }
+    return pattern(s, v, long_) | ORR
+}
+# The number of the pattern for `and`, `tst` and the like: elements of 2 to 64 bits, all alike, each with one run of ones
+fn pattern(s, v, long_) {
+    if long_ == 0 { v = v & 0xffffffff v = v | v << 32 }
+    size = 2
+    while size < 64 { if v == turned(v, size) { break } size = size * 2 }
+    mask = -1
+    if size < 64 { mask = (1 << size) - 1 }
+    e = v & mask
+    if e == 0 or e == mask { return fail(s, "no such pattern") }
+    # turn it until the run stands at the bottom
+    r = 0
+    while r < size {
+        n = ones(e)
+        if e == below(n) { return (size == 64) << 22 | r << 16 | ((64 - size * 2 & 63) | n - 1) << 10 }
+        e = (e << 1 | e >> size - 1) & mask
+        r += 1
+    }
+    return fail(s, "no such pattern")
+}
+fn turned(v, n) { return v >> n | v << 64 - n }
+fn ones(e) { n = 0 while e != 0 { n += e & 1 e = e >> 1 } return n }
+fn below(n) { if n > 63 { return -1 } return (1 << n) - 1 }

@@ -1,0 +1,29 @@
+# What goes into the gate and what comes out of it, for programs that use it.
+const CODE_AT = 0x1000000000
+const BACK = 0x100000fffc      # a register 30 with this address ends a case with a stop at 0xfffc
+const PIECE_AT = 0x2000080000  # piece k begins at PIECE_AT + k * 0x100000 and ends 0x10000 later
+# A case: x0 to x30, then at 248 the stack pointer, at 256 where to begin in the code, at 264 the flags (bits 28 to 31),
+# at 272 v0 to v31, at 784 fpsr and fpcr, 4 bytes each, 8 zero bytes, and at 800 the memory
+const SP = 248
+const PC = 256
+const FLAGS = 264
+const VECTORS = 272
+const FPSR = 784
+const FPCR = 788
+const MEMORY = 800
+# An answer is the same up to 800, and then: the signal and why, 4 bytes each, an address, 4 bytes for each piece that are 1 if its other
+# bytes changed, and at 832 the memory
+const SIGNAL = 800
+const WHY = 804
+const WHERE_AT = 808
+const OTHERS = 816
+const AFTER = 832
+
+# The head for new code: how many cases, milliseconds for each, pieces of memory, bytes of each that are used, and rights:
+# bit k: piece k may be written, bit k + 4: its bytes stand at its beginning and not at its end
+fn head(size, cases, milliseconds, memory_) {
+    h = bytes(32)
+    set4(h, 0, size) set4(h, 4, cases) set4(h, 8, milliseconds) paste(h, 12, memory_)
+    return h
+}
+fn pieces_(n, used, rights) { m = bytes(12) set4(m, 0, n) set4(m, 4, used) set4(m, 8, rights) return m }

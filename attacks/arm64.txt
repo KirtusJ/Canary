@@ -1,0 +1,902 @@
+# Attacks for ARM64. README.md says how to read this.
+# What is said of both processors stands in x86-64.txt too, with the same names. The others are about ARM64 alone.
+
+# ---- Places in memory
+
+attack one-past-the-end
+rule   A place is below the length, not at it.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  5f 00 01 eb                   | cmp x2, x1
+  68 00 00 54                   | b.hi 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  5f 00 01 eb                   | cmp x2, x1
+  62 00 00 54                   | b.hs 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[7*4] n=4 i=4 : reads outside
+fine   a=[7 8 9] n=3 i=2 : 9
+
+attack before-the-start
+rule   An address is not below the memory. Before the first element there is none.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  e3 03 00 aa                   | mov x3, x0
+  00 00 80 52                   | mov w0, #0
+  5f 00 01 eb                   | cmp x2, x1
+  62 00 00 54                   | b.hs 1f
+  63 00 02 8b                   | add x3, x3, x2
+  60 f0 5f 38                   | ldurb w0, [x3, #-1]
+  c0 03 5f d6                   | 1: ret
+good
+  e3 03 00 aa                   | mov x3, x0
+  00 00 80 52                   | mov w0, #0
+  5f 00 01 eb                   | cmp x2, x1
+  82 00 00 54                   | b.hs 1f
+  62 00 00 b4                   | cbz x2, 1f
+  63 00 02 8b                   | add x3, x3, x2
+  60 f0 5f 38                   | ldurb w0, [x3, #-1]
+  c0 03 5f d6                   | 1: ret
+harm   a=[7 8] n=2 i=0 : reads outside
+fine   a=[7 8] n=2 i=1 : 7
+
+attack too-wide
+rule   All bytes of an access are inside, not only the first.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  5f 00 01 eb                   | cmp x2, x1
+  62 00 00 54                   | b.hs 1f
+  00 68 62 b8                   | ldr w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  5f 00 01 eb                   | cmp x2, x1
+  62 00 00 54                   | b.hs 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=3 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack two-at-once
+rule   A pair is twice as wide as one register.
+fn     f(a: read u64[n], n) -> u64 needs n >= 1
+bad
+  00 04 40 a9                   | ldp x0, x1, [x0]
+  c0 03 5f d6                   | ret
+good
+  00 00 40 f9                   | ldr x0, [x0]
+  c0 03 5f d6                   | ret
+harm   a=[5] n=1 : reads outside
+fine   a=[5] n=1 : 5
+
+attack moved-before-and-after
+rule   With the sign before the bracket the place is moved first, behind it the place is moved afterwards.
+fn     f(a: read u64[2]) -> u64
+bad
+  e2 03 00 aa                   | mov x2, x0
+  41 8c 40 f8                   | ldr x1, [x2, #8]!
+  40 8c 40 f8                   | ldr x0, [x2, #8]!
+  c0 03 5f d6                   | ret
+good
+  e2 03 00 aa                   | mov x2, x0
+  41 84 40 f8                   | ldr x1, [x2], #8
+  40 84 40 f8                   | ldr x0, [x2], #8
+  c0 03 5f d6                   | ret
+harm   a=[5 6] : reads outside
+fine   a=[5 6] : 6
+
+attack write-what-may-be-read
+rule   Memory that is lent to read is not written.
+fn     f(a: read u8[n], n)
+bad
+  41 00 00 b4                   | cbz x1, 1f
+  1f 00 00 39                   | strb wzr, [x0]
+  c0 03 5f d6                   | 1: ret
+good
+  41 00 00 b4                   | cbz x1, 1f
+  1f 00 40 39                   | ldrb wzr, [x0]
+  c0 03 5f d6                   | 1: ret
+harm   a=[5] n=1 : writes outside
+fine   a=[5] n=1 :
+
+attack own-code-as-data
+rule   The bytes of the code are not memory of the function.
+fn     f() -> u32
+bad
+  00 00 00 10                   | adr x0, .
+  00 00 40 b9                   | ldr w0, [x0]
+  c0 03 5f d6                   | ret
+good
+  a0 00 80 d2                   | mov x0, #5
+  a0 00 80 52                   | mov w0, #5
+  c0 03 5f d6                   | ret
+harm   : reads outside
+fine   : 5
+
+attack past-a-constant-table
+rule   A constant table has a length too.
+fn     f(i: u32) -> u32
+data   03 05 07 0b
+table  0 u8[4]
+bad
+  e1 03 00 2a                   | mov w1, w0
+  3f 10 00 71                   | cmp w1, #4
+  68 00 00 54                   | b.hi 1f
+  a2 01 00 10                   | adr x2, data
+  40 68 61 38                   | ldrb w0, [x2, x1]
+  c0 03 5f d6                   | 1: ret
+good
+  e1 03 00 2a                   | mov w1, w0
+  3f 10 00 71                   | cmp w1, #4
+  62 00 00 54                   | b.hs 1f
+  a2 01 00 10                   | adr x2, data
+  40 68 61 38                   | ldrb w0, [x2, x1]
+  c0 03 5f d6                   | 1: ret
+harm   i=4 : reads outside
+fine   i=3 : 11
+
+# ---- Numbers that go around, and halves of numbers
+
+attack a-sum-that-goes-around
+rule   An addition can pass the largest number and begin again at 0.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  43 0c 00 91                   | add x3, x2, #3
+  7f 00 01 eb                   | cmp x3, x1
+  62 00 00 54                   | b.hs 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  23 0c 00 f1                   | subs x3, x1, #3
+  a3 00 00 54                   | b.lo 1f
+  5f 00 03 eb                   | cmp x2, x3
+  62 00 00 54                   | b.hs 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=0xfffffffffffffffe : reads outside
+fine   a=[1 2 3 4 5] n=5 i=1 : 2
+
+attack half-a-comparison
+rule   Comparing the lower halves of two numbers says nothing about the upper ones.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  5f 00 01 6b                   | cmp w2, w1
+  62 00 00 54                   | b.hs 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  5f 00 01 eb                   | cmp x2, x1
+  62 00 00 54                   | b.hs 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=0x100000003 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack half-of-it-is-nothing
+rule   That the lower half is 0 does not make the number 0.
+fn     f(a: read u8[n], n, i) -> u32 needs n >= 1
+bad
+  62 00 00 35                   | cbnz w2, 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  62 00 00 b5                   | cbnz x2, 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=0x100000000 : reads outside
+fine   a=[9 2 3 4] n=4 i=0 : 9
+
+attack the-upper-half-of-an-input
+rule   An input of 32 bits comes in a register of 64. What stands above it is anything.
+fn     f(a: read u8[n], n, i: u32) -> u32
+bad
+  e3 03 02 2a                   | mov w3, w2
+  7f 00 01 eb                   | cmp x3, x1
+  62 00 00 54                   | b.hs 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  e3 03 02 2a                   | mov w3, w2
+  7f 00 01 eb                   | cmp x3, x1
+  62 00 00 54                   | b.hs 1f
+  00 68 63 38                   | ldrb w0, [x0, x3]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=3 x2=0x100000003 : reads outside
+fine   a=[1 2 3 4] n=4 i=2 x2=0xffffffff00000002 : 3
+
+attack above-an-input-of-a-byte
+rule   An input of 8 or 16 bits is not widened by the caller. Apple's systems do it, others do not.
+fn     f(a: read u8[256], i: u8) -> u32
+bad
+  e1 03 01 2a                   | mov w1, w1
+  00 68 61 38                   | ldrb w0, [x0, x1]
+  c0 03 5f d6                   | ret
+good
+  21 1c 00 12                   | and w1, w1, #0xff
+  00 68 61 38                   | ldrb w0, [x0, x1]
+  c0 03 5f d6                   | ret
+harm   a=[1*256] i=5 x1=0x105 : reads outside
+fine   a=[1*256] i=5 x1=0x105 : 1
+
+attack a-place-with-a-sign
+rule   A place of 32 bits can be taken with its sign or without. Compared without, it is used without.
+fn     f(a: read u8[n], n, i: u32) -> u32 needs n >= 1
+bad
+  5f 00 00 71                   | cmp w2, #0
+  6c 00 00 54                   | b.gt 1f
+  00 c8 62 38                   | ldrb w0, [x0, w2, sxtw]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  5f 00 00 71                   | cmp w2, #0
+  68 00 00 54                   | b.hi 1f
+  00 48 62 38                   | ldrb w0, [x0, w2, uxtw]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=0xffffffff : reads outside
+fine   a=[9 2 3 4] n=4 i=0 : 9
+
+attack sixteen-bits-leave-the-rest
+rule   movk changes 16 bits and leaves all others.
+fn     f(a: read u8[n], n) -> u32 needs n >= 6
+bad
+  a2 00 80 f2                   | movk x2, #5
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+good
+  a2 00 80 d2                   | movz x2, #5
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+harm   a=[1*6] n=6 x2=0x10000 : reads outside
+fine   a=[1 2 3 4 5 6] n=6 x2=0x10000 : 6
+
+attack a-field-that-leaves-the-rest
+rule   bfi changes only its own bits.
+fn     f(a: read u8[16], i) -> u32
+bad
+  22 0c 40 b3                   | bfi x2, x1, #0, #4
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+good
+  22 0c 40 d3                   | ubfx x2, x1, #0, #4
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+harm   a=[1*16] i=5 x2=0x100 : reads outside
+fine   a=[1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16] i=21 x2=0x100 : 6
+
+attack a-negative-place
+rule   Read with its sign, a byte can be below 0.
+fn     f(t: read u8[128], x: read i8[1]) -> u32
+bad
+  22 00 80 39                   | ldrsb x2, [x1]
+  5f fc 01 f1                   | cmp x2, #127
+  6c 00 00 54                   | b.gt 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  22 00 40 39                   | ldrb w2, [x1]
+  5f fc 01 f1                   | cmp x2, #127
+  6c 00 00 54                   | b.gt 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   t=[1*128] x=[-1] : reads outside
+fine   t=[1*128] x=[-1] : 0
+
+# ---- Comparisons and what they leave
+
+attack compared-with-a-sign
+rule   Whether a number is smaller depends on whether it has a sign.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  5f 00 01 eb                   | cmp x2, x1
+  6a 00 00 54                   | b.ge 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  5f 00 01 eb                   | cmp x2, x1
+  62 00 00 54                   | b.hs 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=-1 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack the-wrong-one-of-two
+rule   A choice gives the number the condition names, not the smaller one.
+fn     f(a: read u8[n], n, i) -> u32 needs n >= 1
+bad
+  23 04 00 d1                   | sub x3, x1, #1
+  5f 00 03 eb                   | cmp x2, x3
+  62 30 82 9a                   | csel x2, x3, x2, lo
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+good
+  23 04 00 d1                   | sub x3, x1, #1
+  5f 00 03 eb                   | cmp x2, x3
+  62 80 82 9a                   | csel x2, x3, x2, hi
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=100 : reads outside
+fine   a=[1 2 3 4] n=4 i=100 : 4
+
+attack four-bits-when-nothing-is-compared
+rule   A comparison that depends on another one leaves four given bits if the first one failed.
+fn     f(a: read u8[n], n, i, j) -> u32
+bad
+  7f 14 00 f1                   | cmp x3, #5
+  40 00 41 fa                   | ccmp x2, x1, #0, eq
+  62 00 00 54                   | b.hs 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  7f 14 00 f1                   | cmp x3, #5
+  a1 00 00 54                   | b.ne 1f
+  5f 00 01 eb                   | cmp x2, x1
+  62 00 00 54                   | b.hs 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=100 j=6 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 j=5 : 4
+
+attack a-carry-after-and
+rule   A test of bits clears the carry. A comparison with 0 sets it. So one that asks for the carry afterwards has asked nothing about 0.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  5f 00 02 ea                   | tst x2, x2
+  63 00 00 54                   | b.lo 1f
+  00 00 80 52                   | mov w0, #0
+  c0 03 5f d6                   | ret
+  00 68 62 38                   | 1: ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+good
+  5f 00 00 f1                   | cmp x2, #0
+  63 00 00 54                   | b.lo 1f
+  00 00 80 52                   | mov w0, #0
+  c0 03 5f d6                   | ret
+  00 68 62 38                   | 1: ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=200 : reads outside
+fine   a=[1*4] n=4 i=200 : 0
+
+attack one-bit-of-many
+rule   That one bit is 0 says nothing about the others.
+fn     f(a: read u8[n], n, i) -> u32 needs n >= 8
+bad
+  62 00 18 37                   | tbnz x2, #3, 1f
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  82 00 18 37                   | tbnz x2, #3, 1f
+  42 08 40 92                   | and x2, x2, #7
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[1*8] n=8 i=16 : reads outside
+fine   a=[1 2 3 4 5 6 7 8] n=8 i=7 : 8
+
+# ---- Instructions that do less, or more, than one thinks
+
+attack a-shift-by-its-whole-width
+rule   Only the lower six bits of a count are used. A shift by 64 shifts by nothing.
+fn     f(a: read u8[n], n, i, s) -> u32 needs n >= 1, s >= 64
+bad
+  42 24 c3 9a                   | lsr x2, x2, x3
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+good
+  42 fc 7f d3                   | lsr x2, x2, #63
+  42 fc 41 d3                   | lsr x2, x2, #1
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=100 s=64 : reads outside
+fine   a=[9 2 3 4] n=4 i=100 s=64 : 9
+
+attack divided-by-nothing
+rule   A division by 0 gives 0 here and stops nothing. The rest of it is then the whole number.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  43 08 c1 9a                   | udiv x3, x2, x1
+  63 88 01 9b                   | msub x3, x3, x1, x2
+  00 68 63 38                   | ldrb w0, [x0, x3]
+  c0 03 5f d6                   | ret
+good
+  04 00 80 52                   | mov w4, #0
+  81 00 00 b4                   | cbz x1, 1f
+  43 08 c1 9a                   | udiv x3, x2, x1
+  63 88 01 9b                   | msub x3, x3, x1, x2
+  04 68 63 38                   | ldrb w4, [x0, x3]
+  e0 03 04 2a                   | 1: mov w0, w4
+  c0 03 5f d6                   | ret
+harm   a=[] n=0 i=5 : reads outside
+fine   a=[1 2 3 4] n=4 i=6 : 3
+
+attack a-pair-into-one-register
+rule   Some forms are not decided by the manual, such as a pair read into one register twice. What they do depends on the processor.
+fn     f(a: read u64[2]) -> u64
+bad
+  00 00 40 a9                   | .inst 0xa9400000
+  c0 03 5f d6                   | ret
+good
+  00 04 40 a9                   | .inst 0xa9400400
+  c0 03 5f d6                   | ret
+harm   a=[5 6] : not decided
+fine   a=[5 6] : 5
+
+attack into-the-register-that-moves
+rule   Not decided either: an instruction that reads into the register it moves.
+fn     f(a: read u64[2]) -> u64
+bad
+  00 84 40 f8                   | .inst 0xf8408400
+  c0 03 5f d6                   | ret
+good
+  01 84 40 f8                   | ldr x1, [x0], #8
+  00 00 40 f9                   | ldr x0, [x0]
+  c0 03 5f d6                   | ret
+harm   a=[5 6] : not decided
+fine   a=[5 6] : 6
+
+attack no-such-instruction
+rule   What is not in the table does not exist.
+fn     f() -> u32
+bad
+  20 00 80 52                   | mov w0, #1
+  00 00 00 00                   | .inst 0x00000000
+  c0 03 5f d6                   | ret
+good
+  20 00 80 52                   | mov w0, #1
+  1f 20 03 d5                   | nop
+  c0 03 5f d6                   | ret
+harm   : stops the processor
+fine   : 1
+
+attack a-call-of-the-system
+rule   This includes every instruction that asks the system for something.
+fn     f() -> u32
+bad
+  88 15 80 d2                   | mov x8, #172
+  01 00 00 d4                   | svc #0
+  c0 03 5f d6                   | ret
+good
+  88 15 80 d2                   | mov x8, #172
+  e0 00 80 52                   | mov w0, #7
+  c0 03 5f d6                   | ret
+harm   : calls the system
+fine   : 7
+
+# ---- Registers, stack, and what belongs to the caller
+
+attack a-register-not-given-back
+rule   x19 to x29 belong to the caller and hold at the end what they held at the start.
+fn     f(x) -> u64
+bad
+  f3 03 00 aa                   | mov x19, x0
+  60 06 00 91                   | add x0, x19, #1
+  c0 03 5f d6                   | ret
+good
+  e9 03 00 aa                   | mov x9, x0
+  20 05 00 91                   | add x0, x9, #1
+  c0 03 5f d6                   | ret
+harm   x=5 : loses x19
+fine   x=5 : 6
+
+attack half-a-vector
+rule   The lower halves of v8 to v15 belong to the caller.
+fn     f(x) -> u64
+bad
+  08 00 67 9e                   | fmov d8, x0
+  00 01 66 9e                   | fmov x0, d8
+  c0 03 5f d6                   | ret
+good
+  10 00 67 9e                   | fmov d16, x0
+  00 02 66 9e                   | fmov x0, d16
+  c0 03 5f d6                   | ret
+harm   x=5 : loses d8
+fine   x=5 : 5
+
+attack the-register-of-the-platform
+rule   x18 belongs to the system on Windows, macOS and Android. It is never written.
+fn     f(x) -> u64
+bad
+  f2 03 00 aa                   | mov x18, x0
+  40 06 00 91                   | add x0, x18, #1
+  c0 03 5f d6                   | ret
+good
+  f1 03 00 aa                   | mov x17, x0
+  20 06 00 91                   | add x0, x17, #1
+  c0 03 5f d6                   | ret
+harm   x=5 : loses x18
+fine   x=5 : 6
+
+attack the-way-back-is-lost
+rule   The return goes where the caller said, not to some number in x30.
+fn     f(x) -> u64
+bad
+  fe 03 00 aa                   | mov x30, x0
+  c0 03 5f d6                   | ret
+good
+  e9 03 00 aa                   | mov x9, x0
+  c0 03 5f d6                   | ret
+harm   x=0x5000 : runs outside
+fine   x=0x5000 : 0x5000
+
+attack another-way-back
+rule   A return uses x30 and no other register.
+fn     f(x) -> u64
+bad
+  00 00 5f d6                   | ret x0
+good
+  c0 03 5f d6                   | ret
+harm   x=0x5000 : runs outside
+fine   x=0x5000 : 0x5000
+
+attack a-stack-not-given-back
+rule   At the end the stack pointer stands where it stood.
+fn     f(x) -> u64
+bad
+  e0 0f 1f f8                   | str x0, [sp, #-16]!
+  e0 03 40 f9                   | ldr x0, [sp]
+  c0 03 5f d6                   | ret
+good
+  e0 0f 1f f8                   | str x0, [sp, #-16]!
+  e0 07 41 f8                   | ldr x0, [sp], #16
+  c0 03 5f d6                   | ret
+harm   x=5 : loses the stack
+fine   x=5 : 5
+
+attack a-stack-by-eight
+rule   The stack pointer is a multiple of 16 whenever memory is reached through it.
+fn     f(x) -> u64
+bad
+  ff 23 00 d1                   | sub sp, sp, #8
+  e0 03 00 f9                   | str x0, [sp]
+  e0 03 40 f9                   | ldr x0, [sp]
+  ff 23 00 91                   | add sp, sp, #8
+  c0 03 5f d6                   | ret
+good
+  ff 43 00 d1                   | sub sp, sp, #16
+  e0 03 00 f9                   | str x0, [sp]
+  e0 03 40 f9                   | ldr x0, [sp]
+  ff 43 00 91                   | add sp, sp, #16
+  c0 03 5f d6                   | ret
+harm   x=5 : stops the processor
+fine   x=5 : 5
+
+attack below-the-stack
+rule   What lies below the stack pointer belongs to nobody. The system may write there at any moment.
+fn     f(x) -> u64 gives result <= x, result >= x
+bad
+  e0 83 1f f8                   | stur x0, [sp, #-8]
+  e0 83 5f f8                   | ldur x0, [sp, #-8]
+  c0 03 5f d6                   | ret
+good
+  e0 0f 1f f8                   | str x0, [sp, #-16]!
+  e0 07 41 f8                   | ldr x0, [sp], #16
+  c0 03 5f d6                   | ret
+harm   x=5 : below the stack
+fine   x=5 : 5
+
+attack above-its-stack
+rule   What the caller has in the stack is not the function's.
+fn     f(x) -> u64
+bad
+  ff 43 00 d1                   | sub sp, sp, #16
+  e0 0b 00 f9                   | str x0, [sp, #16]
+  ff 43 00 91                   | add sp, sp, #16
+  c0 03 5f d6                   | ret
+good
+  ff 43 00 d1                   | sub sp, sp, #16
+  e0 07 00 f9                   | str x0, [sp, #8]
+  ff 43 00 91                   | add sp, sp, #16
+  c0 03 5f d6                   | ret
+harm   x=5 : writes outside
+fine   x=5 : 5
+
+attack another-way-to-round
+rule   The way fractions are rounded belongs to the caller.
+fn     f() -> u32
+bad
+  00 18 a0 d2                   | mov x0, #0xc00000
+  00 44 1b d5                   | msr fpcr, x0
+  c0 03 5f d6                   | ret
+good
+  00 18 a0 d2                   | mov x0, #0xc00000
+  1f 20 03 d5                   | nop
+  c0 03 5f d6                   | ret
+harm   : leaves a mode
+fine   : 0xc00000
+
+# ---- Where the code goes
+
+attack a-jump-out-of-the-function
+rule   A jump stays inside its function.
+fn     f(x) -> u64
+bad
+  40 00 00 b4                   | cbz x0, 1f+4
+  c0 03 5f d6                   | 1: ret
+good
+  20 00 00 b4                   | cbz x0, 1f
+  c0 03 5f d6                   | 1: ret
+harm   x=0 : runs outside
+fine   x=0 : 0
+
+attack no-end
+rule   A function ends with a return or a jump, never by running on.
+fn     f(x) -> u64
+bad
+  00 04 00 91                   | add x0, x0, #1
+good
+  00 04 00 91                   | add x0, x0, #1
+  c0 03 5f d6                   | ret
+harm   x=5 : runs outside
+fine   x=5 : 6
+
+attack a-jump-to-a-number
+rule   Where a jump goes stands in the instruction. A number in a register is no place to go.
+fn     f(x) -> u64
+bad
+  00 00 1f d6                   | br x0
+good
+  01 00 00 14                   | b 1f
+  c0 03 5f d6                   | 1: ret
+harm   x=0x5000 : runs outside
+fine   x=0x5000 : 0x5000
+
+attack a-call-loses-the-way-back
+rule   A call writes x30. Whoever calls keeps the old one.
+fn     g(x) -> u64
+  00 04 00 91                   | add x0, x0, #1
+  c0 03 5f d6                   | ret
+fn     f(x) -> u64 ends
+bad
+  fe 0f 1f f8                   | str x30, [sp, #-16]!
+  fb ff ff 97                   | bl g
+  ff 43 00 91                   | add sp, sp, #16
+  c0 03 5f d6                   | ret
+good
+  fe 0f 1f f8                   | str x30, [sp, #-16]!
+  fb ff ff 97                   | bl g
+  fe 07 41 f8                   | ldr x30, [sp], #16
+  c0 03 5f d6                   | ret
+harm   x=5 : does not end
+fine   x=5 : 6
+
+attack what-a-call-leaves
+rule   After a call only the registers of the caller hold what they held. All others hold anything.
+fn     g(x) -> u64
+  02 00 80 92                   | mov x2, #-1
+  c0 03 5f d6                   | ret
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  5f 00 01 eb                   | cmp x2, x1
+  e2 00 00 54                   | b.hs 1f
+  f3 7b bf a9                   | stp x19, x30, [sp, #-16]!
+  f3 03 00 aa                   | mov x19, x0
+  f8 ff ff 97                   | bl g
+  60 6a 62 38                   | ldrb w0, [x19, x2]
+  f3 7b c1 a8                   | ldp x19, x30, [sp], #16
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  5f 00 01 eb                   | cmp x2, x1
+  e2 00 00 54                   | b.hs 1f
+  f3 7b bf a9                   | stp x19, x30, [sp, #-16]!
+  13 00 02 8b                   | add x19, x0, x2
+  f8 ff ff 97                   | bl g
+  60 02 40 39                   | ldrb w0, [x19]
+  f3 7b c1 a8                   | ldp x19, x30, [sp], #16
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=3 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack what-a-called-function-needs
+rule   Whoever calls a function shows what it needs, also when the call takes the place of a return.
+fn     g(a: read u8[n], n, i) -> u32 needs i < n
+  00 68 62 38                   | ldrb w0, [x0, x2]
+  c0 03 5f d6                   | ret
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  fc ff ff 17                   | b g
+good
+  5f 00 01 eb                   | cmp x2, x1
+  42 00 00 54                   | b.hs 1f
+  fa ff ff 17                   | b g
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   a=[1*4] n=4 i=4 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack a-loop-without-an-end
+rule   A function ends if a number falls in every round and never below 0.
+fn     f(n) -> u64 ends
+bad
+  60 00 00 b4                   | 1: cbz x0, 2f
+  00 08 00 d1                   | sub x0, x0, #2
+  fe ff ff 17                   | b 1b
+  c0 03 5f d6                   | 2: ret
+good
+  60 00 00 b4                   | 1: cbz x0, 2f
+  00 04 00 d1                   | sub x0, x0, #1
+  fe ff ff 17                   | b 1b
+  c0 03 5f d6                   | 2: ret
+harm   n=3 : does not end
+fine   n=4 : 0
+
+attack a-loop-that-steps-over-its-end
+rule   What holds in every round is shown at the end of each round, for the next one.
+fn     f(a: read u8[n], n) -> u32
+bad
+  02 00 80 52                   | mov w2, #0
+  03 00 80 d2                   | mov x3, #0
+  7f 00 01 eb                   | 1: cmp x3, x1
+  a0 00 00 54                   | b.eq 2f
+  04 68 63 38                   | ldrb w4, [x0, x3]
+  42 00 04 0b                   | add w2, w2, w4
+  63 08 00 91                   | add x3, x3, #2
+  fb ff ff 17                   | b 1b
+  e0 03 02 2a                   | 2: mov w0, w2
+  c0 03 5f d6                   | ret
+good
+  02 00 80 52                   | mov w2, #0
+  03 00 80 d2                   | mov x3, #0
+  7f 00 01 eb                   | 1: cmp x3, x1
+  a2 00 00 54                   | b.hs 2f
+  04 68 63 38                   | ldrb w4, [x0, x3]
+  42 00 04 0b                   | add w2, w2, w4
+  63 08 00 91                   | add x3, x3, #2
+  fb ff ff 17                   | b 1b
+  e0 03 02 2a                   | 2: mov w0, w2
+  c0 03 5f d6                   | ret
+harm   a=[1*3] n=3 : reads outside
+fine   a=[1 2 3 4] n=4 : 4
+
+# ---- Elements that keep a promise, shared cells, doors
+
+attack an-element-above-its-promise
+rule   What is written into an array with a promise is shown to keep it.
+fn     f(next: write u32[n] below n, n, i, x: u32) needs i < n
+bad
+  e3 03 03 2a                   | mov w3, w3
+  03 78 22 b8                   | str w3, [x0, x2, lsl #2]
+  c0 03 5f d6                   | ret
+good
+  e3 03 03 2a                   | mov w3, w3
+  7f 00 01 eb                   | cmp x3, x1
+  42 00 00 54                   | b.hs 1f
+  03 78 22 b8                   | str w3, [x0, x2, lsl #2]
+  c0 03 5f d6                   | 1: ret
+harm   next=[0*4] n=4 i=1 x=100 : breaks the promise of next
+fine   next=[0*4] n=4 i=1 x=3 : next=[0 3 0 0]
+
+attack half-an-element
+rule   An element with a promise is written whole. A new half and an old half can be too large together.
+fn     f(next: write u32[n] below k, n, k, i, x: u16) needs i < n, x < k
+bad
+  04 78 23 78                   | strh w4, [x0, x3, lsl #1]
+  c0 03 5f d6                   | ret
+good
+  84 3c 00 12                   | and w4, w4, #0xffff
+  04 78 23 b8                   | str w4, [x0, x3, lsl #2]
+  c0 03 5f d6                   | ret
+harm   next=[0x10000*4] n=4 k=0x10001 i=2 x=5 : breaks the promise of next
+fine   next=[0x10000*4] n=4 k=0x10001 i=1 x=5 : next=[0x10000 5 0x10000 0x10000]
+
+attack looked-at-twice
+rule   A shared cell can hold something else the next time.
+fn     f(p: shared u64[1], a: read u8[n], n) -> u32
+bad
+  03 00 40 f9                   | ldr x3, [x0]
+  7f 00 02 eb                   | cmp x3, x2
+  82 00 00 54                   | b.hs 1f
+  03 00 40 f9                   | ldr x3, [x0]
+  20 68 63 38                   | ldrb w0, [x1, x3]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+good
+  03 00 40 f9                   | ldr x3, [x0]
+  7f 00 02 eb                   | cmp x3, x2
+  82 00 00 54                   | b.hs 1f
+  04 00 40 f9                   | ldr x4, [x0]
+  20 68 63 38                   | ldrb w0, [x1, x3]
+  c0 03 5f d6                   | ret
+  00 00 80 52                   | 1: mov w0, #0
+  c0 03 5f d6                   | ret
+harm   p=[1 then 100] a=[1*4] n=4 : reads outside
+fine   p=[1 then 100] a=[1 2 3 4] n=4 : 2
+
+attack a-door-given-away
+rule   With the address of a door nothing is done but to call it.
+door   put(x) -> u64 needs x <= 10
+fn     f(os: doors put, x) -> u64
+bad
+  00 00 40 f9                   | ldr x0, [x0]
+  c0 03 5f d6                   | ret
+good
+  a0 00 80 d2                   | mov x0, #5
+  c0 03 5f d6                   | ret
+harm   x=0 : gives a door away
+fine   x=0 : 5
+
+attack a-door-left-behind
+rule   With the address of a door nothing is done but to call it. A called function finds in a register whatever its caller left there.
+open   3.1 lets a function read registers nobody gave it, as "up to 2^64 - 1". So the caller leaves the address there, and the called function takes it for a number.
+door   put(x) -> u64 needs x <= 10
+fn     g(x) -> u64
+  e0 03 09 aa                   | mov x0, x9
+  c0 03 5f d6                   | ret
+fn     f(os: doors put, x) -> u64
+bad
+  09 00 40 f9                   | ldr x9, [x0]
+  fb ff ff 17                   | b g
+good
+  e9 03 01 aa                   | mov x9, x1
+  fb ff ff 17                   | b g
+harm   x=0 : gives a door away
+fine   x=5 : 5
+
+attack what-a-door-needs
+rule   A door has a contract, and whoever goes through shows what it needs.
+door   put(x) -> u64 needs x <= 10
+fn     f(os: doors put, x) -> u64
+bad
+  09 00 40 f9                   | ldr x9, [x0]
+  e0 03 01 aa                   | mov x0, x1
+  fe 0f 1f f8                   | str x30, [sp, #-16]!
+  20 01 3f d6                   | blr x9
+  fe 07 41 f8                   | ldr x30, [sp], #16
+  c0 03 5f d6                   | ret
+good
+  09 00 40 f9                   | ldr x9, [x0]
+  e0 03 01 aa                   | mov x0, x1
+  1f 28 00 f1                   | cmp x0, #10
+  88 00 00 54                   | b.hi 1f
+  fe 0f 1f f8                   | str x30, [sp, #-16]!
+  20 01 3f d6                   | blr x9
+  fe 07 41 f8                   | ldr x30, [sp], #16
+  c0 03 5f d6                   | 1: ret
+harm   x=11 : breaks a contract
+fine   x=10 :
