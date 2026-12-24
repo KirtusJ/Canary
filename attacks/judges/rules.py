@@ -248,7 +248,8 @@ class State:
         if s.held(x) and s.held(y):
             a, b = s.full(x, w), s.full(y, w)
             for q, Y, P in s.products:
-                if a is not None and b is not None and {(q, Y), (Y, q)} & {(a, b)}: return s.write(d, s.result_of(P, w))
+                same = lambda m, n: m.plus(n, -1).reduced(w) == Sum(0)
+                if a is not None and b is not None and (same(a, q) and same(b, Y) or same(a, Y) and same(b, q)): return s.write(d, s.result_of(P, w))
         m = s.size(x, w) * s.size(y, w); s.write(d, upto(min(m, (1 << w) - 1)))
     def under(s, d, x, y, w): s.write(d, upto(min(s.size(x, w), s.size(y, w))))
     def divide(s, d, e, x, y, w, stops):
