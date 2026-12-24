@@ -60,7 +60,7 @@ has a lower end and that is at least `1 − μ`. Then μ·g > −μ, so g > −1
 | 250 | a **conclusion**: a sum follows (2.2), then a reason for it. The sum is shown with this reason (steps 1 to 3 above) and then noted. After that comes the reason for g, and it can use what was noted |
 | others | refused |
 
-A fact that does not exist is refused, and so are μ = 0 and λ = 0. A sum in a conclusion may only use names that exist. After a conclusion, step 2 is not tried again: a reason has to follow. The reason inside a conclusion may not itself begin with a conclusion.
+A fact that does not exist is refused, and so are μ = 0 and λ = 0. A sum in a conclusion may only use names that exist. After a conclusion it goes on with step 2: if g is shown by its lower end now, nothing more is read. The reason inside a conclusion may not itself begin with a conclusion.
 
 ## 1.7 To reduce a sum
 

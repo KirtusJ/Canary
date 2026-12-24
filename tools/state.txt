@@ -184,6 +184,7 @@ fn because(s, may) {
         load_sum(w, A, S14)
         if not note(s, A) { return 0 }
         copy_total(w, A, G)
+        if by_ranges(w, A) { return 1 }
         want(s, 2)
         h = byte(s)
     }

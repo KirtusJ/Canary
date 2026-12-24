@@ -122,7 +122,7 @@ class Reader:
         elif h == 250 and not inner:
             c = s.r.sum(s.names(st)); q = c.shrunk()
             if not st.above(q): s.reason(st, q, why, True)
-            st.note(c); return s.reason(st, g, why)
+            st.note(c); return None if st.above(g) else s.reason(st, g, why)
         else: refuse('1.6', f'{h} begins no reason')
         st.holds(g, mu, use) or refuse('1.6', f'{why}: the reason does not hold for {g!r}')
     def exact(s, st, x, w, lo, hi): how = s.r.byte(2); return st.exact_by(x, w, lo, hi, how, s.r.sum(s.names(st)) if how == 2 else None)
@@ -132,6 +132,7 @@ class Reader:
     def unequal(s, st, D): return s.r.byte(3)
     def choice(s, st, v, X, Y, c, can): return [s.r.sum(s.names(st)) for _ in range(s.r.byte(8))]
     def around(s, st, tests, o): return s.r.sum(s.names(st)) if s.r.byte(1) else None
+    def nobody(s, st): s.r.byte(2) and refuse('5.2', 'a jump to where no link is'); s.reason(st, Sum(-1), 'nobody gets here')
     def arrival(s, st, l, meet):
         k = s.r.byte(2)
         if k == 0: return s.reason(st, Sum(-1), 'nobody gets here')
@@ -187,7 +188,7 @@ class Walk:
     # 5.2
     def arrive(s, place):
         st = s.st; l = s.link(place)
-        if l is None: refuse('5.2', 'a jump to where no link is')
+        if l is None: return s.ans.nobody(st)
         def meet(written):
             stands = {s.F + i: x for i, x in enumerate(written) if x is not None} if written is not None else {}
             if st.f != -l.depth: raise Meet('5.2', 'the stack pointer is at another depth', place, ('depth',))
@@ -417,6 +418,7 @@ class Search:
     """Finds the answers and writes them down"""
     making = True
     def __init__(s): s.out = bytearray(); s.known = {}
+    def nobody(s, st): refuse('5.2', 'a jump to where no link is')
     def can(s, st, g):
         g = g.shrunk()
         if st.above(g): return True

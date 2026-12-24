@@ -83,7 +83,9 @@ fn fill_zero(b, at, to) { while at < to { b[at] = 0 at += 1 } }
 fn answer(s, what) {
     w = s[0]
     s[5] = 0
-    if what == 1 { if provable(s, A) { return write_reason(s) } if by_contradiction(s, A) { return write_reason(s) } return put_byte(s, 254) }
+    if what == 1 { if provable(s, A) { return write_reason(s) } if by_contradiction(s, A) { return write_reason(s) } if by_conclusions(s, A) { return 1 } return put_byte(s, 254) }
+    # What follows a conclusion stands there already
+    if what == 2 { return 1 }
     if what == 3 { return put_byte(s, exact_answer(s)) }
     if what == 4 { return around(s) }
     if what == 5 { gap(w, TRY, FLAGS + 64, FLAGS + 192) if provable(s, TRY) { return put_byte(s, 1) } times(w, TRY, LESS) if provable(s, TRY) { return put_byte(s, 2) } return put_byte(s, 3 * (get8(w, FLAGS + 192) == 0 and none(w, FLAGS + 208))) }
@@ -99,6 +101,57 @@ fn answer(s, what) {
         return put_byte(s, not provable(s, TRY))
     }
     return put_byte(s, 0)
+}
+# A number that went around once more or less has a name that says how often: whole numbers, and few. Facts often leave only one of them, but
+# only as something between two whole numbers. So first it is concluded that the name is at most, or at least, the next one (1.6), and then the
+# total g is shown. Writes all of it, or nothing
+fn by_conclusions(s, g) {
+    w = s[0]
+    from_ = s[5]
+    n = get8(w, FACTS)
+    ranges = copy_of_bytes(w[RANGE : RANGE + get8(w, NAMES) * 32])
+    goal = copy_of_bytes(w[g : g + TOTAL])
+    done = 0
+    for i in 0 .. get8(w, CUTS) {
+        if not fewer_turns(s, get8(w, CUTS) - 1 - i) { continue }
+        paste(w, g, goal)
+        if provable(s, g) { done = 1 if get8(w, FDEPTH) > 0 { write_reason(s) } break }
+    }
+    paste(w, RANGE, ranges)
+    set8(w, FACTS, n)
+    paste(w, g, goal)
+    if not done { s[5] = from_ }
+    return done
+}
+const WHOLE = 230400 const CONCLUSION = 235200     # a total, and a sum
+# Concludes what can be concluded about the name of cut i. 1 if that was something
+fn fewer_turns(s, i) {
+    w = s[0]
+    a = CUT + i * 160
+    if get8(w, a) < 31 { return 0 }
+    more = 0
+    for turn_ in 0 .. 6 { if next_one(s, get8(w, a + 8), turn_ & 1) { more = 1 } }
+    return more
+}
+# A slice only looks at the same bytes
+fn copy_of_bytes(b) { c = bytes(len(b)) paste(c, 0, b) return c }
+# Can the range of x end one earlier, above or below? Then this is written down and noted
+fn next_one(s, x, up) {
+    w = s[0]
+    r = RANGE + x * 32
+    copy(w, N1, r + 16 * up)
+    if get8(w, r) == get8(w, r + 16) and get8(w, r + 8) == get8(w, r + 24) { return 0 }
+    clear(w, TRY)
+    if up { minus(w, N2, LESS) add_name(w, TRY, x, LESS) add(w, N1, N1, LESS) } else { add_name(w, TRY, x, ONE) minus(w, N1, N1) add(w, N1, N1, LESS) }
+    add(w, TRY, TRY, N1)
+    copy_total(w, WHOLE, TRY)
+    if not provable(s, TRY) { return 0 }
+    keep(w, CONCLUSION, WHOLE)
+    put_byte(s, 250)
+    put_sum_bytes(s, CONCLUSION)
+    write_reason(s)
+    copy_total(w, TRY, WHOLE)
+    return note(s, TRY)
 }
 # An offset in a register can be larger than 2^64, or below 0, and count modulo 2^64: a number times 2^64 is taken away. Offsets that
 # went around once more or less than they seem to are those of numbers near 2^64, like -1

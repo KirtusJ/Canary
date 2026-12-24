@@ -124,6 +124,9 @@ fn factors(w, f, g, p) {
     b = get8(w, g)
     if a == b and get8(w, f + 8) == get8(w, g + 8) { small(w, p + 8, 1) small(w, p + 24, 1) return 1 }
     if get8(w, f + 8) != sar(a, 63) or get8(w, g + 8) != sar(b, 63) {
+        # One of them 1 or -1: the other is the factor, however large
+        if one_only(w, f) { small(w, p + 8, 1) size_of(w, p + 24, g) return 1 }
+        if one_only(w, g) { small(w, p + 24, 1) size_of(w, p + 8, f) return 1 }
         # Two multiples of 2^64, like those of a name that says how often a number went around
         if a != 0 or b != 0 { return 0 }
         a = get8(w, f + 8)
@@ -140,6 +143,8 @@ fn factors(w, f, g, p) {
     small(w, p + 24, b / x)
     return 1
 }
+fn one_only(w, a) { l = get8(w, a) return (l == 1 or l == -1) and get8(w, a + 8) == sar(l, 63) }
+fn size_of(w, d, a) { if negative(w, a) { return minus(w, d, a) } return copy(w, d, a) }
 # Is the total g shown, by ranges or with a reason? The path then stands in FPATH
 fn provable(s, g) {
     w = s[0]
