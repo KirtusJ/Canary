@@ -1,0 +1,716 @@
+# Pages 1 (from 1.5 on) and 3 of the rules: facts, reasons, cuts, registers, stack, memory, flags.
+# s is a list: 0 the block w, 1 the bytes of the module, 2 the lists of instructions, 3 the block before (3.6), others for whoever uses this.
+# Functions say 1 if all is well and 0 if the module is refused; WHY and WHERE then hold the reason. 2 means: this failed, and the rule goes on.
+# Before each question want(s, what) is called. A checker does nothing there. Whoever writes a module puts the answer into it.
+use number
+const SIZE = 262144
+# Sums for passing things on
+const S0 = 14464 const S1 = 14592 const S2 = 14720 const S3 = 14848 const S4 = 14976 const S5 = 15104 const S6 = 15232 const S7 = 15360
+const S8 = 15488 const S9 = 15616 const S10 = 15744 const S11 = 15872 const S12 = 16000 const S13 = 16128 const S14 = 16256
+# A register: 0 kind (0 up to, 1 sum, 2 door), 8 m or width or door, 16 clear or input, 32 the sum. 34 of them.
+const REGS = 24576 const REG = 160
+const FLAGS = 30208     # 0 kind (0 nothing, 1 comparison, 2 result), 8 w, 16 plain, signed or full, 24 register, 32 asked in this way (0, 1 equal, 2 without, 3 with a sign), 64 x, 192 y
+const CHOICE = 30592    # 0 condition, 16 v, 144 x, 272 y: 400 each
+const SLOT = 32256      # like a register, and 160 place, 168 size: 176 each
+const CUT = 37888       # 0 k, 8 name, 32 the sum: 160 each
+const PRODUCT = 43008   # quotient, divisor, product: 384 each
+const FACT = 55296
+const C = 88064 const D = 92704
+const RESULT = 97344    # what reading an expression gave: like a register
+const EX = 97536 const EY = 97600       # expressions: c, k1, r1, k2, r2, and at 40 the number of registers
+const NAMED = 97664     # 256 bytes for names of a link that stand for something
+const SAFE = 98304      # the ranges of the frame
+const LINKSUM = 106496  # what the names of a link stand for: 128 each, up to 139264
+const OWN = 139264 const OTHER = 143872     # contracts: see module.txt
+const EXAMPLE = 148480
+# Single numbers
+const NAMES = 148736 const FACTS = 148744 const SLOTS = 148752 const CUTS = 148760 const PRODUCTS = 148768 const CHOICES = 148776 const SP = 148784 const DEEP = 148792
+const POS = 148800 const END = 148808 const HERE = 148816 const WHY = 148824 const WHERE = 148832 const ARM = 148840 const NEEDS = 148848 const MARKS = 148856
+const FNAMES = 148864 const FFACTS = 148872 const FCUTS = 148880 const BEGAN = 148888 const ORDER = 148896 const BLOCKE = 148904 const BLOCKB = 148912 const FUN = 148920
+const LINK = 148928 const LINKS = 148936 const FROM = 148944 const TO = 148952 const BACK = 148960 const FIRST = 148968 const INPUTS = 148976 const TABLES = 148984
+const OFFSET = 148992 const BASE = 149000 const ELEMENT = 149008 const MODE = 149016 const NOTES = 149024 const CODE = 149032 const DATA = 149040 const DISTANCE = 149048
+const NEXT = 149056 const LONG = 149064 const DOORS = 149072 const FUNS = 149080 const TABS = 149088 const HEAD = 149096 const ANSWERS = 149104 const ALLLINKS = 149112
+const USED = 149120     # up to 16 numbers of constant tables, 8 bytes each
+const TT = 32 const UU = 33
+
+fn no(s, why) {
+    w = s[0]
+    if get8(w, WHY) == 0 { set8(w, WHY, why) set8(w, WHERE, get8(w, HERE)) }
+    return 0
+}
+# ---- reading from the module
+fn byte(s) {
+    w = s[0]
+    p = get8(w, POS)
+    if p >= get8(w, END) { no(s, 11) return -1 }
+    b = s[1]
+    set8(w, POS, p + 1)
+    return b[p]
+}
+fn raw(s, d) {
+    w = s[0]
+    b = s[1]
+    p = get8(w, POS)
+    e = get8(w, END)
+    l = 0
+    h = 0
+    k = 0
+    loop {
+        if p >= e or k > 126 { return no(s, 11) }
+        c = b[p]
+        p += 1
+        x = c & 127
+        if k < 64 { l = l | x << k if k > 57 { h = x >> 64 - k } } else { if k == 126 and x > 1 { return no(s, 12) } h = h | x << k - 64 }
+        if c < 128 { if x == 0 and k > 0 { return no(s, 12) } break }
+        k += 7
+    }
+    set8(w, POS, p)
+    set8(w, d, l)
+    set8(w, d + 8, h)
+    if h < 0 { return no(s, 12) }
+    return 1
+}
+fn natural(s, d) {
+    if not raw(s, d) { return 0 }
+    w = s[0]
+    if get8(w, d + 8) >= EDGE { return no(s, 12) }
+    return 1
+}
+# A small natural number, at most m, or -1
+fn count_of(s, m) {
+    if not natural(s, N8) { return -1 }
+    w = s[0]
+    v = get8(w, N8)
+    if get8(w, N8 + 8) != 0 or v < 0 or v > m { no(s, 13) return -1 }
+    return v
+}
+fn whole(s, d) {
+    if not raw(s, d) { return 0 }
+    w = s[0]
+    odd = get8(w, d) & 1
+    half(w, d, d, 1)
+    if odd { minus(w, d, d) add(w, d, d, LESS) }
+    if not inside(get8(w, d), get8(w, d + 8)) { return no(s, 12) }
+    return 1
+}
+# A sum in names below `names`
+fn read_sum(s, r, names) {
+    w = s[0]
+    n = byte(s)
+    if n < 0 { return 0 }
+    if n > 6 { return no(s, 12) }
+    set8(w, r, n)
+    set8(w, r + 8, 0)
+    if not whole(s, r + 16) { return 0 }
+    last = -1
+    for i in 0 .. n {
+        x = byte(s)
+        if x < 0 { return 0 }
+        if x <= last or x >= names { return no(s, 12) }
+        last = x
+        w[r + 8 + i] = x
+        if not whole(s, r + 32 + i * 16) { return 0 }
+        if none(w, r + 32 + i * 16) { return no(s, 12) }
+    }
+    return 1
+}
+# ---- names, facts, reasons
+# The places of two numbers: its ends. The name, or -1.
+fn new_name(s, low, high) {
+    w = s[0]
+    n = get8(w, NAMES)
+    if n >= 256 { no(s, 14) return -1 }
+    copy(w, RANGE + n * 32, low)
+    copy(w, RANGE + 16 + n * 32, high)
+    set8(w, NAMES, n + 1)
+    return n
+}
+fn name_sum(w, r, x) { set8(w, r, 1) set8(w, r + 8, 0) w[r + 8] = x set8(w, r + 16, 0) set8(w, r + 24, 0) set8(w, r + 32, 1) set8(w, r + 40, 0) }
+# To note the total t: 1.5
+fn note(s, t) {
+    w = s[0]
+    shrink(w, t)
+    if end(w, t, 0) { if not negative(w, N0) { return 1 } }
+    n = get8(w, t + 16)
+    one = -1
+    many = 0
+    for i in 0 .. n { x = w[t + 24 + i] if not none(w, t + 544 + x * 16) { one = x many += 1 } }
+    if many == 1 {
+        f = t + 544 + one * 16
+        l = get8(w, f)
+        h = get8(w, f + 8)
+        if l == 1 and h == 0 { minus(w, RANGE + one * 32, t) return 1 }
+        if l == -1 and h == -1 { copy(w, RANGE + 16 + one * 32, t) return 1 }
+    }
+    if many > 6 { return 1 }
+    n = get8(w, FACTS)
+    if n >= 256 { return no(s, 15) }
+    keep(w, FACT + n * 128, t)
+    set8(w, FACTS, n + 1)
+    return 1
+}
+fn by_ranges(w, t) { if end(w, t, 0) { return not negative(w, N0) } return 0 }
+# To show the total A: 1.6
+fn show(s) {
+    w = s[0]
+    shrink(w, A)
+    if by_ranges(w, A) { return 1 }
+    return because(s, 1)
+}
+# A reason for A is read. may: it may begin with conclusions
+fn because(s, may) {
+    w = s[0]
+    want(s, 1)
+    h = byte(s)
+    while h == 250 {
+        if not may { return no(s, 16) }
+        if not read_sum(s, S14, get8(w, NAMES)) { return 0 }
+        copy_total(w, G, A)
+        load_sum(w, A, S14)
+        shrink(w, A)
+        if not by_ranges(w, A) { if not because(s, 0) { return 0 } }
+        load_sum(w, A, S14)
+        if not note(s, A) { return 0 }
+        copy_total(w, A, G)
+        want(s, 2)
+        h = byte(s)
+    }
+    if h < 0 { return 0 }
+    n = get8(w, FACTS)
+    small(w, N7, 1)
+    clear(w, B)
+    if h < 240 {
+        if h >= n { return no(s, 16) }
+        copy_total(w, B, A)
+        if not add_sum(w, B, FACT + (n - 1 - h) * 128, LESS) { return no(s, 17) }
+        return enough(s)
+    }
+    m = h - 240
+    if h == 249 { m = byte(s) if not natural(s, N7) { return 0 } if none(w, N7) { return no(s, 16) } }
+    if m < 1 or m > 8 { return no(s, 16) }
+    copy_total(w, B, A)
+    if not times(w, B, N7) { return no(s, 17) }
+    for i in 0 .. m {
+        f = byte(s)
+        if f < 0 or f >= n { return no(s, 16) }
+        small(w, N8, -1)
+        if h == 249 { if not natural(s, N8) { return 0 } if none(w, N8) { return no(s, 16) } minus(w, N8, N8) }
+        if not add_sum(w, B, FACT + (n - 1 - f) * 128, N8) { return no(s, 17) }
+    }
+    return enough(s)
+}
+fn enough(s) {
+    w = s[0]
+    if not end(w, B, 0) { return no(s, 18) }
+    if not add(w, N0, N0, N7) { return no(s, 17) }
+    if negative(w, N0) or none(w, N0) { return no(s, 18) }
+    return 1
+}
+# a - b + the number at n, as total t
+fn gap(w, t, a, b) { load_sum(w, t, a) return add_sum(w, t, b, LESS) }
+fn show_gap(s, a, b, n) { w = s[0] if not gap(w, A, a, b) { return no(s, 17) } if not add(w, A, A, n) { return no(s, 17) } return show(s) }
+fn note_gap(s, a, b, n) { w = s[0] if not gap(w, A, a, b) { return no(s, 17) } if not add(w, A, A, n) { return no(s, 17) } return note(s, A) }
+
+# ---- to cut the sum x at bit k: 1.8. q comes as S12, r as S13
+fn cut(s, x, k) {
+    w = s[0]
+    clear(w, C)
+    clear(w, D)
+    half(w, D, x + 16, k)
+    rest(w, C, x + 16, k)
+    n = get8(w, x)
+    for i in 0 .. n {
+        a = x + 32 + i * 16
+        if twos(w, a) >= k { half(w, N0, a, k) add_name(w, D, w[x + 8 + i], N0) } else { add_name(w, C, w[x + 8 + i], a) }
+    }
+    if get8(w, C + 16) == 0 { keep(w, S12, D) keep(w, S13, C) return 1 }
+    sure = end(w, C, 0)
+    copy(w, N3, N0)
+    if sure { sure = end(w, C, 1) }
+    half(w, N3, N3, k)
+    half(w, N4, N0, k)
+    if sure and not less(w, N3, N4) and not less(w, N4, N3) {
+        if not add(w, D, D, N3) { return no(s, 17) }
+        power(w, N5, k)
+        if not mul(w, N5, N5, N3) { return no(s, 17) }
+        if not sub(w, C, C, N5) { return no(s, 17) }
+        keep(w, S12, D)
+        keep(w, S13, C)
+        return 1
+    }
+    keep(w, S11, C)
+    n = get8(w, CUTS)
+    q = -1
+    for i in 0 .. n { a = CUT + i * 160 if get8(w, a) == k { if same_sum(w, a + 32, S11) { q = get8(w, a + 8) break } } }
+    if q < 0 {
+        if not sure or get8(w, S11) > 5 { return 2 }
+        q = new_name(s, N3, N4)
+        if q < 0 { return 0 }
+        if n >= 32 { return no(s, 19) }
+        a = CUT + n * 160
+        set8(w, a, k)
+        set8(w, a + 8, q)
+        paste(w, a + 32, w[S11 : S11 + 128])
+        set8(w, CUTS, n + 1)
+        power(w, N5, k)
+        load_sum(w, A, S11)
+        minus(w, N6, N5)
+        add_name(w, A, q, N6)
+        if not note(s, A) { return 0 }
+        clear(w, A)
+        add_sum(w, A, S11, LESS)
+        ones(w, N6, k)
+        add(w, A, A, N6)
+        power(w, N5, k)
+        add_name(w, A, q, N5)
+        if not note(s, A) { return 0 }
+    }
+    power(w, N5, k)
+    minus(w, N6, N5)
+    add_name(w, D, q, ONE)
+    add_name(w, C, q, N6)
+    if not keep(w, S12, D) { return 2 }
+    if not keep(w, S13, C) { return 2 }
+    return 1
+}
+# from as N3 for w bits, with a sign or not
+fn from(w, k, signed) { if signed { power(w, N3, k - 1) minus(w, N3, N3) } else { set8(w, N3, 0) set8(w, N3 + 8, 0) } }
+# To make the sum x exact at k bits: 1.9. The answer comes as S10
+fn exact(s, x, k, signed) {
+    w = s[0]
+    load_sum(w, C, x)
+    reduce(w, C, k)
+    keep(w, S9, C)
+    from(w, k, signed)
+    if end(w, C, 0) {
+        sub(w, N4, N0, N3)
+        half(w, N4, N4, k)
+        if end(w, C, 1) {
+            sub(w, N5, N0, N3)
+            half(w, N5, N5, k)
+            if get8(w, N4) == get8(w, N5) and get8(w, N4 + 8) == get8(w, N5 + 8) {
+                power(w, N5, k)
+                if not mul(w, N5, N5, N4) { return no(s, 17) }
+                if not sub(w, C, C, N5) { return no(s, 17) }
+                keep(w, S10, C)
+                return 1
+            }
+        }
+    }
+    set8(w, LONG, k * 2 + signed)
+    want(s, 3)
+    how = byte(s)
+    if how < 0 { return 0 }
+    if how > 2 { return no(s, 20) }
+    from(w, k, signed)
+    if how == 0 {
+        paste(w, S8, w[S9 : S9 + 128])
+        if not sub(w, S8 + 16, S8 + 16, N3) { return no(s, 17) }
+        r = cut(s, S8, k)
+        if r != 1 { return r }
+        paste(w, S10, w[S13 : S13 + 128])
+        from(w, k, signed)
+        add(w, S10 + 16, S10 + 16, N3)
+        return 1
+    }
+    paste(w, S10, w[S9 : S9 + 128])
+    if how == 2 {
+        if not read_sum(s, S8, get8(w, NAMES)) { return 0 }
+        load_sum(w, C, S9)
+        power(w, N5, k)
+        minus(w, N5, N5)
+        if not add_sum(w, C, S8, N5) { return no(s, 17) }
+        if not keep(w, S10, C) { return no(s, 21) }
+    }
+    load_sum(w, A, S10)
+    from(w, k, signed)
+    sub(w, A, A, N3)
+    if not show(s) { return 0 }
+    clear(w, A)
+    add_sum(w, A, S10, LESS)
+    from(w, k, signed)
+    ones(w, N4, k)
+    add(w, N4, N4, N3)
+    add(w, A, A, N4)
+    return show(s)
+}
+
+# ---- registers: 3.2. r is the place of a record
+fn up_to(w, r, m) { set8(w, r, 0) set8(w, r + 8, m) set8(w, r + 16, 0) }
+fn all_ones(k) { if k > 63 { return -1 } return (1 << k) - 1 }
+fn lower64(a, b) { if below64(a, b) { return a } return b }
+# The record r holds the sum x at k bits, clear or not
+fn hold(w, r, x, how) {
+    k = how & 127
+    clean = how >> 7
+    load_sum(w, C, x)
+    reduce(w, C, k)
+    set8(w, r, 1)
+    set8(w, r + 8, k)
+    set8(w, r + 16, 0)
+    keep(w, r + 32, C)
+    if clean and k < 64 { if within(w, C, k) { set8(w, r + 8, 64) } else { set8(w, r + 16, 1) } }
+}
+# The total t is within 0 to 2^k - 1. Afterwards N3 and N4 are its ends.
+fn within(w, t, k) {
+    if not end(w, t, 0) { return 0 }
+    if negative(w, N0) { return 0 }
+    copy(w, N3, N0)
+    if not end(w, t, 1) { return 0 }
+    copy(w, N4, N0)
+    half(w, N5, N0, k)
+    return none(w, N5)
+}
+fn reg(d) { return REGS + d * REG }
+# A register has been written: the flags may have been about it, and the stack pointer has to stay one
+fn wrote(s, d) {
+    w = s[0]
+    if get8(w, FLAGS) == 2 { if get8(w, FLAGS + 24) == d { set8(w, FLAGS, 0) } }
+    if d == 31 or d == 4 { if d == 4 + 27 * get8(w, ARM) { return moved(s) } }
+    return 1
+}
+fn moved(s) {
+    w = s[0]
+    r = reg(4 + 27 * get8(w, ARM))
+    if get8(w, r) != 1 or get8(w, r + 8) != 64 { return no(s, 30) }
+    if get8(w, r + 32) != 1 or w[r + 40] != 0 or get8(w, r + 64) != 1 or get8(w, r + 72) != 0 { return no(s, 30) }
+    f = get8(w, r + 48)
+    if f > 0 or f < -0x40000000 or (f & 7 + 8 * get8(w, ARM)) != 0 { return no(s, 30) }
+    set8(w, SP, f)
+    if -f > get8(w, DEEP) { set8(w, DEEP, -f) }
+    forget(w, -0x7fffffffffff, f + 0x7fffffffffff)
+    return 1
+}
+# All values on the stack that share a byte with n bytes from f on
+fn forget(w, f, n) {
+    c = get8(w, SLOTS)
+    k = 0
+    for i in 0 .. c {
+        a = SLOT + i * 176
+        p = get8(w, a + 160)
+        if p < f + n and f < p + get8(w, a + 168) { continue }
+        if k < i { paste(w, SLOT + k * 176, w[a : a + 176]) }
+        k += 1
+    }
+    set8(w, SLOTS, k)
+}
+fn put_up_to(s, d, m) { up_to(s[0], reg(d), m) return wrote(s, d) }
+fn put_sum(s, d, x, how) { hold(s[0], reg(d), x, how) return wrote(s, d) }
+
+# ---- expressions: 3.3
+fn number_x(w, e, c) { set8(w, e, c) set8(w, e + 8, 0) set8(w, e + 24, 0) set8(w, e + 40, 0) }
+fn register_x(w, e, r) { set8(w, e, 0) set8(w, e + 8, 1) set8(w, e + 16, r) set8(w, e + 24, 0) set8(w, e + 40, 1) }
+fn more_x(w, e, k, r) {
+    if k == 0 { return 0 }
+    if get8(w, e + 40) == 0 { set8(w, e + 8, k) set8(w, e + 16, r) set8(w, e + 40, 1) } else { set8(w, e + 24, k) set8(w, e + 32, r) set8(w, e + 40, 2) }
+}
+# Its only register, if it is just that, or -1
+fn just(w, e) { if get8(w, e + 40) == 1 { if get8(w, e) == 0 and get8(w, e + 8) == 1 { return get8(w, e + 16) } } return -1 }
+fn is_number(w, e) { return get8(w, e + 40) == 0 }
+fn holds_sum(w, d) { return get8(w, reg(d)) == 1 }
+fn biggest(w, r) { if get8(w, r) == 0 { return get8(w, r + 8) } return -1 }
+fn value(s, e, k) {
+    w = s[0]
+    n = get8(w, e + 40)
+    r = RESULT
+    if n == 0 { number_sum(w, S14) small(w, S14 + 16, get8(w, e)) hold(w, r, S14, k) set8(w, r + 8, k) return 1 }
+    open = 0
+    for i in 0 .. n { if not holds_sum(w, get8(w, e + 16 + i * 16)) { open += 1 } }
+    if open == n {
+        # 3.3, step 2
+        small(w, N0, get8(w, e))
+        wide = get8(w, e) < 0
+        for i in 0 .. n {
+            f = get8(w, e + 8 + i * 16)
+            if f < 0 { wide = 1 }
+            small(w, N1, f)
+            plain(w, N2, biggest(w, reg(get8(w, e + 16 + i * 16))))
+            if not mul(w, N1, N1, N2) { wide = 1 break }
+            if not add(w, N0, N0, N1) { wide = 1 break }
+        }
+        if not wide { half(w, N1, N0, k) if not none(w, N1) { wide = 1 } }
+        if wide { up_to(w, r, all_ones(k)) return 1 }
+    }
+    wide = k
+    for i in 0 .. n {
+        a = reg(get8(w, e + 16 + i * 16))
+        if get8(w, a) != 1 {
+            plain(w, N1, biggest(w, a))
+            x = new_name(s, ZERO, N1)
+            if x < 0 { return 0 }
+            name_sum(w, S14, x)
+            hold(w, a, S14, 64)
+        }
+        if get8(w, a + 16) == 0 and get8(w, a + 8) < wide { wide = get8(w, a + 8) }
+    }
+    for i in 0 .. n {
+        a = reg(get8(w, e + 16 + i * 16))
+        x = get8(w, a + 8)
+        if get8(w, a + 16) == 0 or x >= wide { continue }
+        f = exact(s, a + 32, x, 0)
+        if f == 0 { return 0 }
+        if f == 2 { ones(w, N1, x) x = new_name(s, ZERO, N1) if x < 0 { return 0 } name_sum(w, S10, x) }
+        hold(w, a, S10, 64)
+    }
+    clear(w, C)
+    small(w, C, get8(w, e))
+    for i in 0 .. n {
+        small(w, N8, get8(w, e + 8 + i * 16))
+        if not add_sum(w, C, reg(get8(w, e + 16 + i * 16)) + 32, N8) { return no(s, 17) }
+    }
+    reduce(w, C, wide)
+    if not keep(w, r + 32, C) { up_to(w, r, all_ones(k)) return 1 }
+    set8(w, r, 1)
+    set8(w, r + 8, wide)
+    set8(w, r + 16, 0)
+    return 1
+}
+# Did it give a sum with all k bits?
+fn gave(w, k) { return get8(w, RESULT) == 1 and get8(w, RESULT + 8) == k }
+# The size of a register or number at k bits, counted from 0 to 2^64 - 1
+fn size(w, e, k) {
+    m = all_ones(k)
+    if is_number(w, e) { return get8(w, e) & m }
+    r = just(w, e)
+    if r < 0 { return m }
+    r = reg(r)
+    if get8(w, r) != 1 { return lower64(biggest(w, r), m) }
+    if get8(w, r + 8) < k { return m }
+    load_sum(w, C, r + 32)
+    reduce(w, C, k)
+    if within(w, C, k) { return get8(w, N4) }
+    return m
+}
+
+# ---- memory: 3.4. The address is EX. Says 1 for a place on the stack (OFFSET), 3 for other memory: BASE, MODE, ELEMENT, the offset as total D
+# how: 0 read, 1 write, 2 shared
+fn reach(s, n, how, z) {
+    w = s[0]
+    if not value(s, EX, 64) { return 0 }
+    if not gave(w, 64) { return no(s, 31) }
+    x = RESULT + 32
+    names = get8(w, x)
+    eight = 8 - 8 * get8(w, ARM)
+    sp = get8(w, SP)
+    if names == 1 { if w[x + 8] == 0 and get8(w, x + 32) == 1 and get8(w, x + 40) == 0 {
+        f = get8(w, x + 16)
+        low = -(get8(w, BLOCKE) + get8(w, BLOCKB) + eight)
+        if get8(w, BLOCKB) == 0 or f >= low + get8(w, BLOCKB) or f + n <= low {
+            if how == 2 { return no(s, 32) }
+            if f < sp or f > 0x40000000 { return no(s, 33) }
+            top = 0
+            if how == 0 { top = eight }
+            if f + n > top { return no(s, 33) }
+            if (f + eight) % z != 0 { return no(s, 34) }
+            set8(w, OFFSET, f)
+            return 1
+        }
+    } }
+    if not base(s, x) { return 0 }
+    mode = get8(w, MODE)
+    if how > 0 and mode != 17 and mode != 18 { return no(s, 32) }
+    if how == 2 and mode != 18 { return no(s, 32) }
+    if mode == 18 { if n > 8 { return no(s, 32) } if z < n { z = n } }
+    small(w, S5 + 16, n)
+    number_sum(w, S5)
+    if not inside_of(s, S5) { return 0 }
+    if z > 1 { if get8(w, ELEMENT) < z or not multiple(w, D, z) { return no(s, 34) } }
+    return 3
+}
+# All numbers of the total are multiples of z
+fn multiple(w, t, z) {
+    z -= 1
+    if (get8(w, t) & z) != 0 { return 0 }
+    n = get8(w, t + 16)
+    for i in 0 .. n { if (get8(w, t + 544 + w[t + 24 + i] * 16) & z) != 0 { return 0 } }
+    return 1
+}
+# 3.4, steps 3 and 4. The bytes of the memory come as S6, the offset as D. ELEMENT is what it begins at a multiple of
+fn base(s, x) {
+    w = s[0]
+    n = get8(w, x)
+    kept = 7 + 6 * get8(w, ARM)
+    inputs = get8(w, INPUTS)
+    found = -1
+    for i in 0 .. n {
+        if get8(w, x + 32 + i * 16) != 1 or get8(w, x + 40 + i * 16) != 0 { continue }
+        b = w[x + 8 + i]
+        if b > 0 { if b < kept or b >= kept + inputs + get8(w, TABLES) { continue }
+            if b < kept + inputs { if get8(w, OWN + (b - kept) * 288) & 48 == 0 { continue } } }
+        if found >= 0 { return no(s, 31) }
+        found = b
+    }
+    if found < 0 { return no(s, 31) }
+    set8(w, BASE, found)
+    load_sum(w, D, x)
+    add_name(w, D, found, LESS)
+    number_sum(w, S6)
+    if found == 0 {
+        b = get8(w, BLOCKB)
+        low = -(get8(w, BLOCKE) + b + 8 - 8 * get8(w, ARM))
+        if b == 0 or get8(w, SP) > low { return no(s, 33) }
+        small(w, N1, -low)
+        add(w, D, D, N1)
+        small(w, S6 + 16, b)
+        set8(w, MODE, 17)
+        set8(w, ELEMENT, 16)
+        return 1
+    }
+    found -= kept
+    if found >= inputs {
+        t = get8(w, HEAD) + get8(w, USED + (found - inputs) * 8) * 24
+        f = s[1]
+        small(w, S6 + 16, get4(f, t + 4) * get4(f, t + 16))
+        set8(w, MODE, 16)
+        set8(w, ELEMENT, 64)
+        return 1
+    }
+    c = OWN + found * 288
+    set8(w, MODE, get8(w, c))
+    set8(w, ELEMENT, get8(w, c + 8))
+    if get8(w, c) == 32 { small(w, S6 + 16, get8(w, c + 16) * 8) return 1 }
+    small(w, N1, get8(w, c + 8))
+    clear(w, C)
+    if not add_sum(w, C, c + 32, N1) { return no(s, 17) }
+    keep(w, S6, C)
+    return 1
+}
+# 3.4, step 6, for the sum of bytes x: the offset D and S6 - D - x, and with it 5.6, step 3
+fn inside_of(s, x) {
+    w = s[0]
+    ok = by_ranges(w, D)
+    if ok { rest_of(w, x) ok = by_ranges(w, A) }
+    if not ok {
+        want(s, 4)
+        how = byte(s)
+        if how < 0 { return 0 }
+        if how > 1 { return no(s, 22) }
+        if how == 1 {
+            if not read_sum(s, S7, get8(w, NAMES)) { return 0 }
+            power(w, N1, 64)
+            minus(w, N1, N1)
+            if not add_sum(w, D, S7, N1) { return no(s, 17) }
+        }
+        copy_total(w, A, D)
+        if not show(s) { return 0 }
+        rest_of(w, x)
+        if not show(s) { return 0 }
+    }
+    return 1
+}
+fn rest_of(w, x) { copy_total(w, A, D) times(w, A, LESS) add_sum(w, A, S6, ONE) add_sum(w, A, x, LESS) }
+
+# ---- flags: 3.5. Conditions: 0 equal, 1 not equal, 2 below, 3 above or equal, 4 below or equal, 5 above, 6 less, 7 greater or equal,
+# 8 less or equal, 9 greater, 10 minus, 11 plus, 12 unknown
+fn flags_none(s) { w = s[0] set8(w, FLAGS, 0) set8(w, CHOICES, 0) return 1 }
+fn opposite(c) { if c == 12 { return 12 } return c ^ 1 }
+# 1 if the flags can be asked for c, 2 if nothing is learned, 0 if refused
+fn ask(s, c) {
+    w = s[0]
+    k = get8(w, FLAGS + 8)
+    if get8(w, FLAGS) == 2 {
+        register_x(w, EY, get8(w, FLAGS + 24))
+        if not value(s, EY, k) { return 0 }
+        if not gave(w, k) { set8(w, FLAGS, 0) return 2 }
+        paste(w, FLAGS + 64, w[RESULT + 32 : RESULT + 160])
+        number_sum(w, FLAGS + 192)
+        small(w, FLAGS + 208, 0)
+        set8(w, FLAGS, 1)
+        set8(w, FLAGS + 32, 0)
+    }
+    if get8(w, FLAGS) == 0 or c == 12 { return 2 }
+    full = get8(w, FLAGS + 16)      # 0 plain, 1 signed, 2 full
+    if full < 2 and c > 1 and c < 6 or full < 1 and c > 5 and c < 10 { return 2 }
+    if c > 9 { if get8(w, FLAGS + 192) != 0 or not none(w, FLAGS + 208) { return 2 } }
+    way = 1
+    if c > 1 { way = 2 }
+    if c > 5 { way = 3 }
+    if get8(w, FLAGS + 32) == way { return 1 }
+    signed = way == 3
+    if way == 1 {
+        if in_range(w, FLAGS + 64, k * 2) and in_range(w, FLAGS + 192, k * 2) or in_range(w, FLAGS + 64, k * 2 + 1) and in_range(w, FLAGS + 192, k * 2 + 1) {
+            for i in 0 .. 2 { load_sum(w, C, FLAGS + 64 + i * 128) reduce(w, C, k) keep(w, FLAGS + 64 + i * 128, C) }
+            set8(w, FLAGS + 32, 1)
+            return 1
+        }
+    }
+    for i in 0 .. 2 {
+        r = exact(s, FLAGS + 64 + i * 128, k, signed)
+        if r == 0 { return 0 }
+        if r == 2 { set8(w, FLAGS, 0) return 2 }
+        paste(w, FLAGS + 64 + i * 128, w[S10 : S10 + 128])
+    }
+    set8(w, FLAGS + 32, way)
+    return 1
+}
+# Reduced to k bits it is within the range of such numbers. how: 2 * k + 1 if with a sign
+fn in_range(w, x, how) {
+    k = how >> 1
+    load_sum(w, C, x)
+    reduce(w, C, k)
+    from(w, k, how & 1)
+    if not end(w, C, 0) { return 0 }
+    if less(w, N0, N3) { return 0 }
+    if not end(w, C, 1) { return 0 }
+    sub(w, N0, N0, N3)
+    half(w, N0, N0, k)
+    return none(w, N0)
+}
+# What is learned if c holds, noted
+fn learn(s, c) {
+    w = s[0]
+    x = FLAGS + 64
+    y = FLAGS + 192
+    o = c
+    if c > 5 and c < 10 { o = c - 4 }
+    if o == 0 { if not note_gap(s, x, y, ZERO) { return 0 } if not note_gap(s, y, x, ZERO) { return 0 } }
+    if o == 1 { if not differ(s, x, y) { return 0 } }
+    if o == 2 { if not note_gap(s, y, x, LESS) { return 0 } }
+    if o == 3 { if not note_gap(s, x, y, ZERO) { return 0 } }
+    if o == 4 { if not note_gap(s, y, x, ZERO) { return 0 } }
+    if o == 5 { if not note_gap(s, x, y, LESS) { return 0 } }
+    if o == 10 { if not note_gap(s, y, x, LESS) { return 0 } }
+    if o == 11 { if not note_gap(s, x, y, ZERO) { return 0 } }
+    n = get8(w, CHOICES)
+    for i in 0 .. n {
+        a = CHOICE + i * 400
+        o = get8(w, a)
+        if o == c { x = a + 144 } else { if opposite(o) != c { continue } x = a + 272 }
+        if not note_gap(s, a + 16, x, ZERO) { return 0 }
+        if not note_gap(s, x, a + 16, ZERO) { return 0 }
+    }
+    return 1
+}
+fn differ(s, x, y) {
+    w = s[0]
+    gap(w, A, x, y)
+    if by_ranges(w, A) { return note_gap(s, x, y, LESS) }
+    gap(w, A, y, x)
+    if by_ranges(w, A) { return note_gap(s, y, x, LESS) }
+    want(s, 5)
+    how = byte(s)
+    if how < 0 { return 0 }
+    if how == 0 { return 1 }
+    if how > 2 { return no(s, 23) }
+    if how == 2 { how = x x = y y = how }
+    if not show_gap(s, x, y, ZERO) { return 0 }
+    return note_gap(s, x, y, LESS)
+}
+# ---- as it was before: 3.6. Only what can change without being behind a count
+fn save(s) {
+    w = s[0]
+    b = s[3]
+    paste(b, 0, w[RANGE : RANGE + get8(w, NAMES) * 32])
+    paste(b, 8192, w[REGS : CHOICE])
+    paste(b, 16384, w[CHOICE : CHOICE + 1600])
+    paste(b, 18432, w[NAMES : POS])
+}
+fn restore(s) {
+    w = s[0]
+    b = s[3]
+    paste(w, NAMES, b[18432 : 18432 + POS - NAMES])
+    paste(w, RANGE, b[0 : get8(w, NAMES) * 32])
+    paste(w, REGS, b[8192 : 8192 + CHOICE - REGS])
+    paste(w, CHOICE, b[16384 : 17984])
+    return 1
+}

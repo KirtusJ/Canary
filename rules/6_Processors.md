@@ -2,7 +2,7 @@
 
 Which instructions exist, and which bits and bytes belong to them, stands in two lists: [x86-64.txt](x86-64.txt) and [arm64.txt](arm64.txt). They are part of the rules. This page says how to read them, and which steps the last word of a line means. What is not in a list, or breaks a condition, is refused.
 
-`w` is the width of an operation, `D`, `a`, `b`, `t`, `u` are explained below. A step without a width has the width w. Steps end when one of them ends the way.
+`result` with nothing behind it is plain. `w` is the width of an operation, `D`, `a`, `b`, `t`, `u` are explained below. A step without a width has the width w. Steps end when one of them ends the way.
 
 # x86-64
 
@@ -162,7 +162,7 @@ d is bits 0 to 4, n bits 5 to 9, m bits 16 to 20. w is 64 if bit 31 is 1, otherw
 | ADD | y is m moved. As ADDI with n and y; no sp. S = 1, o = 0: `set d = n + y, w` · `result d`. (`result u` if d is 31) |
 | ADDX | k = bits 10 to 12, at most 4. y is m widened, times 2^k. n or sp; d or sp if S = 0. S = 1, o = 0: as in ADD |
 | LOGICI | b is the pattern of N (bit 22), r (16 to 21), s (10 to 15), see below. As LOGIC with b; S = 0: d or sp |
-| LOGIC | y is m moved. If bit 21 is 1, y is −1 − y. Unless y is a number or just a register: `set t = y, w`, and y is t. By bits 29, 30: 0 `and d = n, y` · 1 `or d = n, y` · 2 `xor d = n, y` · 3 `and d = n, y` · `result d` full. If n is 31 and the operation 1 or 2, instead of all this `set d = y, w`, with y as the expression |
+| LOGIC | y is m moved. If bit 21 is 1, y is −1 − y. Unless y is a number or just a register: `set t = y, w`, and y is t. By bits 29, 30: 0 `and d = n, y` · 1 `or d = n, y` · 2 `xor d = n, y` · 3 `and d = n, y` · `result d` signed. If n is 31 and the operation 1 or 2, instead of all this `set d = y, w`, with y as the expression |
 | MOVE | v = bits 5 to 20, s = 16 times bits 21, 22, s < w. By bits 29, 30: 0: `set d = −1 − v·2^s, w`. 2: `set d = v·2^s, w`. 3: `set u = d, 64` · then if u holds a number, `set d =` that number with bits s to s + 15 replaced by v `, w`; otherwise `some d ≤ 2^w − 1`. 1: refused |
 | FIELD | r = bits 16 to 21, s = bits 10 to 15, both below w; bit 22 equals bit 31; else refused. By bits 29, 30: **2**, without sign: s = w − 1: r = 0: `set d = n, w`, else `shr d = n, r`. Else s ≥ r: `set u = n, s + 1` · r = 0: `set d = u, 64`, else `shr d = u, r (64)`. Else s + 1 = r: `set d = 2^(w−r)·n, w`. Else `set u = n, s + 1` · `set d = 2^(w−r)·u, w`. **0**, with sign: s = w − 1: r = 0: `set d = n, w`, else `sar d = n, r`. Else `sign u = n, s + 1 (64)` · s ≥ r: if r > 0 `sar u = u, r (64)` · `set d = u, w`. s < r: `set d = 2^(w−r)·u, w`. **1**: `some d ≤ 2^w − 1`. 3: refused |
 | CARRY | `some d ≤ 2^w − 1`; bit 29: lost |

@@ -1,0 +1,593 @@
+# Page 6 of the rules, x86-64: from the bytes of an instruction to steps.
+use walk
+const EM = 163456       # the address, as an expression
+const XW = 163584 const XA = 163592 const XB = 163600 const XC = 163608 const XI = 163616 const XE = 163624 const XS = 163632 const XO = 163640 const XM = 163648 const XF = 163656
+const XSIZE = 163664 const XK = 163672 const XREX = 163680 const XZ = 163688 const XP = 163696
+const RAX = 0 const RDX = 2 const RSP = 4 const RBP = 5
+data CC = 0c 0c 02 03 00 01 04 05 0a 0b 0c 0c 06 07 08 09
+
+fn signed(b, at, n) {
+    if n == 1 { v = b[at] return v - 2 * (v & 128) }
+    if n == 2 { v = get2(b, at) return v - 2 * (v & 0x8000) }
+    if n == 4 { v = get4(b, at) return v - 2 * (v & 0x80000000) }
+    return get8(b, at)
+}
+# Gives the place behind the instruction, or 0
+fn x86_instruction(s, at) {
+    w = s[0]
+    if not x86_read(s, at) { return no(s, 80) }
+    e = get8(w, XE)
+    if e > get8(w, NEXT) { return no(s, 81) }
+    k = get8(w, XF)
+    if k { set8(w, NEEDS, get8(w, NEEDS) | k) }
+    if not x86_steps(s) { return no(s, 80) }
+    return e
+}
+# The module is long enough behind the code: its notes and its last 32 bytes
+fn x86_read(s, at) {
+    w = s[0]
+    b = s[1]
+    p = get8(w, CODE) + at
+    start = p
+    key = 0
+    pre = 0
+    loop {
+        c = b[p]
+        p += 1
+        if c == 0x66 { if pre & 1 { key = key | 0x4000000 } pre = pre | 1 continue }
+        if c == 0xf3 or c == 0xf2 { if pre > 1 { return 0 } pre = pre | (2 + (c == 0xf2)) << 1 continue }
+        if c == 0xf0 { if key & 0x80000 { return 0 } key = key | 0x80000 continue }
+        if c != 0x2e { break }
+        key = key | 0x4000000
+        if p - start > 15 { return 0 }
+    }
+    set8(w, XP, p)
+    if c == 0xc4 or c == 0xc5 {
+        if pre or key { return 0 }
+        key = x86_vex(w, b, c)
+    } else { key = x86_plain(w, b, c * 8 + pre, key) }
+    if key < 0 { return 0 }
+    p = get8(w, XP)
+    # the lines for this opcode
+    t = s[2]
+    q = key & 255 | (key >> 12 & 3) << 8
+    i = get4(t, 0) + q * 2
+    n = get2(t, i + 2)
+    i = get2(t, i)
+    if i == n { return 0 }
+    r = get4(t, 4) + i * 12
+    c = t[r + 8]
+    set8(w, XM, 0xc0)
+    if (c & 7) - 1 < 2 and c & 7 != 0 or (c >> 3 & 7) - 1 < 2 and c >> 3 & 7 != 0 {
+        c = b[p]
+        p += 1
+        set8(w, XM, c)
+        key = key | (c >> 3 & 7) << 8 | (c & 7) << 21
+        if c < 0xc0 { key = key | 0x800 }
+    }
+    while i < n { if (key ^ get4(t, r)) & get4(t, r + 4) & 0x7ffffff == 0 { break } i += 1 r += 12 }
+    if i == n { return 0 }
+    set8(w, XP, p)
+    if not x86_address(s) { return 0 }
+    return x86_rest(s, key, r, start)
+}
+fn x86_vex(w, b, c) {
+    p = get8(w, XP)
+    v = b[p]
+    p += 1
+    rex = 0x40 | (v ^ 128) >> 5 & 4
+    map = 1
+    if c == 0xc4 {
+        map = v & 31
+        rex = rex | (v ^ 0x60) >> 5 & 3
+        v = b[p]
+        p += 1
+        if v > 127 { rex = rex | 8 }
+    }
+    if map < 1 or map > 3 { return -1 }
+    third = (v ^ 0x78) >> 3 & 15
+    set8(w, XC, third)
+    set8(w, XREX, rex)
+    set8(w, XP, p + 1)
+    key = 0x10000 | (v >> 2 & 1) << 18 | map << 12 | (v & 3) << 14 | b[p]
+    if third != 0 { key = key | 0x100000 }
+    if rex & 8 { key = key | 0x20000 }
+    return key
+}
+# c: the first byte times 8, and the prefixes: 1 66, 4 f3, 6 f2
+fn x86_plain(w, b, c, key) {
+    p = get8(w, XP)
+    pre = c & 7
+    c = c >> 3
+    if pre > 4 and pre & 1 or pre == 5 { return -1 }
+    set8(w, XC, 15)
+    rex = 0
+    if c & 0xf0 == 0x40 {
+        rex = c
+        key = key | 0x2000000 | (c & 1) << 24 | (c >> 3 & 1) << 17
+        c = b[p]
+        p += 1
+    }
+    set8(w, XREX, rex)
+    map = 0
+    if c == 15 {
+        c = b[p]
+        p += 1
+        map = 1
+        if c == 0x38 or c == 0x3a { map = 2 + (c == 0x3a) c = b[p] p += 1 }
+    }
+    set8(w, XP, p)
+    if pre > 1 { pre = pre >> 1 }
+    return key | map << 12 | pre << 14 | c
+}
+# The address of an operand in memory, into EM. Its place in the data waits for the end of the instruction in XZ
+fn x86_address(s) {
+    w = s[0]
+    b = s[1]
+    p = get8(w, XP)
+    m = get8(w, XM)
+    rex = get8(w, XREX)
+    set8(w, XZ, 0)
+    number_x(w, EM, 0)
+    if m >= 0xc0 { return 1 }
+    base_ = m & 7 | (rex & 1) << 3
+    n = 0
+    index_ = -1
+    if m & 7 == 4 {
+        c = b[p]
+        p += 1
+        index_ = c >> 3 & 7 | (rex & 2) << 2
+        if index_ == 4 { index_ = -1 }
+        base_ = c & 7 | (rex & 1) << 3
+        if c & 7 == 5 and m < 0x40 { base_ = -1 n = 4 if index_ < 0 { return 0 } }
+    } else { if m & 0xc7 == 5 { base_ = -1 n = 4 set8(w, XZ, 1) } }
+    if base_ >= 0 { more_x(w, EM, 1, base_) }
+    if index_ >= 0 { more_x(w, EM, 1 << (c >> 6), index_) }
+    if m >> 6 == 1 { n = 1 }
+    if m >> 6 == 2 { n = 4 }
+    if n { set8(w, EM, signed(b, p, n)) }
+    set8(w, XP, p + n)
+    return 1
+}
+data BYTES_OF = 01 02 04 08 10 20 10 08 04 08
+fn x86_rest(s, key, r, start) {
+    w = s[0]
+    b = s[1]
+    t = s[2]
+    p = get8(w, XP)
+    c = t[r + 10]
+    wide = key >> 17 & 1
+    long_ = key >> 18 & 1
+    y = 32 << wide
+    z = y
+    if key & 0xc000 == 0x4000 and not wide { z = 16 }
+    g = y
+    k = c & 31
+    n = 0
+    if k == 0 { g = 8 }
+    if k == 3 { g = 64 }
+    if k == 11 { g = z }
+    if k == 10 { g = z if key & 1 == 0 { g = 8 } }
+    if k > 15 {
+        k -= 16
+        n = BYTES_OF[k]
+        if not long_ and k > 4 { n = n >> 1 if k == 9 { n = 8 } }
+        if long_ and k == 9 { n = 32 }
+    }
+    set8(w, XW, g)
+    set8(w, XSIZE, n)
+    set8(w, XS, c)
+    op = t[r + 8]
+    k = op >> 6
+    if k == 2 { if g == 8 { k = 1 } else { if g > 16 { k = 4 } } } else { if k == 3 { k = 4 << wide } }
+    set8(w, XI, 0)
+    if k { set8(w, XI, signed(b, p, k)) p += k }
+    f = t[r + 11]
+    k = f >> 4
+    v = get8(w, XI) & 255
+    if k == 1 and v > 7 or k == 2 and v > 31 or k == 3 and v > 15 or k == 4 and v & 15 != 0 { return 0 }
+    if p - start > 15 { return 0 }
+    k = f & 15
+    if key & 0x10000 { k = k & 12 | 2 }
+    set8(w, XF, k)
+    set8(w, XE, p - get8(w, CODE))
+    set8(w, XO, key)
+    # how the meaning is chosen
+    k = 0
+    if get4(t, r + 4) & 0x10000000 { k = key >> 3 & 7 }
+    if get4(t, r + 4) & 0x20000000 { k = key >> 8 & 7 }
+    set8(w, XK, t[r + 9] * 8 + k)
+    # a one-byte operand may be ah to bh
+    n = 0
+    if get8(w, XREX) == 0 and get8(w, XS) & 16 == 0 {
+        if g == 8 { n = 3 }
+        if g > 8 and get8(w, XS) >> 5 == 1 { n = 2 }
+    }
+    v = x86_operand(w, op & 7, n & 1)
+    if v < -9 { return 0 }
+    set8(w, XA, v)
+    v = x86_operand(w, op >> 3 & 7, n >> 1)
+    if v < -9 { return 0 }
+    set8(w, XB, v)
+    if op >> 3 & 7 == 6 { set8(w, XI, 1) }
+    return 1
+}
+# A register from 0 on, -1 memory, -2 the number, -3 cl, -4 nothing, -10 refused. high: 4 to 7 would be ah to bh
+fn x86_operand(w, k, high) {
+    rex = get8(w, XREX)
+    m = get8(w, XM)
+    v = -4
+    if k == 1 { v = m >> 3 & 7 | (rex & 4) << 1 }
+    if k == 2 { if m < 0xc0 { return -1 } v = m & 7 | (rex & 1) << 3 }
+    if k == 3 { v = get8(w, XO) & 7 | (rex & 1) << 3 }
+    if k == 4 { return 0 }
+    if k == 5 { return get8(w, XC) }
+    if k == 6 { return -2 }
+    if k == 7 { return -3 }
+    if k == 0 { return -2 }
+    if high and v > 3 { return -10 }
+    return v
+}
+# The address as EX. 0 if it is a place in the data that is none
+fn x86_at(s) {
+    w = s[0]
+    paste(w, EX, w[EM : EM + 48])
+    if get8(w, XZ) { return data_place(s, get8(w, XE) + get8(w, EM)) }
+    return 1
+}
+# An address made from a place: 6.4. It becomes register t, and EX is t
+fn data_place(s, p) {
+    w = s[0]
+    b = s[1]
+    p -= get8(w, DISTANCE)
+    n = get8(w, TABLES)
+    for i in 0 .. n {
+        r = get8(w, HEAD) + get8(w, USED + i * 8) * 24
+        a = get4(b, r)
+        if p >= a and p < a + get4(b, r + 4) * get4(b, r + 16) {
+            name_sum(w, S0, 7 + 6 * get8(w, ARM) + get8(w, INPUTS) + i)
+            small(w, S0 + 16, p - a)
+            if not put_sum(s, TT, S0, 64) { return 0 }
+            register_x(w, EX, TT)
+            return 1
+        }
+    }
+    return no(s, 82)
+}
+# An operand as expression e. In memory: loaded into t first
+fn x86_value(s, e, v) {
+    w = s[0]
+    if v >= 0 { register_x(w, e, v) return 1 }
+    if v == -2 { number_x(w, e, get8(w, XI)) return 1 }
+    if not x86_at(s) { return 0 }
+    n = get8(w, XW) >> 3
+    if e == EY or get8(w, XA) >= 0 { k = get8(w, XS) if k & 16 == 0 and k >> 5 { n = 1 << (k >> 5) - 1 } }
+    if not st_load(s, TT, n, 0) { return 0 }
+    register_x(w, e, TT)
+    return 1
+}
+# a as EX and b as EY, loaded
+fn x86_both(s) {
+    w = s[0]
+    a = get8(w, XA)
+    b = get8(w, XB)
+    if a == -1 { if not x86_value(s, EX, a) { return 0 } return x86_value(s, EY, b) }
+    if not x86_value(s, EY, b) { return 0 }
+    return x86_value(s, EX, a)
+}
+fn x86_d(w) { a = get8(w, XA) if a >= 0 and get8(w, XW) >= 32 { return a } return TT }
+fn x86_put(s) {
+    w = s[0]
+    a = get8(w, XA)
+    if a >= 0 {
+        if get8(w, XW) >= 32 { return 1 }
+        if a == RSP { return no(s, 83) }
+        register_x(w, EX, TT)
+        return st_merge(s, a, get8(w, XW))
+    }
+    if get8(w, XZ) { return no(s, 32) }
+    paste(w, EX, w[EM : EM + 48])
+    register_x(w, EY, TT)
+    return st_store(s, get8(w, XW) >> 3, 1)
+}
+# EX = x + k * y, both expressions of one register or a number
+fn plus_x(w, k) {
+    set8(w, EX, add64(get8(w, EX), mul64(k, get8(w, EY))))
+    if get8(w, EY + 40) { more_x(w, EX, k, get8(w, EY + 16)) }
+}
+fn x86_alu(s, k) {
+    w = s[0]
+    g = get8(w, XW)
+    a = get8(w, XA)
+    if a == RSP and k != 0 and k != 5 and k != 7 and k != 4 { return no(s, 83) }
+    if a == RSP and g != 64 and k != 7 { return no(s, 83) }
+    if k == 2 or k == 3 { return x86_carry(s, k) }
+    if not x86_both(s) { return 0 }
+    d = x86_d(w)
+    if k == 5 or k == 7 {
+        if not st_compare(s, g) { return 0 }
+        if k == 7 { return 1 }
+        plus_x(w, -1)
+        if not st_set(s, d, g) { return 0 }
+        return x86_put(s)
+    }
+    if k == 0 { plus_x(w, 1) if not st_set(s, d, g) { return 0 } } else {
+        op = 1
+        if k == 4 { op = 0 }
+        if k == 6 { op = 2 }
+        if not st_bits(s, op, d, g) { return 0 }
+    }
+    if not st_result(s, d, g, 2 * (k != 0)) { return 0 }
+    return x86_put(s)
+}
+fn x86_carry(s, k) {
+    w = s[0]
+    g = get8(w, XW)
+    a = get8(w, XA)
+    same = k == 3 and a >= 0 and a == get8(w, XB)
+    if not same {
+        if not x86_both(s) { return 0 }
+        plus_x(w, 5 - 2 * k)
+        if not st_set(s, UU, g) { return 0 }
+    }
+    number_x(w, EX, 1)
+    number_x(w, EY, 0)
+    if not st_pick(s, TT, 2, 64) { return 0 }
+    number_x(w, EX, 0)
+    if not same { more_x(w, EX, 1, UU) }
+    more_x(w, EX, 5 - 2 * k, TT)
+    if not st_set(s, x86_d(w), g) { return 0 }
+    flags_none(s)
+    return x86_put(s)
+}
+# d = f * a + c, and then what flags there are
+fn x86_one(s, f, c, flags) {
+    w = s[0]
+    if get8(w, XA) == RSP { return no(s, 83) }
+    if not x86_value(s, EX, get8(w, XA)) { return 0 }
+    set8(w, EX, c)
+    set8(w, EX + 8, f)
+    d = x86_d(w)
+    if not st_set(s, d, get8(w, XW)) { return 0 }
+    if flags { st_result(s, d, get8(w, XW), 0) }
+    return x86_put(s)
+}
+fn x86_shift(s, k) {
+    w = s[0]
+    g = get8(w, XW)
+    if get8(w, XA) == RSP { return no(s, 83) }
+    if k != 0 and k != 1 and k != 4 and k != 5 and k != 7 { return 0 }
+    if not x86_value(s, EX, get8(w, XA)) { return 0 }
+    d = x86_d(w)
+    f = get8(w, XI) & 31
+    if g == 64 { f = get8(w, XI) & 63 }
+    if get8(w, XB) == -3 or k < 2 {
+        if k == 5 { paste(w, EY, w[EX : EX + 48]) if not st_under(s, d, g) { return 0 } } else { if not st_some(s, d, all_ones(g)) { return 0 } }
+        flags_none(s)
+        return x86_put(s)
+    }
+    if f == 0 or f >= g { return 0 }
+    if k == 4 { set8(w, EX + 8, 1 << f) if not st_set(s, d, g) { return 0 } }
+    if k == 5 { if not st_shift(s, d, f, g) { return 0 } }
+    if k == 7 { if g < 32 { if not st_some(s, d, all_ones(g)) { return 0 } } else { if not st_shift(s, d, f, g + 128) { return 0 } } }
+    st_result(s, d, g, 0)
+    return x86_put(s)
+}
+fn x86_move(s) {
+    w = s[0]
+    a = get8(w, XA)
+    b = get8(w, XB)
+    g = get8(w, XW)
+    if a == RSP and (g != 64 or b < 0) { return no(s, 83) }
+    if a < 0 {
+        if not x86_at(s) { return 0 }
+        if b >= 0 { register_x(w, EY, b) } else { number_x(w, EY, get8(w, XI)) }
+        return st_store(s, g >> 3, 1)
+    }
+    if b == -1 {
+        if not x86_at(s) { return 0 }
+        if g >= 32 { return st_load(s, a, g >> 3, 0) }
+        if not st_load(s, TT, g >> 3, 0) { return 0 }
+        register_x(w, EX, TT)
+        return st_merge(s, a, g)
+    }
+    x86_value(s, EX, b)
+    if g >= 32 { return st_set(s, a, g) }
+    return st_merge(s, a, g)
+}
+fn x86_widen(s, sign) {
+    w = s[0]
+    a = get8(w, XA)
+    b = get8(w, XB)
+    g = get8(w, XW)
+    n = 1 << (get8(w, XS) >> 5) - 1
+    if a == RSP { return no(s, 83) }
+    if sign { sign = g }
+    if b == -1 { if not x86_at(s) { return 0 } return st_load(s, a, n, sign) }
+    register_x(w, EX, b)
+    if sign { if n * 8 >= g { return st_set(s, a, g) } return st_sign(s, a, n * 8, g) }
+    return st_set(s, a, n * 8)
+}
+fn x86_push(s, r) {
+    w = s[0]
+    if r == RSP { return no(s, 83) }
+    number_x(w, EX, -8)
+    more_x(w, EX, 1, RSP)
+    if not st_set(s, RSP, 64) { return 0 }
+    register_x(w, EX, RSP)
+    register_x(w, EY, r)
+    return st_store(s, 8, 1)
+}
+fn x86_pop(s, r) {
+    w = s[0]
+    if r == RSP { return no(s, 83) }
+    register_x(w, EX, RSP)
+    if not st_load(s, r, 8, 0) { return 0 }
+    number_x(w, EX, 8)
+    more_x(w, EX, 1, RSP)
+    return st_set(s, RSP, 64)
+}
+fn x86_swap(s, a, b) {
+    w = s[0]
+    if a == RSP or b == RSP { return no(s, 83) }
+    register_x(w, EX, a)
+    if not st_set(s, UU, 64) { return 0 }
+    register_x(w, EX, b)
+    if not st_set(s, a, get8(w, XW)) { return 0 }
+    register_x(w, EX, UU)
+    return st_set(s, b, get8(w, XW))
+}
+# What a register holds after memory was changed with it in one step
+fn x86_exchanged(s, r) {
+    w = s[0]
+    if r == RSP { return no(s, 83) }
+    g = get8(w, XW)
+    if g < 32 { g = 64 }
+    return st_some(s, r, all_ones(g))
+}
+fn x86_locked(s) { w = s[0] if get8(w, XA) != -1 or get8(w, XZ) { return 0 } paste(w, EX, w[EM : EM + 48]) return st_shared(s, get8(w, XW) >> 3) }
+fn x86_mul(s) {
+    w = s[0]
+    g = get8(w, XW)
+    if not x86_value(s, EY, get8(w, XA)) { return 0 }
+    if get8(w, XO) >> 8 & 7 == 5 { if not st_some(s, RAX, all_ones(g)) { return 0 } if not st_some(s, RDX, all_ones(g)) { return 0 } return flags_none(s) }
+    register_x(w, EX, RAX)
+    if not st_under(s, UU, g) { return 0 }
+    if not st_mul(s, RAX, g) { return 0 }
+    register_x(w, EX, UU)
+    register_x(w, EY, UU)
+    if not st_under(s, RDX, g) { return 0 }
+    return flags_none(s)
+}
+fn x86_div(s) {
+    w = s[0]
+    g = get8(w, XW)
+    if not x86_value(s, EY, get8(w, XA)) { return 0 }
+    paste(w, EM, w[EY : EY + 48])
+    register_x(w, EX, RDX)
+    if not st_zero(s, g) { return 0 }
+    register_x(w, EX, RAX)
+    paste(w, EY, w[EM : EM + 48])
+    if not st_divide(s, RAX, RDX, g + 128) { return 0 }
+    return flags_none(s)
+}
+# b in memory is loaded, whatever comes of it
+fn x86_load_b(s) { w = s[0] if get8(w, XB) == -1 { return x86_value(s, EY, -1) } return 1 }
+fn x86_vector(s, always) {
+    w = s[0]
+    m = get8(w, XA) == -1 or get8(w, XB) == -1
+    if m {
+        k = get8(w, XS)
+        n = get8(w, XSIZE)
+        z = 1
+        if k & 128 or n == 16 and k & 64 == 0 and get8(w, XO) & 0x10000 == 0 { z = n }
+        if not x86_at(s) { return 0 }
+        return st_touch(s, n, k >> 5 & 1, z)
+    }
+    return 1
+}
+fn x86_steps(s) {
+    w = s[0]
+    k = get8(w, XK)
+    m = k >> 3
+    k = k & 7
+    a = get8(w, XA)
+    b = get8(w, XB)
+    g = get8(w, XW)
+    e = get8(w, XE)
+    if m == 0 { return x86_alu(s, k) }
+    if m == 1 { if k == 7 { return 0 } if not x86_locked(s) { return 0 } return flags_none(s) }
+    if m == 2 { return x86_shift(s, k) }
+    if m == 3 { if not x86_locked(s) { return 0 } return flags_none(s) }
+    if m == 4 { return x86_push(s, a) }
+    if m == 5 { return x86_pop(s, a) }
+    if m == 6 { return x86_imul(s) }
+    if m == 7 { return st_jump(s, CC[get8(w, XO) & 15], e + get8(w, XI)) }
+    if m == 8 { return st_go(s, e + get8(w, XI)) }
+    if m == 9 { return st_call(s, e + get8(w, XI)) }
+    if m == 10 { if a < 0 { if not x86_value(s, EY, a) { return 0 } a = TT } return st_call_door(s, a) }
+    if m == 11 { return st_return(s) }
+    if m == 12 { return x86_test(s) }
+    if m == 13 {
+        if a >= 0 { if g < 32 { return 0 } return x86_swap(s, a, b) }
+        if not x86_locked(s) { return 0 }
+        return x86_exchanged(s, b)
+    }
+    if m == 14 { return x86_swap(s, a, b) }
+    if m == 15 { return x86_move(s) }
+    if m == 16 {
+        if a == RSP and g != 64 { return no(s, 83) }
+        if not x86_at(s) { return 0 }
+        return st_set(s, a, g)
+    }
+    if m == 17 { return 1 }
+    if m == 18 { register_x(w, EX, RAX) return st_sign(s, RAX, g / 2, g) }
+    if m == 19 { register_x(w, EX, RAX) return st_shift(s, RDX, g - 1, g + 128) }
+    if m == 20 { register_x(w, EX, RBP) if not st_set(s, RSP, 64) { return 0 } return x86_pop(s, RBP) }
+    if m == 21 { return x86_one(s, -1, -1, 0) }
+    if m == 22 { return x86_one(s, -1, 0, 1) }
+    if m == 23 { return x86_one(s, 1, 1, 1) }
+    if m == 24 { return x86_one(s, 1, -1, 1) }
+    if m == 25 { return x86_mul(s) }
+    if m == 26 { return x86_div(s) }
+    return x86_more(s, m)
+}
+fn x86_imul(s) {
+    w = s[0]
+    a = get8(w, XA)
+    if a == RSP { return no(s, 83) }
+    t = s[2]
+    if not x86_value(s, EX, get8(w, XB)) { return 0 }
+    if get8(w, XO) >> 12 & 3 == 0 { number_x(w, EY, get8(w, XI)) } else { register_x(w, EY, a) }
+    if not st_mul(s, a, get8(w, XW)) { return 0 }
+    return flags_none(s)
+}
+fn x86_test(s) {
+    w = s[0]
+    a = get8(w, XA)
+    if a >= 0 and a == get8(w, XB) { register_x(w, EX, a) number_x(w, EY, 0) return st_compare(s, get8(w, XW)) }
+    if not x86_both(s) { return 0 }
+    if not st_bits(s, 0, TT, get8(w, XW)) { return 0 }
+    return st_result(s, TT, get8(w, XW), 2)
+}
+fn x86_more(s, m) {
+    w = s[0]
+    a = get8(w, XA)
+    b = get8(w, XB)
+    g = get8(w, XW)
+    if m == 27 { if a == RSP { return no(s, 83) } if not x86_value(s, EX, b) { return 0 } register_x(w, EY, a) return st_pick(s, a, CC[get8(w, XO) & 15], g) }
+    if m == 28 { number_x(w, EX, 1) number_x(w, EY, 0) if not st_pick(s, TT, CC[get8(w, XO) & 15], 64) { return 0 } return x86_put(s) }
+    if m == 29 { if a == -1 or b == -1 { if not x86_value(s, EY, -1) { return 0 } } return flags_none(s) }
+    if m == 30 { if not x86_locked(s) { return 0 } if not st_some(s, RAX, -1) { return 0 } return flags_none(s) }
+    if m == 31 { if not x86_locked(s) { return 0 } if not x86_exchanged(s, b) { return 0 } return flags_none(s) }
+    if m == 32 { return x86_widen(s, 0) }
+    if m == 33 { return x86_widen(s, 1) }
+    if m == 44 { return x86_vector(s, 0) }
+    if m == 45 { if not x86_vector(s, 0) { return 0 } return flags_none(s) }
+    if m == 49 { if a < 0 { return x86_vector(s, 0) } return x86_some(s, all_ones(get8(w, XSIZE) * 8)) }
+    if m == 50 { if not x86_vector(s, 0) { return 0 } return x86_some(s, all_ones(g)) }
+    if m == 46 { return x86_some(s, all_ones(get8(w, XSIZE))) }
+    if m == 47 { return x86_some(s, all_ones(get8(w, XSIZE) / 4)) }
+    if m == 48 { return x86_some(s, all_ones(get8(w, XSIZE) / 8)) }
+    if a == RSP { return no(s, 83) }
+    if not x86_value(s, EX, b) { return 0 }
+    if m == 34 { if not st_count(s, 0, a, g) { return 0 } return flags_none(s) }
+    if m == 35 { if not st_count(s, 1, a, g) { return 0 } return flags_none(s) }
+    if m == 36 { if not st_count(s, 2, a, g) { return 0 } return flags_none(s) }
+    if m > 36 and m < 40 {
+        if not st_some(s, a, all_ones(g)) { return 0 }
+        if m == 38 { return flags_none(s) }
+        if m == 39 { return st_result(s, a, g, 0) }
+        return 1
+    }
+    if m == 40 { return st_some(s, a, 0xffffffff) }
+    if m == 41 or m == 42 {
+        paste(w, EY, w[EX : EX + 48])
+        if not st_under(s, a, g) { return 0 }
+        if m == 42 { return st_result(s, a, g, 0) }
+        return 1
+    }
+    if m == 43 { if get8(w, XC) == RSP { return no(s, 83) } if not st_some(s, get8(w, XC), all_ones(g)) { return 0 } return st_some(s, a, all_ones(g)) }
+    return 0
+}
+fn x86_some(s, m) { w = s[0] if get8(w, XA) == RSP { return no(s, 83) } return st_some(s, get8(w, XA), m) }

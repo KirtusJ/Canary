@@ -94,7 +94,7 @@
 2:f2:f5 v L0 v3 | reg,rm | y | | SOME
 2:f3:f5 v L0 v3 | reg,rm | y | | SOME
 2:f2:f6 v L0 v3 | reg,rm | y | | MULX
-2:-:f7 v L0 v3 | reg,rm | y | | SOMER
+2:-:f7 v L0 v3 | reg,rm | y | | SOMEL
 2:f3:f7 v L0 v3 | reg,rm | y | | SOME
 2:66:f7 v L0 v3 | reg,rm | y | | SOME
 2:f2:f7 v L0 v3 | reg,rm | y | | UNDER

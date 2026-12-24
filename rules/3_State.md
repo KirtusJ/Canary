@@ -78,7 +78,7 @@ The flags hold one of these:
 |---|---|
 | nothing | |
 | a comparison | of two sums x and y, at w bits |
-| the result in a register d | at w bits, *full* or not. When d is written again, the flags hold nothing |
+| the result in a register d | at w bits, *plain*, *signed* or *full* (4.7). When d is written again, the flags hold nothing |
 
 Together with a comparison or a result up to four **choices** are kept (step `pick`, 4.5). They are forgotten when the flags are set again.
 
@@ -86,8 +86,8 @@ Together with a comparison or a result up to four **choices** are kept (step `pi
 
 **To ask for a condition c:**
 
-1. If the flags hold the result in d: d is read at w bits. If that is a sum with W = w, the flags from now on hold the comparison of it with 0, which is full or not as before. If not, they hold nothing. A comparison made by the step `compare` is full.
-2. If they hold nothing, or c is unknown, nothing is learned. The same if the comparison is not full and c is none of equal, not equal, minus, plus. The same if c is minus or plus and y is not the number 0.
+1. If the flags hold the result in d: d is read at w bits. If that is a sum with W = w, the flags from now on hold the comparison of it with 0, plain, signed or full as before. If not, they hold nothing. A comparison made by the step `compare` is full.
+2. If they hold nothing, or c is unknown, nothing is learned. The same if the comparison is plain and c is none of equal, not equal, minus, plus; or if it is signed and c is one of the four without a sign. The same if c is minus or plus and y is not the number 0.
 3. The two sums become numbers that can be compared, x first:
    - equal, not equal: if both, reduced to w bits, are within 0 to 2^w − 1, or both within −2^(w−1) to 2^(w−1) − 1, that is what they are. If not, both are made exact without a sign.
    - without a sign, with a sign: both are made exact so.

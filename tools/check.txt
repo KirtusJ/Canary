@@ -1,0 +1,37 @@
+# The checker: humboldt run check.hb table.bin module.canary
+# Nothing it prints is needed by anybody but people. Its exit status is 0 if the module is accepted, and 1 if not.
+use x86, arm
+fn want(s, what) { return 1 }
+fn main(table, b) {
+    s = list(8)
+    w = bytes(SIZE)
+    s[0] = w
+    s[1] = b
+    s[2] = table
+    s[3] = bytes(20480)
+    n = 0
+    if len(b) > 64 { n = get4(b, 12) if n * 16 > len(b) { n = 0 } }
+    s[4] = bytes(n * 16)
+    number_start(w)
+    if module(s) {
+        put("accepted\n")
+        o = s[4]
+        for i in 0 .. n { put(decimal(i), " depth ", decimal(get4(o, i * 16)), " needs ", decimal(get4(o, i * 16 + 4)), " marks ", decimal(get4(o, i * 16 + 8)), "\n") }
+        return 0
+    }
+    put("refused: rule ", decimal(get8(w, WHY)), " function ", decimal(get8(w, FUN)), " at ", decimal(get8(w, WHERE)), "\n")
+    if get8(w, WHY) == 18 { put("needed: ") say_total(w, A) put(" >= 0\n") }
+    return 1
+}
+fn say_total(w, t) {
+    n = get8(w, t + 16)
+    for i in 0 .. n {
+        x = w[t + 24 + i]
+        f = t + 544 + x * 16
+        if none(w, f) { continue }
+        say_number(w, f)
+        put("*x", decimal(x), " + ")
+    }
+    say_number(w, t)
+}
+fn say_number(w, a) { h = get8(w, a + 8) if h == sar(get8(w, a), 63) { put(decimal(get8(w, a))) } else { put("(", decimal(h), " * 2^64 + ", decimal(get8(w, a) >> 1), " * 2)") } }
