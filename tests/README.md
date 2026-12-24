@@ -13,6 +13,7 @@
 | [`workers.c`](workers.c) | Lost, doubled or torn values between threads | A race that did not happen. On x86-64 and with QEMU many cannot |
 | [`link.sh`](link.sh) | Object files that other tools do not take, and anything a small program would carry without need | |
 | [`mcp_client.py`](mcp_client.py), [`hostile.py`](hostile.py) | A tool server that breaks the protocol, or falls over | |
+| [`zero_source.s`](zero_source.s) | That `bsf` and `bsr` with a source of 0 are not taken to clear the upper half of the register. `zero_source.canary` was accepted before this was right, and must be refused | Other instructions whose result depends on an exact value. Random tests rarely meet one |
 | [`chain.s`](chain.s) | That blocks may jump back to earlier ones, that their end is found, and that a missing end is noticed | |
 | [`emperor.sha256`](emperor.sha256) | A checker that is not the profile published in Emperor | |
 | [`corpus`](corpus) | A scout that has become worse. The 44 functions are frozen since before the checker existed | |
