@@ -8,7 +8,7 @@ On x86-64 Linux, with the version this file is part of. GitHub's machines run th
 |---|---|
 | `tests/run.sh quick`, with Splendida | all right |
 | `tests/edges.py` | 212 of 212 |
-| `tests/edges_mutants.py` | EDGES_MUTANTS |
+| `tests/edges_mutants.py` | 38 mistakes put back, one at a time, all noticed |
 | `tests/splendida.py` on all three libraries | 9,364 confirmed, 9,364 damaged ones refused |
 | The five files of the checker against Emperor's profile | the same, byte for byte |
 | `design/render.py` twice | the same five files, byte for byte |
