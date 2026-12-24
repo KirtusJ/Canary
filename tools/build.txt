@@ -5,9 +5,9 @@
 use parts
 const TRANSLATOR_ = 4   # parts of the humboldt command that runs this
 const COMPILER_ = 6
-data TOOLS = "command\0rows\0scout\0check\0show\0object\0"
+data TOOLS = "command\0rows\0scout\0check\0show\0object\0call\0humboldt\0"
 # Of each: its powers, how many inputs with 128 more if some may be missing, kept state. The command has all powers, the tools none
-data SETUPS = ff 80 00 00 02 00 00 02 00 00 02 00 00 02 00 00 02 00
+data SETUPS = ff 80 00 00 02 00 00 02 00 00 02 00 00 02 00 00 02 00 00 84 00 00 03 00
 
 fn main() {
     a = bytes(4000000)
@@ -15,7 +15,7 @@ fn main() {
     n = 4
     n = add_part(a, n, host(6, PART, 0))
     n = add_part(a, n, host(6, PART, 1))
-    for i in 0 .. 6 {
+    for i in 0 .. 8 {
         w = nth_word(TOOLS, i)
         p = compiled(join3("tools/", w, ".txt"), need(join3("tools/", w, ".txt")))
         c = translated(p, SETUPS[3 * i : 3 * i + 3], w)
