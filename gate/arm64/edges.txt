@@ -118,7 +118,8 @@ fn holds(l, w) {
 fn meaning(l) { i = len(l) while l[i - 1] != ' ' { i -= 1 } return l[i : len(l)] }
 data IN_MEMORY = "PAIR OFFSET OFFSET9 POST PRE INDEX LSE STXR LDXR LDAR STLR CAS MULTIPLE SINGLE "
 fn in_memory(m) { i = 0 while i < len(IN_MEMORY) { e = find(IN_MEMORY, ' ', i) if IN_MEMORY[i : e] == m { return 1 } i = e + 1 } return 0 }
-# The page says of some words that their line allows that they are refused, because they do not exist
+# The page says of some words that their line allows that they are refused: they do not exist, or the same register twice leaves open
+# what happens, and then processor and emulator may differ
 fn refused_(m, w) {
     f = w >> 31
     s = w >> 10 & 63
@@ -135,9 +136,13 @@ fn refused_(m, w) {
     }
     if m == "LOGIC" or m == "ADD" { return s >= wide }
     if m == "ADDX" { return s & 7 > 4 }
-    if m == "PAIR" { return w >> 30 == 1 and w >> 22 & 1 == 0 and w >> 26 & 1 == 0 }
+    d = w & 31
+    b = w >> 5 & 31
+    x = w >> 26 & 1 == 0
+    if m == "PAIR" { return w >> 30 == 1 and w >> 22 & 1 == 0 and x or w >> 22 & 1 == 1 and d == w >> 10 & 31 or w >> 23 & 1 == 1 and x and b != 31 and (b == d or b == w >> 10 & 31) }
     if m == "SELECT" { return w >> 29 & 1 }
-    if m == "POST" or m == "PRE" { return w >> 30 == 3 and w >> 22 & 3 == 2 and w >> 26 & 1 == 0 }
+    if m == "POST" or m == "PRE" { return x and (w >> 30 == 3 and w >> 22 & 3 == 2 or b == d and b != 31) }
+    if m == "STXR" { return r & 31 != 31 and (r & 31 == d or r & 31 == b) }
     if m == "BLR" { return w >> 5 & 31 == 31 }
     return 0
 }
@@ -186,6 +191,7 @@ fn differs(s, l, w, pc) {
     b = b[at : at + LENGTH]
     m = meaning(l)
     if get4(a, SIGNAL) == 4 and not refused_(m, w) { s[SUMS + 2] = s[SUMS + 2] + 1 tell(s, l, w, "does not exist") }
+    if refused_(m, w) { return 0 }
     # What an instruction that did not get through has done already is not laid down, nor which of two signals comes for a crooked
     # address where nothing is. That it did not get through has to be the same
     if fault(a) and fault(b) and get8(a, PC) == get8(b, PC) { s[SUMS + 3] = s[SUMS + 3] + 1 return 0 }

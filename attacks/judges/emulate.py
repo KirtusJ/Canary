@@ -21,6 +21,7 @@ class Run:
     def __init__(s, machine, code, places, data_at, tables, doors, env, place, seed, older=False, limit=60000):
         s.m = X if machine == 'x86-64' else A; s.x86 = machine == 'x86-64'; u = s.u = Uc(*s.m['uc']); s.harm, s.steps, s.limit, s.places = None, 0, limit, places; r = random.Random(seed); s.r = r
         if s.x86: u.ctl_set_cpu_model(UC_CPU_X86_NEHALEM if older else UC_CPU_X86_HASWELL)
+        else: u.ctl_set_cpu_model(UC_CPU_ARM64_MAX)                              # the usual one has no LSE instructions
         s.cs = capstone.Cs(*s.m['cs']); s.cs.detail = True; s.code = code; s.seen = {}; s.doors = doors; s.tables = [(CODE + data_at + a, n) for a, n in tables]
         for at, size in ((CODE, 0x10000), (STACK, TOP - STACK + 0x10000), (BACK, 0x1000), (DOORS, 0x1000)): u.mem_map(at, size)
         u.mem_write(CODE, code); u.mem_write(STACK, r.randbytes(TOP - STACK)); head = s.head = places[-1][2]; s.env = env; s.areas = []; s.shared = {}
