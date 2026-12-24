@@ -1,0 +1,207 @@
+# The command as a tool server for language models: canary mcp [FILE.canary ...]. One message per line, JSON-RPC 2.0, as the Model
+# Context Protocol wants it. No tool can read or write a file or start anything. A module stays here under a name, so that nobody has
+# to send it back.
+use json
+data VERSION = "2026-07-28"
+data OLDER = "2025-11-25\02025-06-18\02025-03-26\0"
+data ABOUT_ = "Canary checks machine code: a function touches only the memory its head names, keeps the head's promises, and ends if it says so. Call page first: one page, enough to write functions in rows. Then make: it looks for the reasons, checks, and says at which line something could not be shown. A function that is accepted can be run with call. Accepted does not mean right: only you know what the function should do, so try it."
+data TOOLS_ = "{\"name\":\"page\",\"description\":\"How to write functions in rows, one page.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},
+{\"name\":\"make\",\"description\":\"Rows to checked machine code. Gives the contracts and what is known at each link, or the line that could not be explained. The module stays here under the name you give.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"rows\":{\"type\":\"string\"},\"name\":{\"type\":\"string\",\"description\":\"m if you give none\"},\"for\":{\"type\":\"string\",\"enum\":[\"x86-64\",\"arm64\"]}},\"required\":[\"rows\"]}},
+{\"name\":\"call\",\"description\":\"Runs a function of a module here and now. Values in the order of the head, as texts: a number; for memory a list like 1,2,0:62 (62 zeros) or \\\"text\\\",0 or = and then the bytes as they stand; _ for as many as fit, or for memory as many zeros as are asked for.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"module\":{\"type\":\"string\"},\"function\":{\"type\":\"string\"},\"values\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"function\",\"values\"]}},
+{\"name\":\"show\",\"description\":\"The contracts of a module and what is known at each link.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"module\":{\"type\":\"string\"}}}},
+{\"name\":\"get\",\"description\":\"A module for somewhere else. header is C, everything else comes in hexadecimal: the module itself, an object file (elf, or coff for Windows), or the machine code of one function.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"module\":{\"type\":\"string\"},\"as\":{\"type\":\"string\",\"enum\":[\"module\",\"elf\",\"coff\",\"header\",\"code\"]},\"function\":{\"type\":\"string\"}},\"required\":[\"as\"]}},
+{\"name\":\"put\",\"description\":\"A module from somewhere else, in hexadecimal. It stays here under the name you give, if the checker accepts it.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"hex\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"}},\"required\":[\"hex\"]}}
+"
+const KEPT = 32         # so many modules stay. Then the oldest makes room
+const NAMES__ = 0 const MODULES_ = 1 const COUNT_ = 2
+
+fn server(o, w) {
+    k = list(3)
+    k[NAMES__] = list(KEPT)
+    k[MODULES_] = list(KEPT)
+    k[COUNT_] = 0
+    for i in 2 .. len(w) {
+        d = host(3, w[i], 268435425)
+        if kind(d) == 0 { return wrong(o, "this file cannot be read: ", w[i]) }
+        o[FILE_NAME] = w[i]
+        if judged(o, d) { return 1 }
+        keep_module(k, plain_name(w[i]), copied(d))
+    }
+    b = bytes(0x1000000)
+    v = bytes(16)
+    loop {
+        l = message_(b, v)
+        if l == -1 { return 0 }
+        a = ""
+        if l >= 0 { a = b[l >> 32 : l & 0xffffffff] }
+        r = answered(o, k, a)
+        if len(r) > 0 { host(4, 1, r) }
+    }
+}
+fn plain_name(t) {
+    a = 0
+    e = len(t)
+    for i in 0 .. len(t) { if t[i] == '/' or t[i] == 92 { a = i + 1 e = len(t) } if t[i] == '.' { e = i } }
+    return t[a : e]
+}
+fn keep_module(k, name, d) {
+    n = k[COUNT_]
+    at = n % KEPT
+    for i in 0 .. smaller(n, KEPT) { if k[NAMES__][i] == name { at = i n -= 1 break } }
+    k[NAMES__][at] = name
+    k[MODULES_][at] = d
+    k[COUNT_] = n + 1
+}
+# The next line of standard input: start << 32 | end, -1 at the end, -2 if it is longer than b. v: where it goes on, and the end
+fn message_(b, v) {
+    a = get8(v, 0)
+    n = get8(v, 8)
+    at = a
+    long = 0
+    loop {
+        i = find(b[0 : n], '\n', at)
+        if i < n {
+            set8(v, 0, i + 1)
+            if long { return -2 }
+            return a << 32 | i
+        }
+        if a > 0 { paste(b, 0, b[a : n]) n -= a a = 0 }
+        at = n
+        set8(v, 0, 0)
+        d = host(3, 0, 65536)
+        if kind(d) == 0 { d = "" }
+        if len(d) == 0 {
+            set8(v, 8, 0)
+            if long { return -2 }
+            if n == 0 { return -1 }
+            return n
+        }
+        if n + len(d) > len(b) { long = 1 n = 0 at = 0 }
+        paste(b, n, d)
+        n += len(d)
+        set8(v, 8, n)
+    }
+}
+# What goes back for one message, or nothing
+fn answered(o, k, j) {
+    if not json(j) { return failed("null", "-32700", "this is not JSON, or it is longer than 16 MiB") }
+    at = blank(j, 0)
+    i = member(j, at, "id")
+    m = text(j, member(j, at, "method"))
+    if i < 0 and kind(m) == 2 { return "" }
+    if i >= 0 { if count("\"-0123456789", j[i]) == 0 { m = nil i = -1 } }
+    id = "null"
+    if i >= 0 { id = j[i : past(j, i)] }
+    if kind(m) == 0 { return failed(id, "-32600", "a request has a method, and a number or a text as its id") }
+    p = member(j, at, "params")
+    v = text(j, member(j, member(j, p, "_meta"), "io.modelcontextprotocol/protocolVersion"))
+    if kind(v) == 2 { if v != VERSION { return failed(id, "-32022", join("this server speaks ", VERSION)) } }
+    if m == "ping" { return good_(id, "{}") }
+    if m == "initialize" {
+        v = text(j, member(j, p, "protocolVersion"))
+        u = nth(OLDER, 0)
+        if kind(v) == 2 { for i in 1 .. 3 { if nth(OLDER, i) == v { u = v } } }
+        return good_(id, join("{\"protocolVersion\":", string(u), ",\"capabilities\":{\"tools\":{}},", join(myself(), ",\"instructions\":", string(ABOUT_), "}")))
+    }
+    if m == "server/discover" {
+        return good_(id, join("{\"resultType\":\"complete\",\"supportedVersions\":[", string(VERSION), "],\"capabilities\":{\"tools\":{}},\"ttlMs\":0,\"cacheScope\":\"private\",\"_meta\":{\"io.modelcontextprotocol/", join(myself(), "},\"instructions\":", string(ABOUT_), "}")))
+    }
+    if m == "tools/list" { return good_(id, join("{\"resultType\":\"complete\",\"ttlMs\":0,\"cacheScope\":\"private\",\"tools\":[", one_line(TOOLS_), "]}")) }
+    if m == "tools/call" { return tool(o, k, id, j[blank(j, smaller(p, len(j)) * (p >= 0)) : len(j)]) }
+    return failed(id, "-32601", join("there is no method ", m))
+}
+fn myself() { return join("\"serverInfo\":{\"name\":\"canary\",\"version\":", string(VERSION_), "}") }
+fn one_line(t) { t = copied(t) for i in 0 .. len(t) { if t[i] == '\n' { t[i] = ' ' } } return t }
+fn good_(id, d) { return join(join("{\"jsonrpc\":\"2.0\",\"id\":", id), ",\"result\":", d, "}\n") }
+fn failed(id, code, why) { return join(join("{\"jsonrpc\":\"2.0\",\"id\":", id, ",\"error\":{\"code\":"), code, ",\"message\":", join(string(why), "}}\n")) }
+fn result_(id, d, bad) {
+    e = "false"
+    if bad { e = "true" }
+    return good_(id, join("{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":", string(d), "}],\"isError\":", join(e, "}")))
+}
+# j: the params of the call. Every tool is a command that writes to o[GATHER] instead of to the outside
+fn tool(o, k, id, j) {
+    t = text(j, member(j, 0, "name"))
+    a = member(j, 0, "arguments")
+    if kind(t) == 0 { return failed(id, "-32602", "a tool has a name") }
+    o[INTO] = nil
+    o[FN] = nil
+    o[MORE] = nil
+    o[MORE + 1] = nil
+    o[GATHER] = gathering()
+    if t == "page" { return result_(id, host(6, PART, PAGE), 0) }
+    if t == "make" or t == "put" {
+        n = text(j, member(j, a, "name"))
+        if kind(n) == 0 { n = "m" }
+        o[FILE_NAME] = "rows"
+        o[INTO] = "-"
+        if t == "put" {
+            d = text(j, member(j, a, "hex"))
+            if kind(d) == 0 { return failed(id, "-32602", "hex has to be a text") }
+            d = unhex(d)
+            o[FILE_NAME] = "hex"
+        } else {
+            d = text(j, member(j, a, "rows"))
+            if kind(d) == 0 { return failed(id, "-32602", "rows has to be a text") }
+            v = text(j, member(j, a, "for"))
+            o[FOR] = 1
+            if kind(v) == 2 { if v == "arm64" { o[FOR] = 2 } else { if v != "x86-64" { return failed(id, "-32602", "for is x86-64 or arm64") } } }
+            if make(o, d) { return result_(id, gathered(o), 1) }
+            d = gathered(o)
+            o[GATHER] = gathering()
+        }
+        o[INTO] = nil
+        if shown(o, d) { return result_(id, gathered(o), 1) }
+        keep_module(k, n, d)
+        return result_(id, join(gathered(o), "\n# ", join(decimal(len(d)), " bytes, kept here as ", n), "\n"), 0)
+    }
+    n = text(j, member(j, a, "module"))
+    if kind(n) == 0 { n = "m" if k[COUNT_] == 1 { n = k[NAMES__][0] } }
+    d = nil
+    for i in 0 .. smaller(k[COUNT_], KEPT) { if k[NAMES__][i] == n { d = k[MODULES_][i] } }
+    if t != "call" and t != "show" and t != "get" { return failed(id, "-32602", join("there is no tool ", t)) }
+    if kind(d) == 0 { return result_(id, join("there is no module ", n, " here. make or put gives it that name"), 1) }
+    o[FILE_NAME] = n
+    if t == "show" { bad = shown(o, d) return result_(id, gathered(o), bad) }
+    o[FN] = text(j, member(j, a, "function"))
+    if t == "call" {
+        w = values_of(j, member(j, a, "values"))
+        if kind(w) == 0 { return failed(id, "-32602", "values has to be a list of texts") }
+        o[VALUES] = 0
+        bad = call(o, d, w)
+        return result_(id, gathered(o), bad)
+    }
+    v = text(j, member(j, a, "as"))
+    if kind(v) == 0 { v = "" }
+    if v == "module" { return result_(id, tohex(d), 0) }
+    u = v
+    if v == "elf" { u = "object" }
+    if v == "coff" { u = "object" o[COFF] = 1 }
+    if u != "object" and u != "header" and u != "code" { return failed(id, "-32602", "as is module, elf, coff, header or code") }
+    bad = out_of(o, d, u)
+    o[COFF] = 0
+    d = gathered(o)
+    if bad == 0 and u != "header" { d = tohex(d) }
+    return result_(id, d, bad)
+}
+# The elements of a list of texts and numbers. No files are read here, so a name of one is refused by the function that reads values
+fn values_of(j, at) {
+    if at < 0 { return nil }
+    if j[at] != '[' { return nil }
+    w = list(6)
+    n = 0
+    at = blank(j, at + 1)
+    while j[at] != ']' {
+        e = past(j, at)
+        v = text(j, at)
+        if kind(v) == 0 { if count("-0123456789", j[at]) == 0 { return nil } v = j[at : e] }
+        if n == 6 { return nil }
+        w[n] = v
+        n += 1
+        at = blank(j, e)
+        if j[at] == ',' { at = blank(j, at + 1) }
+    }
+    r = list(n)
+    for i in 0 .. n { r[i] = w[i] }
+    return r
+}

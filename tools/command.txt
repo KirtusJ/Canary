@@ -1,6 +1,6 @@
 # The canary command: it runs the tools, one after the other, each in memory of its own and without any power.
 # It holds no rule of the checker and no knowledge of processors. Whatever leaves here as code went through the checker first.
-use line, parts, sha, module
+use line, parts, sha, module, server
 const FILE_NAME = 0     # the words behind the first
 const FN = 1
 const INTO = 2          # the file for the output, or nil
@@ -9,6 +9,9 @@ const STEPS = 4
 const VALUES = 6        # canary call: where the values begin
 const MORE = 7          # two more inputs for a tool
 const SAYS = 5          # where messages go: 2 standard error, 1 standard output
+const GATHER = 9        # for the tool server: what is written gathers here, bytes and how many. Otherwise nil
+const COFF = 10         # 1 if an object file is for Windows
+data VERSION_ = "0.2.0-alpha"
 
 fn main() {
     w = line_words()
@@ -16,9 +19,11 @@ fn main() {
     if len(w) > 1 { what = w[1] }
     if what == "help" or what == "--help" or what == "-h" { put(host(6, PART, HELP)) return 0 }
     if what == "page" { put(host(6, PART, PAGE)) return 0 }
-    if what == "version" or what == "--version" { put("0.2.0-alpha\n") return 0 }
-    o = list(9)
+    if what == "version" or what == "--version" { put(VERSION_, "\n") return 0 }
+    o = list(11)
     o[VALUES] = 0
+    o[COFF] = 0
+    if what == "mcp" { o[SAYS] = 2 o[STEPS] = 1 << 36 return server(o, w) }
     if what == "call" { o[VALUES] = 1 }
     if not options(o, w) { return 2 }
     if kind(o[FILE_NAME]) == 0 { return wrong(o, "this needs the name of a file. canary help shows how", "") }
@@ -33,7 +38,17 @@ fn main() {
     if what == "code" or what == "object" or what == "header" { return out_of(o, d, what) }
     return wrong(o, "there is no command ", what)
 }
-fn say(o, a) { host(4, o[SAYS], a) }
+fn say(o, a) { if kind(o[GATHER]) == 3 { gather(o, a) } else { host(4, o[SAYS], a) } }
+fn out(o, a) { if kind(o[GATHER]) == 3 { gather(o, a) } else { put(a) } }
+fn gathering() { l = list(2) l[0] = bytes(4096) l[1] = 0 return l }
+fn gather(o, a) {
+    l = o[GATHER]
+    n = l[1]
+    if n + len(a) > len(l[0]) { b = bytes(2 * (n + len(a))) paste(b, 0, l[0][0 : n]) l[0] = b }
+    paste(l[0], n, a)
+    l[1] = n + len(a)
+}
+fn gathered(o) { l = o[GATHER] return l[0][0 : l[1]] }
 # Standard input to its end, up to 16 MiB
 fn all_input() {
     b = bytes(16777216)
@@ -80,8 +95,8 @@ fn options(o, w) {
 # Output to the file that was named, or on. The exit status
 fn tell(o, d) {
     name = o[INTO]
-    if kind(name) == 0 { put(d) return 0 }
-    if name == "-" { put(d) return 0 }
+    if kind(name) == 0 { out(o, d) return 0 }
+    if name == "-" { out(o, d) return 0 }
     r = write(name, d)
     if kind(r) == 0 { return wrong(o, "this file cannot be written: ", name) }
     if r == 0 { return wrong(o, "this file cannot be written: ", name) }
@@ -148,7 +163,7 @@ fn judged(o, m) {
 }
 fn check(o, d) {
     if judged(o, d) { return 1 }
-    put("accepted\n")
+    out(o, "accepted\n")
     return 0
 }
 fn shown(o, d) {
@@ -169,7 +184,11 @@ fn out_of(o, d, what) {
     k = OBJECT
     if what == "header" { k = SHOW }
     # A name that ends like an object file for Windows makes one
-    if what == "object" and kind(o[INTO]) == 2 { i = o[INTO] if len(i) > 4 { if i[len(i) - 4 : len(i)] == ".obj" { what = "coff object" } } }
+    if what == "object" {
+        i = o[INTO]
+        if kind(i) == 2 { if len(i) > 4 { if i[len(i) - 4 : len(i)] == ".obj" { o[COFF] = 1 } } }
+        if o[COFF] { what = "coff object" }
+    }
     if part(k, d, what, o) { return 1 }
     return tell(o, copied(host(6, OUTPUT)))
 }
@@ -187,6 +206,7 @@ fn call(o, d, w) {
     for i in o[VALUES] .. len(w) {
         v = w[i]
         if len(v) > 0 { if (v[0] < '0' or v[0] > '9') and v[0] != '-' and v[0] != '_' and v[0] != '=' and v[0] != '"' {
+            if kind(o[GATHER]) == 3 { return wrong(o, "this is no value: ", w[i]) }
             v = host(3, v, 67108863)
             if kind(v) == 0 { return wrong(o, "this file cannot be read: ", w[i]) }
             v = joined("=", v)
@@ -198,7 +218,8 @@ fn call(o, d, w) {
     if part(CALL, d, q, o) { return 1 }
     x = copied(host(6, OUTPUT))
     if get8(x, 64) > 65536 { return wrong(o, "this function uses more stack than canary call has", "") }
-    if able(get8(x, 72)) == 0 { return wrong(o, "this processor cannot do what the function needs", "") }
+    if kind(o[GATHER]) == 3 and x[76] & 1 { return wrong(o, "this function may never end, and nobody could stop it here", "") }
+    if able(get4(x, 72)) == 0 { return wrong(o, "this processor cannot do what the function needs", "") }
     m = x[80 : len(x)]
     # 64 bytes for the empty table, then the code and its constant tables as they lie in the module
     e = data_at(d) + counted(d, 5)

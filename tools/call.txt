@@ -49,7 +49,8 @@ fn main(b, r, memory, result) {
     set8(o, 56, begins(b, i))
     l = line_of(facts, i + 1)
     set8(o, 64, number(l[find(l, 'h', 0) + 2 : len(l)]))
-    set8(o, 72, number(l[find(l, 'n', find(l, 'h', 0)) + 6 : len(l)]))
+    set4(o, 72, number(l[find(l, 'n', find(l, 'h', 0)) + 6 : len(l)]))
+    set4(o, 76, number(l[find(l, 'm', 0) + 6 : len(l)]))
     put(o, m)
     return 0
 }

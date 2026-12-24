@@ -10,6 +10,7 @@ fn main(canary, humboldt) {
     numbers(s)
     files(s)
     calls(s)
+    server(s)
     if kind(humboldt) == 2 { into(s, humboldt) }
     put(decimal(s[1]), " uses of the command, ", decimal(s[2]), " wrong\n")
     return s[2] > 0
@@ -210,4 +211,41 @@ fn ask(s, w, want) {
     if r[n] == want[0] - '0' and (r[n] > 0 or r[0 : n] == want[1 : len(want)]) { return 0 }
     s[2] = s[2] + 1
     put("--- ", w, "\n--- status ", decimal(r[n]), " and not ", want, "\n", r[0 : n], "\n")
+}
+
+# The tool server: what it answers, message for message
+data TALK = "{\"id\":1,\"method\":\"ping\"}
+{\"method\":\"notifications/initialized\"}
+{\"id\":\"b\",\"method\":\"tools/call\",\"params\":{\"name\":\"make\",\"arguments\":{\"name\":\"one\",\"rows\":\"fn twice(x: u32) -> u32\\n  y = x + x\\n  return y\\n\"}}}
+{\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"call\",\"arguments\":{\"module\":\"one\",\"function\":\"twice\",\"values\":[21]}}}
+{\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"call\",\"arguments\":{\"module\":\"two\",\"function\":\"twice\",\"values\":[\"21\"]}}}
+{\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"get\",\"arguments\":{\"module\":\"one\",\"as\":\"code\",\"function\":\"twice\"}}}
+{\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"put\",\"arguments\":{\"hex\":\"434e3032\"}}}
+{\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"make\",\"arguments\":{\"rows\":\"fn f(a: read u8[n], n) -> u64\\n  x = a[0]\\n  return x\\n\"}}}
+{\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"call\",\"arguments\":{\"function\":\"twice\",\"values\":[\"README.md\"]}}}
+{\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"remove\"}}
+{\"id\":10,\"method\":\"nosuch\"}
+{\"id\":11,
+[]
+"
+data ANSWERS = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}
+{\"jsonrpc\":\"2.0\",\"id\":\"b\",\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"accepted, for x86-64\\n\\nfn twice(x: u32) -> u32\\n  # 10 bytes, always ends\\n\\n# 297 bytes, kept here as one\\n\"}],\"isError\":false}}
+{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"42\\n\"}],\"isError\":false}}
+{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"there is no module two here. make or put gives it that name\"}],\"isError\":true}}
+{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"89ff488d343f4889f0c3\"}],\"isError\":false}}
+{\"jsonrpc\":\"2.0\",\"id\":6,\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"canary: this is no module: hex\\n\"}],\"isError\":true}}
+{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"rows:2: f, this could not be shown: the sum would have to be 0 or more (rule 16, byte 0 of the function)\\n    needed: n - 1 >= 0\\n    Names like x9 stand for values that were made on the way.\\n\"}],\"isError\":true}}
+{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"canary: this is no value: README.md\\n\"}],\"isError\":true}}
+{\"jsonrpc\":\"2.0\",\"id\":9,\"error\":{\"code\":-32602,\"message\":\"there is no tool remove\"}}
+{\"jsonrpc\":\"2.0\",\"id\":10,\"error\":{\"code\":-32601,\"message\":\"there is no method nosuch\"}}
+{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"this is not JSON, or it is longer than 16 MiB\"}}
+{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"a request has a method, and a number or a text as its id\"}}
+"
+fn server(s) {
+    r = command(three(s[0], "\0mcp", ""), TALK)
+    n = len(r) - 1
+    s[1] = s[1] + 1
+    if r[n] == 0 and r[0 : n] == ANSWERS { return 0 }
+    s[2] = s[2] + 1
+    put("--- mcp answers\n", r[0 : n], "---\n")
 }

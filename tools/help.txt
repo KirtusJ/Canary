@@ -6,6 +6,7 @@ canary object FILE.canary       an object file for a linker: ELF, or for Windows
 canary header FILE.canary       the same functions for C
 canary call FILE.canary NAME VALUES...    run one function, here and now
 canary humboldt FILE.canary HUMBOLDT      a humboldt command whose programs can call these functions
+canary mcp [FILE.canary ...]             a tool server for language models, over standard input and output
 canary page                     the language, on one page
 
   -o, --output FILE   where the result goes
