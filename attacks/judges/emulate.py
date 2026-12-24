@@ -52,7 +52,7 @@ class Run:
             if not s.harm: s.harm = 'runs outside' if e.errno in (UC_ERR_FETCH_UNMAPPED, UC_ERR_FETCH_PROT) else 'stops the processor'
         if not s.harm and s.done is False: s.harm = 'does not end' if head.ends else None; s.endless = True
         elif not s.harm: s.finish()
-    done = endless = False; later = None
+    done = endless = unsigned = False; later = None
     def set(s, n, v): s.u.reg_write(globals()[s.m['prefix'] + n.upper()], v & (M if n[0] not in 'xq' or not n.startswith(('xmm', 'q')) else (1 << 128) - 1))
     def get(s, n): return s.u.reg_read(globals()[s.m['prefix'] + n.upper()])
     def stop(s, why):
@@ -73,7 +73,7 @@ class Run:
         s.steps += 1
         if s.steps > s.limit: return u.emu_stop()
         # Does this run into another function without a call or a jump to its start? The harm shows by itself, so it is only noted.
-        s.now = f
+        s.now = f; s.begun = False
         if s.code[o:o + 4] in UNDECIDED and not s.x86: return s.stop('not decided')
         if o not in s.seen: s.seen[o] = next(s.cs.disasm(s.code[o:o + 16], at), None)
         s.i = s.seen[o]; s.sp = s.get(s.m['sp'])
@@ -86,6 +86,10 @@ class Run:
         i = s.i
         if s.later: s.set(*s.later); s.later = None
         if i is None: return
+        if s.unsigned: s.set('eflags', s.get('eflags') & ~0x80); s.unsigned = False        # what bextr leaves is not said; processors by Intel clear it
+        if i.mnemonic == 'bextr':
+            d, v, c = i.operands; w = 8 * d.size; s.unsigned = True
+            if v.type == capstone.CS_OP_REG: c = s.get(i.reg_name(c.reg)); s.later = ({'e': 'r'}.get(i.reg_name(d.reg)[0], '') + i.reg_name(d.reg)[1:] if w == 32 and i.reg_name(d.reg)[0] == 'e' else i.reg_name(d.reg).rstrip('d'), (s.get(i.reg_name(v.reg)) >> (c & 255) if c & 255 < w else 0) & (1 << min(c >> 8 & 255, w)) - 1)     # this emulator takes 31 bits where 32 are meant
         if i.mnemonic in ('bsf', 'bsr'):
             d, v = i.operands; n = i.reg_name(d.reg); w = 8 * d.size; n = {'e': 'r' + n[1:]}.get(n[0], n.rstrip('dw')) if w == 32 else n
             v = s.get(i.reg_name(v.reg)) if v.type == capstone.CS_OP_REG else None
@@ -98,7 +102,7 @@ class Run:
             if not (v < 1 << 47 or v >= M + 1 - (1 << 47)): return s.stop('writes outside' if k.access & capstone.CS_AC_WRITE else 'reads outside')
     def access(s, u, kind, at, size, value, _):
         if s.harm: return
-        write = kind == UC_MEM_WRITE; i = s.i; name = i.mnemonic if i else ''
+        write = kind == UC_MEM_WRITE; begun, s.begun = s.begun, True; i = s.i; name = i.mnemonic if i else ''
         if STACK <= at < TOP + 0x10000:
             if s.x86 and name in ('push', 'call'):
                 if write and s.sp - 8 <= at < s.sp: return
@@ -108,6 +112,7 @@ class Run:
             if not s.x86 and i and '!' in i.op_str and '[sp' in i.op_str: inner = min(s.sp, at)
             if not s.x86 and i and '[sp' in i.op_str and s.sp % 16: return s.stop('stops the processor')
             if at < inner: return s.stop('below the stack')
+            if s.x86 and name in ('movaps', 'movapd', 'movdqa') and not begun and at % 16: return s.stop('stops the processor')
             if at + size > s.entry: return s.stop('writes outside' if write else 'reads outside')
             return
         for a, n, mode, i2 in s.areas:
@@ -118,7 +123,7 @@ class Run:
                     if size != w or (at - a) % w: return s.stop('in pieces')
                     q = s.shared[a]
                     if not write and len(q[0]) > 1: v = q[0][min(q[1], len(q[0]) - 1)]; q[1] += 1; u.mem_write(at, (v[(at - a) // w] & (1 << 8 * w) - 1).to_bytes(w, 'little'))
-                if s.x86 and name in ('movaps', 'movapd', 'movdqa', 'movntdq') and at % 16: return s.stop('stops the processor')
+                if s.x86 and name in ('movaps', 'movapd', 'movdqa', 'movntdq') and not begun and at % 16: return s.stop('stops the processor')
                 return
         for a, n in s.tables:
             if a <= at and at + size <= a + n and not write: return

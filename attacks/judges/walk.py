@@ -3,7 +3,7 @@
 import hashlib, itertools, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rules import *; import book, processors
-KEPT = {1: [3, 5, 12, 13, 14, 15], 2: list(range(19, 31))}; ARGS = {1: [7, 6, 2, 1, 8, 9], 2: list(range(6))}
+KEPT = {1: [3, 5, 12, 13, 14, 15], 2: list(range(19, 31))}; REGISTER = {1: dict(enumerate('rax rcx rdx rbx rsp rbp rsi rdi r8 r9 r10 r11 r12 r13 r14 r15'.split())), 2: {i: f'x{i}' for i in range(31)}}; ARGS = {1: [7, 6, 2, 1, 8, 9], 2: list(range(6))}
 # ==== small things, 2.2
 def wn(v):
     b = b''
@@ -542,15 +542,22 @@ class Maker(Walk):
                 except Refused: ok = False
                 if ok and y not in l.facts: l.facts.append(y)
         if s.orders:
+            if isinstance(s.orders_at, list):
+                w = s.orders_at[sorted(s.targets).index(place)]; back = {n: k for k, n in REGISTER[s.m].items()}; at = lambda n: next((r[3] for r in l.regs if r[0] == back[n] and r[3] is not None), Sum(0)); l.order = []
+                for q in w:
+                    y = Sum(q.c)
+                    for n, k in q.t.items(): y = y.plus(at(n), k)
+                    l.order.append(y)
+                return l
             how = s.orders_at.get(place); x = next((r[3] for r in l.regs if how and r[0] == how[0] and r[3] is not None), None)
             l.order = [Sum(0) if x is None else x if how[1] is None else name(how[1]).plus(x, -1)]
         return l
 def make_function(machine, code, start, end, c, made, tables, data_at, doors, used, ends, block=(0, 0), order=None, log=None):
-    targets = jumps(machine, code, start, end, [m.place for m in made]); loose = set(); tries = 0
+    count = len(order[0]) if isinstance(order, list) else 1 if order else 0; targets = jumps(machine, code, start, end, [m.place for m in made]); loose = set(); tries = 0
     while True:
         tries += 1
         if tries > 400: raise Refused('making', 'no end to weakening')
-        ans = Search(); w = Maker(machine, code, start, end, c, made, tables, data_at, doors, (block, used, [], 1 if order else 0), {}, ans); w.targets, w.loose, w.was = targets, loose, {}; w.orders_at = order or {}
+        ans = Search(); w = Maker(machine, code, start, end, c, made, tables, data_at, doors, (block, used, [], count), {}, ans); w.targets, w.loose, w.was = targets, loose, {}; w.orders_at = order or {}
         first = 1 + len(KEPT[machine]); w.numbers = [first + i for i in c.numbers()]; ans.numbers = w.numbers
         try: r = w.go(); break
         except Meet as e:
@@ -565,7 +572,7 @@ def make_function(machine, code, start, end, c, made, tables, data_at, doors, us
                 elif (e.place, ('drop',) + key[1:] if key[0] == 'reg' else ('drop', 'stack', key[1])) not in loose: loose.add((e.place, ('drop',) + key[1:] if key[0] == 'reg' else ('drop', 'stack', key[1])))
                 else: raise
     if ends and not r.ends: raise Refused('5.4', 'nobody could show that it ends')
-    return r, ((block, used, [], 1 if order else 0), w.links, bytes(ans.out))
+    return r, ((block, used, [], count), w.links, bytes(ans.out))
 def jumps(machine, code, start, end, others):
     """Where jumps inside the function go, by a plain look at its instructions"""
     class Quiet:

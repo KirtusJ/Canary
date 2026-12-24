@@ -234,7 +234,8 @@ class X86Meaning:
             X = loaded(a, 8); return ('door', X[1][0][1])
         if e == 'RET': return ('return',)
         size = {'B': 1, 'W': 2, 'D': 4, 'Q': 8, 'X': 16}
-        W = s.width; V = 32 if s.L else 16; code = W.rstrip('wu') if W[-1] in 'wu' else W; code = code[:-1] if code.endswith('w') else code; al = code.endswith('a'); code = code[:-1] if al else code; free = 'u' in W; writes = 'w' in W
+        V = 32 if s.L else 16; code, writes, free, al = '', False, False, False; z = 1; got = re.fullmatch('(Q4|Q8|Dq|[BWDQXVH])(w?)([ua]?)', s.width)
+        if got: code, writes, free, al = got[1], got[2] == 'w', got[3] == 'u', got[3] == 'a'
         n = V if code == 'V' else V // 2 if code == 'H' else V // 4 if code == 'Q4' else V // 8 if code == 'Q8' else (32 if s.L else 8) if code == 'Dq' else size.get(code, 0)
         z = n if al else 16 if not free and not s.vex and n == 16 else 1
         if e in ('VEC', 'VECL'):

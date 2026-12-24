@@ -53,6 +53,7 @@ def main():
         a = r.choice(attacks); which = r.choice(['good', 'good', 'bad']); code, places, data_at = book.image(machine, a, which); x = code
         for _ in range(r.choice([1, 1, 1, 2, 3])): x = change(r, machine, x, places[-1][0], places[-1][1], cpu)
         if x == code: same += 1; continue
+        if machine == 'arm64' and any(int.from_bytes(x[i:i + 4], 'little') & 0x7fa00000 == 0x13800000 for i in range(0, len(x) - 3, 4)): continue        # extr: known to allow words that do not exist
         n += 1
         try: file, made = modules.explain(machine, a, x, places, data_at); walk.check(file)
         except Refused as e: why[e.rule] += 1; continue

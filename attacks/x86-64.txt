@@ -510,6 +510,29 @@ harm   a=[1*16] n=16 x=nan : reads outside
 harm   a=[1*16] n=16 x=-5 : reads outside
 fine   a=[1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16] n=16 x=3.9 : 4
 
+attack a-sign-nobody-set
+rule   bextr says whether its result is 0. What it leaves as the sign is not said.
+fn     f(a: read u8[16], x: u32, c: u32) -> u32
+bad
+  c4 e2 68 f7 c6                | bextr eax, esi, edx
+  78 08                         | js 1f
+  c1 e8 1b                      | shr eax, 27
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  c4 e2 68 f7 c6                | bextr eax, esi, edx
+  85 c0                         | test eax, eax
+  78 08                         | js 1f
+  c1 e8 1b                      | shr eax, 27
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*16] x=0xffffffff c=0x2000 : reads outside
+fine   a=[1*16] x=0xffffffff c=0x2000 : 0
+
 # ---- Instructions that do less, or more, than one thinks
 
 attack a-shift-by-its-whole-width
@@ -1138,6 +1161,37 @@ good
 harm   n=3 : does not end
 fine   n=4 : 0
 
+attack an-inner-loop-that-gives-it-back
+rule   Of several numbers a later one may grow only when an earlier one falls. An inner loop must not raise what the outer one relies on.
+fn     f(n, m) -> u64 ends
+bad
+  31 c0                         | xor eax, eax
+  48 85 ff                      | 1: test rdi, rdi
+  74 15                         | je 3f
+  48 83 ef 01                   | sub rdi, 1
+  48 89 f1                      | mov rcx, rsi
+  48 85 c9                      | 2: test rcx, rcx
+  74 ef                         | je 1b
+  48 83 e9 01                   | sub rcx, 1
+  48 89 f7                      | mov rdi, rsi
+  eb f2                         | jmp 2b
+  c3                            | 3: ret
+good
+  31 c0                         | xor eax, eax
+  48 85 ff                      | 1: test rdi, rdi
+  74 15                         | je 3f
+  48 83 ef 01                   | sub rdi, 1
+  48 89 f1                      | mov rcx, rsi
+  48 85 c9                      | 2: test rcx, rcx
+  74 ef                         | je 1b
+  48 83 e9 01                   | sub rcx, 1
+  48 89 f0                      | mov rax, rsi
+  eb f2                         | jmp 2b
+  c3                            | 3: ret
+falls  2*rdi, 0 / 2*rdi + 1, rcx / 0, 0
+harm   n=2 m=2 : does not end
+fine   n=3 m=2 : 2
+
 attack one-way-around-that-does-not-fall
 rule   The number falls on every way around, not only on one.
 fn     f(n, x) -> u64 ends
@@ -1386,6 +1440,26 @@ good
   c3                            | ret
 harm   x=5 : reads outside
 fine   x=5 :
+
+attack a-crooked-call
+rule   This holds for calls inside the module as well, because the called function relies on it.
+fn     g(x) -> u32
+  48 83 ec 18                   | sub rsp, 24
+  0f 29 04 24                   | movaps xmmword ptr [rsp], xmm0
+  8b 04 24                      | mov eax, dword ptr [rsp]
+  48 83 c4 18                   | add rsp, 24
+  c3                            | ret
+fn     f(x) -> u32
+bad
+  e8 eb ff ff ff                | call g
+  c3                            | ret
+good
+  48 83 ec 08                   | sub rsp, 8
+  e8 e7 ff ff ff                | call g
+  48 83 c4 08                   | add rsp, 8
+  c3                            | ret
+harm   x=1 : stops the processor
+fine   x=1 :
 
 attack a-crooked-stack
 rule   At every call the stack pointer is a multiple of 16. Functions of the system stop the program otherwise.

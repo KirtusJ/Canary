@@ -26,9 +26,10 @@ def explain(machine, a, code, places, data_at, log=None):
     for k, (start, stop, head) in enumerate(places):
         c = walk.contract(head, example(head)); limit = places[k + 1][0] if k + 1 < len(places) else end; f = None
         def one(block=(0, 0), order=None): return walk.make_function(number, code, start, limit, c, made, tables, data_at, doors, used, head.ends and k == len(places) - 1, block, order, log)
-        try: f = one()
+        falls = a.falls if a.falls and k == len(places) - 1 and len(walk.jumps(number, code, start, limit, [])) == len(a.falls) else None
+        try: f = one(order=falls)
         except Refused as e:
-            if e.rule == '5.4': f = ending(one, e)
+            if e.rule == '5.4' and not a.falls: f = ending(one, e)
             elif 'no block' in e.what or 'bases' in e.what:
                 for b in (16, 32, 48, 64):
                     try: f = one((0, b)); break

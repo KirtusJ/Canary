@@ -34,7 +34,7 @@ class Head:
         m = re.search(r'needs (.*)', rest); s.needs = [Condition(x) for x in m[1].split(',')] if m else []
 class Function:
     def __init__(s, head): s.head, s.lines, s.at, s.code = head, [], 0, b''       # lines: (bytes or None, text)
-class Attack: open = ''
+class Attack: open = ''; falls = None
 class Case:
     """Inputs, registers set by name, the number of the line, and what is said to happen"""
 def values(t):
@@ -61,6 +61,7 @@ def read(path):
             if word == 'attack': a = Attack(); out.append(a); a.name, a.rule, a.first, a.doors, a.data, a.tables, a.bad, a.good, a.cases, a.f, a.line = rest, '', None, [], b'', [], None, None, [], None, number; a.head = None
             elif word == 'rule': a.rule = rest
             elif word == 'open': a.open = rest
+            elif word == 'falls': a.falls = [[Sum(x) for x in l.split(',')] for l in rest.split('/')]
             elif word == 'fn': a.head = Head(rest); into = Function(a.head); a.first, a.f = (a.f, into) if a.f and a.f.lines and not a.bad else (a.first, into)
             elif word == 'door': a.doors.append(Head(rest))
             elif word == 'data': a.data += bytes.fromhex(rest)
