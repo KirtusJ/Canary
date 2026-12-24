@@ -191,6 +191,7 @@ fn names_in(w, t) {
 }
 # As a sum, names rising. 0 if it is long.
 fn keep(w, s, t) {
+    set8(w, s + 8, 0)       # equal sums are equal bytes
     n = get8(w, t + 16)
     c = 0
     for i in 0 .. n {
