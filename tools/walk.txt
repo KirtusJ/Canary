@@ -637,25 +637,28 @@ fn names_given(s, n) {
     }
     return 1
 }
+const LISTEND = 256     # no byte. (A number that is also an entry stood here once, and let everything behind that entry pass)
 fn registers_match(s) {
     w = s[0]
     turn(s)
     m = byte(s)
-    h = 32
+    h = LISTEND
     if m > 0 { h = byte(s) m -= 1 }
     turn(s)
     for r in 0 .. 32 {
         g = 0
-        if h & 31 == r and h != 32 {
+        if h & 31 == r and h != LISTEND {
             g = -1
             if h >> 5 != 4 { turn(s) read_sum(s, S0, 256) turn(s) g = width_byte(h) }
-            h = 32
+            h = LISTEND
             if m > 0 { turn(s) h = byte(s) turn(s) m -= 1 }
         } else { if is_kept(w, r) { name_sum(w, S0, kept_name(w, r)) g = 64 } }
         if g < 1 { continue }
         register_x(w, EX, r)
         if not matches(s, g) { return 0 }
     }
+    # Every entry has had its turn
+    if h != LISTEND or m != 0 { return no(s, 60) }
     return 1
 }
 fn stack_matches(s) {
