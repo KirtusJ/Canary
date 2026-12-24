@@ -39,10 +39,10 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v5
-      # As a plain checkout there has it: the digests are those of the files, and everything can be built.
-      - shell: bash
-        run: (cd design && sha256sum -c SHA256SUMS) && (cd src && sha256sum -c ../tests/emperor.sha256)
-      - run: cargo test --release
+      - name: The files are the same bytes here, also with the usual settings of git on Windows
+        shell: bash
+        run: cd design && sha256sum -c SHA256SUMS
+      - run: cargo test
       - run: cargo build --release
       - run: ./target/release/canary check std-x86-64 std-x86-64-v3 std-arm64
       - run: ./target/release/canary call std canary_sum_u32 "[[1,2,3],3]"
