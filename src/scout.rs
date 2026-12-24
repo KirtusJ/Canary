@@ -287,7 +287,9 @@ impl<'a> Scout<'a> {
                 let mut ends = false;
                 for op in &ops {
                     match *op {
-                        Op::Go(_) if self.calls(at) => ends = true,
+                        // What is called needs its features here, too.
+                        Op::Go(_) if self.calls(at) => { features |= self.called(at); ends = true }
+                        Op::Call(_) => features |= self.called(at),
                         Op::Go(to) | Op::Jump(_, to) => {
                             if to < 0 || to >= code.len() as i64 { return Err(Self::no(at, Why::Leaves)) }
                             lands.insert(to as usize);
@@ -849,6 +851,8 @@ impl<'a> Scout<'a> {
         self.explore()
     }
     fn calls(&self, at: usize) -> bool { self.body().calls.iter().any(|c| c.0 == at) }
+    /// What the processor needs for the function that is called there
+    fn called(&self, at: usize) -> u32 { self.body().calls.iter().find(|c| c.0 == at).and_then(|c| self.all.get(c.1)?.body.as_ref()).map_or(0, |b| b.features) }
     fn explore(&mut self) -> Result<(), Refusal> {
         loop {
             let r = self.search();
