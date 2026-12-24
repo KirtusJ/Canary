@@ -1,0 +1,56 @@
+name: gate
+on:
+  push:
+    paths: ['gate/**', 'rules/arm64.txt', '.github/workflows/gate.yml']
+  workflow_dispatch:
+# Humboldt makes the gate, the questions and the verdict on x86-64. Only the gate itself runs on ARM64, and nothing is installed there.
+jobs:
+  make:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: git init -q ../h && git -C ../h fetch -q --depth 1 https://github.com/KirtusJ/Humboldt 49ba669d679ab07f833fc0d90c04c61dfee1e4f2 && git -C ../h checkout -q FETCH_HEAD
+      - name: The gate, what to ask, and gates with one mistake each
+        working-directory: gate/arm64
+        run: |
+          mkdir run && ln -s "$(realpath ../../../h/humboldt)" /tmp/humboldt
+          /tmp/humboldt run build.txt gate.s --output run/gate
+          /tmp/humboldt run test.txt run/gate =real --output run/cases
+          for k in $(seq 1 99); do /tmp/humboldt run broken.txt gate.s =$k --output run/gate.$k || break; /tmp/humboldt run test.txt run/gate.$k =real --output run/cases.$k; done
+          cat run/gate.$k; rm run/gate.$k
+      - name: Two judges from outside make the same bytes
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q llvm binutils-aarch64-linux-gnu
+          python3 gate/arm64/judge.py gate/arm64/gate.s gate/arm64/run/gate
+      - uses: actions/upload-artifact@v4
+        with: { name: questions, path: gate/arm64/run }
+  ask:
+    needs: make
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: questions }
+      - run: |
+          uname -a; lscpu | head -20
+          for g in gate gate.*; do n=${g#gate}; chmod +x $g; timeout 120 ./$g < cases$n > answers$n; echo "$g ended with $?"; rm $g cases$n; done
+      - uses: actions/upload-artifact@v4
+        with: { name: answers, path: answers* }
+  judge:
+    needs: ask
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: git init -q ../h && git -C ../h fetch -q --depth 1 https://github.com/KirtusJ/Humboldt 49ba669d679ab07f833fc0d90c04c61dfee1e4f2 && git -C ../h checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@v4
+        with: { name: questions, path: gate/arm64/run }
+      - uses: actions/download-artifact@v4
+        with: { name: answers, path: gate/arm64/run }
+      - working-directory: gate/arm64
+        run: |
+          H=../../../h/humboldt; unseen=0
+          for k in $(seq 1 99); do
+            [ -f run/gate.$k ] || break
+            $H run test.txt run/gate.$k =real run/answers.$k > out && { unseen=$((unseen+1)); echo "NOT NOTICED: $k"; }; echo "$k: $(tail -1 out)"
+          done
+          $H run test.txt run/gate =real run/answers
+          exit $unseen

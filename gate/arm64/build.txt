@@ -1,0 +1,3 @@
+# Makes the gate for ARM64 from its text:  humboldt run build.txt gate.s --output gate
+use gate
+fn main(text) { return built(text) }
