@@ -240,7 +240,7 @@ fn uses(op: &Op, m: &Machine, all: &[Function], calls: &[(usize, usize)], at: us
     let l = |e: &Lin| e.t.iter().filter(|t| t.1 != 0).fold(0u64, |v, t| v | 1 << t.0);
     let b = |r: Reg| 1u64 << r;
     match op {
-        Op::Set(r, e, _) | Op::Split(r, e, ..) | Op::Sign(r, e, ..) | Op::Find(r, e, ..) | Op::Load(r, e, ..) => (l(e), b(*r)),
+        Op::Set(r, e, _) | Op::Split(r, e, ..) | Op::Sign(r, e, ..) | Op::Find(r, e, ..) | Op::Top(r, e, _) | Op::Load(r, e, ..) => (l(e), b(*r)),
         Op::Any(r, _) => (0, b(*r)),
         Op::Bits(r, x, y, ..) | Op::Times(r, x, y, _) | Op::Pick(r, _, x, y, _) => (l(x) | l(y), b(*r)),
         Op::Store(a, _, v) => (l(a) | v.as_ref().map_or(0, l), 0),
@@ -398,7 +398,7 @@ impl<'a> Scout<'a> {
                     each.push(d);
                     let mut set = |r: Reg, v: bool| if v { d |= 1 << r } else { d &= !(1 << r) };
                     match op {
-                        Op::Set(r, e, _) | Op::Split(r, e, ..) | Op::Sign(r, e, ..) | Op::Find(r, e, ..) => { let v = d & regs(e) != 0; if v { d |= 1 << r } else { d &= !(1 << r) } }
+                        Op::Set(r, e, _) | Op::Split(r, e, ..) | Op::Sign(r, e, ..) | Op::Find(r, e, ..) | Op::Top(r, e, _) => { let v = d & regs(e) != 0; if v { d |= 1 << r } else { d &= !(1 << r) } }
                         Op::Bits(r, x, y, ..) | Op::Times(r, x, y, _) | Op::Pick(r, _, x, y, _) => { let v = d & (regs(x) | regs(y)) != 0; if v { d |= 1 << r } else { d &= !(1 << r) } }
                         Op::Any(r, _) => set(*r, true),
                         Op::Load(r, ..) => { let v = p.is_none_or(|p| d & p != 0); if v { d |= 1 << r } else { d &= !(1 << r) } }
@@ -426,7 +426,7 @@ impl<'a> Scout<'a> {
                     let d = each.get(k).copied().unwrap_or(0);
                     let bit = |r: &Reg| 1u128 << r;
                     match op {
-                        Op::Set(r, e, _) | Op::Split(r, e, ..) | Op::Sign(r, e, ..) | Op::Find(r, e, ..) => if v & bit(r) != 0 { v = v & !bit(r) | regs(e) },
+                        Op::Set(r, e, _) | Op::Split(r, e, ..) | Op::Sign(r, e, ..) | Op::Find(r, e, ..) | Op::Top(r, e, _) => if v & bit(r) != 0 { v = v & !bit(r) | regs(e) },
                         Op::Any(r, _) => v &= !bit(r),
                         Op::Bits(r, x, y, ..) | Op::Times(r, x, y, _) => if v & bit(r) != 0 { v = v & !bit(r) | regs(x) | regs(y) },
                         Op::Pick(r, _, x, y, _) => if v & bit(r) != 0 { v = v & !bit(r) | regs(x) | regs(y) | FLAGS },

@@ -43,7 +43,7 @@ def ours(line):
     w, mem = set(), []
     for o in re.finditer(r'(\w+)(?:\((.*?)\)(?=, [A-Z]|\]$)| \{ (at: .*?align: \d+) \}|(?=[,\]]))', ops.strip()[1:]):
         name, a = o[1], o[2] or o[3] or ''
-        if name in ('Set', 'Any', 'Split', 'Load', 'Sign', 'Bits', 'Times', 'Find', 'Pick', 'Divide'):
+        if name in ('Set', 'Any', 'Split', 'Load', 'Sign', 'Bits', 'Times', 'Find', 'Top', 'Pick', 'Divide'):
             for x in re.findall(r'^\d+', a) + (re.findall(r'^\d+, (\d+)', a) if name == 'Divide' else []): w.add(int(x))
         if name in ('Load', 'Store', 'Touch', 'Atomic', 'Span'):
             l = re.search(LIN, a); rest = a[l.end():]

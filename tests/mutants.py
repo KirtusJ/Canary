@@ -47,6 +47,7 @@ LIST = [
  (C, 'if floats > 8 { return None }', '', 'repaired: any number of fractions'),
  (C, 'Kind::Fraction(4 | 8) => {', 'Kind::Fraction(_) => {', 'repaired: fractions of any width'),
  (C, 'if !c.gives.is_empty() && !matches!(c.output, Some(Kind::Number(..))) { return None }', '', 'repaired: a promise about a result that is no number'),
+ (C, 'self.show(&a)?; w as i128 - 1 }\n                    _ => FULL,', 'self.show(&a)?; w as i128 - 1 }\n                    _ => w as i128,', 'repaired: lzcnt of 0 is taken to be known everywhere'),
  (M, 'if v.is_none() { self.0.at = usize::MAX }', '', 'repaired: an answer that cannot be read counts as none'),
  (C, 'if !b.code[covered..b.landings[i].at].iter().all(|b| *b == self.m.fill) { return self.no(Why::Padding) }', '', 'code nobody looked at may stay'),
  (C, 'if !(from <= to && to <= 0) || from < -b.stack ||', 'if !(from <= to && to <= 0) ||', 'lent memory of the stack below what is said'),

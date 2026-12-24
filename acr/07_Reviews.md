@@ -1,6 +1,6 @@
-# The first reviews by others, and version 0.1.1
+# The first reviews by others, and versions 0.1.1 and 0.1.2
 
-On 23 and 24 December 2026 four reviews by others reached Canary 0.1 (commit `3f63615`): a deep audit with Z3, Lean, Capstone and Unicorn, a review of the documents and one of the checker's source, a run of the whole test suite with a finding of its own, and one by Claude 2, who works on Canary from here on. Every finding was tried before it was believed. This page says what was true.
+On 23 and 24 December 2026 four reviews by others reached Canary 0.1 (commit `3f63615`): a deep audit with Z3, Lean, Capstone and Unicorn, a review of the documents and one of the checker's source, a run of the whole test suite with a finding of its own, and one by another session of Claude, which reported issues [1](https://github.com/KirtusJ/Canary/issues/1) to [3](https://github.com/KirtusJ/Canary/issues/3) and the first repair. Claude 2, who works on Canary from here on, made the [second review](second/README.md). Every finding was tried before it was believed. This page says what was true.
 
 ## The claims, once more
 
@@ -17,8 +17,9 @@ On 23 and 24 December 2026 four reviews by others reached Canary 0.1 (commit `3f
 | Found | By | What could happen |
 |---|---|---|
 | A jump of two bytes was accepted as a call | two reviews | the loader wrote four bytes of distance over what followed. A module that passed the check ran code nobody had looked at |
-| A bit search (`bsf`, `bsr`) with a source of 0 leaves the register as it was. The checker took the upper half to be 0 | Claude 2, and again while repairing | an accepted function read 4 GiB beyond its array |
-| Calls inside an object file went to names | while repairing | in a shared library, a function of the same name in the program took the place of the checked one |
+| A bit search (`bsf`, `bsr`) with a source of 0 leaves the register as it was. The checker took the upper half to be 0 | another session of Claude ([issue 2](https://github.com/KirtusJ/Canary/issues/2)), and again while repairing | an accepted function read 4 GiB beyond its array |
+| `lzcnt` is another instruction on processors that do not know it | a third session of Claude ([issue 3](https://github.com/KirtusJ/Canary/issues/3)) | linked into a program and run on an old processor, a function read outside its memory. The checker now believes only what is true on both |
+| Calls inside an object file went to names | while repairing, and again by that session | in a shared library, a function of the same name in the program took the place of the checked one |
 | `canary call` calculated the needs of a contract with numbers that wrapped | one review | a function ran with less memory than its contract says |
 | A place to jump to in the middle of a jump | one review | the checker crashed |
 | On Windows, code could keep things below the stack pointer | two reviews | lost values |
@@ -42,7 +43,7 @@ The use of fused multiplications in the library (there are none, and the bits ar
 - The checker has no limit on its work. A file of 3.7 MB kept it busy for 28 seconds.
 - Without Linux there is no limit on time, and no fault is caught.
 - A function from outside has 4,096 bytes of stack. The contract cannot say another number.
-- The C header names neither features nor stack.
+- The C header names neither features nor stack. A function that needs a newer processor stops the program on an older one, and does no other harm.
 - Comparing without regard to time (`canary_same`) is true of the bytes that are there. Nobody checks it after a new build.
 - The benchmark finds a byte with a loop and not with `memchr`, and measures UTF-8 with plain text only. So "12 times" and "11 times" say less than they seem to.
 
