@@ -268,8 +268,6 @@ pub struct Checker<'a, H> {
     pub h: H,
     pub features: u32,
     pub at: usize,
-    /// The length of the instruction at `at`, so a call can be told from a shorter jump a loader cannot patch.
-    len: usize,
     /// The numbers of the landing the current way began at, or nothing
     rank: Vec<Sum>,
     /// Calls seen
@@ -373,7 +371,7 @@ impl<'a, H: Helper> Checker<'a, H> {
         let body = f.body.as_ref().ok_or(no(Why::Contract))?;
         let frame = frame(m, &f.contract, body).ok_or(no(Why::Contract))?;
         let s = frame.start.clone();
-        Ok(Checker { m, all, which, body, contract: &f.contract, frame, s, h, features: 0, at: 0, len: 0, rank: Vec::new(), called: 0 })
+        Ok(Checker { m, all, which, body, contract: &f.contract, frame, s, h, features: 0, at: 0, rank: Vec::new(), called: 0 })
     }
     fn no<T>(&self, why: Why) -> Done<T> { Err(Refusal { at: self.at, why, goal: None }) }
     fn sum(&self, s: Option<Sum>) -> Done<Sum> { s.ok_or(Refusal { at: self.at, why: Why::TooLarge, goal: None }) }
@@ -664,8 +662,9 @@ impl<'a, H: Helper> Checker<'a, H> {
     fn call(&mut self, pushed: i64) -> Done<()> {
         let Some(&(_, f)) = self.body.calls.iter().find(|c| c.0 == self.at) else { return self.no(Why::CallUnknown) };
         // A loader fills in the distance of a near call or jump, writing over just those bytes. A shorter jump (a 2-byte
-        // `eb` on x86-64) where a call belongs would leave the checked bytes behind it for the loader to overwrite.
-        if self.len != self.m.call { return self.no(Why::CallUnknown) }
+        // `eb` on x86-64) where a call belongs would leave the checked bytes behind it for the loader to overwrite. The
+        // instruction at the call must be exactly the near call or jump the loader patches, so decode it again and measure.
+        if (self.m.decode)(&self.body.code, self.at, &mut alloc::vec![]) != Some(self.m.call) { return self.no(Why::CallUnknown) }
         self.called += 1;
         // Only functions before this one, so nothing calls itself.
         if f >= self.which { return self.no(Why::CallOrder) }
@@ -1016,7 +1015,6 @@ impl<'a, H: Helper> Checker<'a, H> {
             // A landing is the start of an instruction, so none may reach across it. Else a jump or return could end the
             // way past the next landing, and the padding before that landing would be read backwards, and the slice panic.
             if self.at + n > next { return self.no(Why::Landings) }
-            self.len = n;
             for op in &ops {
                 if !self.step(op)? { return Ok(self.at + n) }
             }
