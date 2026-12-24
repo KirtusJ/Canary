@@ -67,7 +67,7 @@ There are three possibilities, and all have happened while this was written.
 2. **The contract is incomplete.** Here the array may be empty. Add `"needs":["n >= 1"]`, or handle the case.
 3. **The scout did not find the reason.** Say what you know about the place: `"facts":[{"at":28,"fact":"r1 + 4 <= 4*n"}]`. `r0` to `r31` are the registers of the processor in its own numbering (rax is 0, rcx 1, rdx 2, rbx 3, rsp 4, rbp 5, rsi 6, rdi 7). A fact is tried like everything else and never believed, so a wrong one does no harm. Often it is easier to write the C code in another way: count with the index and not with a pointer, compare with `<` and not with `!=`.
 
-A limit can help as well: `--limit 10000000` lets it search five times as long.
+A limit can help as well: `--limit 10000000` lets it search five times as long. With `NOTES=1` before the command the scout says what it tries, at length.
 
 A language model can go this way alone: `canary mcp` offers the same through a tool server.
 

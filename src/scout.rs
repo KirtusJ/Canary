@@ -233,6 +233,8 @@ impl Finder {
     }
 }
 
+/// With NOTES=1 the scout says what it tries. For those who work on it.
+fn notes() -> bool { static N: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *N.get_or_init(|| std::env::var_os("NOTES").is_some()) }
 /// Reads and writes of registers, for finding out which ones matter at a landing.
 fn uses(op: &Op, m: &Machine, all: &[Function], calls: &[(usize, usize)], at: usize, has_output: bool) -> (u64, u64) {
     let l = |e: &Lin| e.t.iter().filter(|t| t.1 != 0).fold(0u64, |v, t| v | 1 << t.0);
@@ -820,7 +822,7 @@ impl<'a> Scout<'a> {
             if let (at, k @ 1..) = self.round { let zero = at - (1 << k) + 16 - ((at + self.m.entry) & 15); for t in &mut tries { t.1 = t.1.min(zero) } }
             tries.retain(|t| t.0 < t.1);
             tries.dedup();
-            if std::env::var("NOTES").is_ok() { eprintln!("stack: from {:?}, fixed {:?}, tries {tries:?}", self.finder.lent, self.fixed) }
+            if notes() { eprintln!("stack: from {:?}, fixed {:?}, tries {tries:?}", self.finder.lent, self.fixed) }
             for t in tries {
                 self.body_mut().locals = t;
                 r = self.again(false, false);
@@ -851,7 +853,7 @@ impl<'a> Scout<'a> {
         loop {
             let r = self.search();
             let new = std::mem::take(&mut self.parts);
-            if std::env::var("NOTES").is_ok() { eprintln!("{} new parts {:?}, work {}", r.as_ref().map_or_else(|e| format!("{:?} at {:#x} {}", e.why, e.at, e.goal.as_ref().map_or(String::new(), short)), |_| "yes".into()), new.iter().map(|p| format!("({}) >> {}", short(&p.0), p.1)).collect::<Vec<_>>(), WORK.get()) }
+            if notes() { eprintln!("{} new parts {:?}, work {}", r.as_ref().map_or_else(|e| format!("{:?} at {:#x} {}", e.why, e.at, e.goal.as_ref().map_or(String::new(), short)), |_| "yes".into()), new.iter().map(|p| format!("({}) >> {}", short(&p.0), p.1)).collect::<Vec<_>>(), WORK.get()) }
             if new.is_empty() || self.body().parts.len() > 12 { return r }
             self.body_mut().parts.extend(new);
             self.reset();
@@ -932,7 +934,7 @@ impl<'a> Scout<'a> {
             for i in reached {
                 if self.settle(i) {
                     queue.insert((self.turn[i], Some(i)));
-                    if std::env::var("NOTES").is_ok() { eprintln!("from {from:?} landing {i} at {:#x}: {:?}\n   facts {:?}\n   of {:?}", self.body().landings[i].at, self.finder.shapes[i].values.iter().filter(|v| v.0 != Place::Reg(self.m.stack)).map(|v| format!("{:?}={}", v.0, short(&v.1))).collect::<Vec<_>>(), self.body().landings[i].facts.iter().map(short).collect::<Vec<_>>(), self.arrivals[i].iter().map(|a| (a.0.clone(), a.1.facts[self.starts..].iter().map(short).collect::<Vec<_>>())).collect::<Vec<_>>()) }
+                    if notes() { eprintln!("from {from:?} landing {i} at {:#x}: {:?}\n   facts {:?}\n   of {:?}", self.body().landings[i].at, self.finder.shapes[i].values.iter().filter(|v| v.0 != Place::Reg(self.m.stack)).map(|v| format!("{:?}={}", v.0, short(&v.1))).collect::<Vec<_>>(), self.body().landings[i].facts.iter().map(short).collect::<Vec<_>>(), self.arrivals[i].iter().map(|a| (a.0.clone(), a.1.facts[self.starts..].iter().map(short).collect::<Vec<_>>())).collect::<Vec<_>>()) }
                 }
             }
         }
@@ -947,7 +949,7 @@ impl<'a> Scout<'a> {
         let deep = self.deep;
         self.body_mut().stack = deep;
         let r = self.ranks();
-        if std::env::var("NOTES").is_ok() { eprintln!("ends: {} budget left {}", r.is_some(), self.budget) }
+        if notes() { eprintln!("ends: {} budget left {}", r.is_some(), self.budget) }
         if let Some(r) = r {
             let mut ends = true;
             for (at, _) in self.body().calls.clone() { let f = self.body().calls.iter().find(|c| c.0 == at).unwrap().1; ends &= self.all[f].body.as_ref().is_none_or(|b| b.ends) }
@@ -1048,7 +1050,7 @@ impl<'a> Scout<'a> {
             }
             // One number for each landing, none of which rises, and which fall on as many ways as possible
             if let Some(f) = [(true, 10), (false, 10), (true, 17), (true, 34), (false, 34)].iter().find_map(|(plain, k)| self.falling(&part, &inside, edges, *plain, 1 << k)) {
-                if std::env::var("NOTES").is_ok() { eprintln!("{:?}", f.iter().map(short).collect::<Vec<_>>()) }
+                if notes() { eprintln!("{:?}", f.iter().map(short).collect::<Vec<_>>()) }
                 let of = |x: usize| part.iter().position(|p| *p == x).unwrap();
                 if inside.iter().all(|&e| self.falls(&edges[e], &f[of(edges[e].u)], &f[of(edges[e].v)], 0)) {
                     let rest: Vec<usize> = inside.iter().cloned().filter(|&e| !self.falls(&edges[e], &f[of(edges[e].u)], &f[of(edges[e].v)], 1)).collect();
@@ -1173,7 +1175,7 @@ impl<'a> Scout<'a> {
         let mut goal = Sum::default();
         for f in &falls { let i = (rows.len() + goal.t.len()) as u32; columns[*f].c = -1; columns[*f].t.push((i, 1)); columns.push(Sum { c: 0, t: vec![(i, 1)] }); goal.t.push((i, 1)) }
         let r = crate::lp::exactly(&columns, &goal);
-        if std::env::var("NOTES").is_ok() { eprintln!("part {part:?} small {small}: {} rows, {n} columns, {}", rows.len(), r.is_some()) }
+        if notes() { eprintln!("part {part:?} small {small}: {} rows, {n} columns, {}", rows.len(), r.is_some()) }
         let r = r?;
         let mut x = vec![0i128; columns.len()];
         for (i, v) in r.facts { x[i as usize] = v }
