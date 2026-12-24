@@ -45,7 +45,12 @@ Afterwards nothing more was found, in this:
 
 One refusal after the other is taken out of the checker, and all bad modules are tried. If none is accepted now, nobody would notice if that rule were forgotten tomorrow.
 
-ASLEEP
+The first half of the refusals is through: 148 were tried, and for 98 of them nobody noticed. The second half was stopped before its end. What it means for most of them is not looked into yet. Many are said twice, or are about numbers too large to be stored. The places where a module has to **show** something were all tried, and two are left that no module watches:
+
+| Place | |
+|---|---|
+| `state.txt:341`, the lower side of a sum that is said to be exact | No pair or module for it yet |
+| `walk.txt:1040`, two pieces of memory apart from each other | The next paragraph |
 
 **A rule that nobody needs.** Step 5 of [5.6](../../rules/5_Walk.md) asks for a reason that two pieces of memory do not overlap, if one is written and one has a promise. No module could be written that breaks only this rule, and there is a reason. Both would have to come from the same memory. If that has no promise, the promise is refused already. If it has one, whoever writes has to keep the same one, element by element. So the other's promise holds whether they overlap or not. If Claude 1 finds nothing against this, a rule, a kind of answer and a search can go.
 
