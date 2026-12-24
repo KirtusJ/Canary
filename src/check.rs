@@ -284,6 +284,8 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
     let bytes = |k: &Kind| match k { Kind::Memory { bytes, .. } => number(bytes, false), _ => true };
     if inputs > 64 || c.free > 64 || !c.inputs.iter().all(bytes) || !c.needs.iter().all(|x| number(x, false)) || !c.gives.iter().all(|x| number(x, true)) { return None }
     if let Some(Kind::Memory { .. } | Kind::Number(0..=7 | 9..=15 | 17..=31 | 33..=63 | 65.., _) | Kind::Fraction(0..=3 | 5..=7 | 9..)) = c.output { return None }
+    // What a function gives is shown for a number that comes back. Without one nobody would look, so nothing may be promised.
+    if !c.gives.is_empty() && !matches!(c.output, Some(Kind::Number(..))) { return None }
     if let Some(Kind::Same(i)) = c.output { if !matches!(c.inputs.get(i as usize), Some(Kind::Memory { .. })) { return None } }
     let mut s = State { regs: vec![None; REGS], slots: Vec::new(), facts: Vec::new(), names: 0, flags: None, plain: None, bit: None, also: None, products: Vec::new(), parts: Vec::new() };
     let stack = s.fresh(0, FULL)?;
