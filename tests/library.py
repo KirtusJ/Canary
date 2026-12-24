@@ -311,6 +311,7 @@ def add():
     seen.update("canary_" + x for x in ("next", "try_lock", "unlock", "ring_put", "ring_take", "queue_start", "queue_put", "queue_take"))
     m = Memory("u64", [5]); assert call("canary_add", m, 2**64 - 3) == 5 and m.list() == [2]
     m = Memory("u64", [0]); n, s = r.randrange(30), r.randrange(1, 9); got = [call("canary_next", m, s, n) for _ in range(40)]; assert got == [min(i * s, n) if i * s < n else n for i in range(40)]
+    m = Memory("u64", [5]); assert [call("canary_next", m, 2**64 - 3, 10) for _ in range(3)] == [5, 10, 10], "the count went around, and a piece was given out twice"
     m = Memory("u32", [0]); assert [call("canary_try_lock", m) for _ in range(3)] == [1, 0, 0]; call("canary_unlock", m); assert call("canary_try_lock", m) == 1
     for put, take, w, more in (("ring_put", "ring_take", 1, ()), ("queue_put", "queue_take", 2, (3,))):
         c = r.choice([1, 2, 8]) if w == 1 else r.choice([2, 8]); at, cells, out, want = Memory("u64", [0] * 9), Memory("u64", [0] * w * c), Memory("u64", [0]), []
@@ -320,6 +321,11 @@ def add():
             else:
                 k = call("canary_" + take, at, cells, c, out, *more); assert k == bool(want)
                 if k: assert out.list() == [want.pop(0)]
+# What a function cannot do right its contract has to refuse: a queue with one cell loses what is in it, a step of 0 gives the
+# same piece to everybody, and after a whole block there is no room for the closing 1.
+if far is None:
+    for name, args in (("canary_queue_start", [{"zero": 9}, {"zero": 2}, 1]), ("canary_queue_put", [{"zero": 9}, {"zero": 2}, 1, 5, 3]), ("canary_queue_take", [{"zero": 9}, {"zero": 2}, 1, {"zero": 1}, 3]), ("canary_next", [[0], 0, 9]), ("canary_sha256_end", [{"zero": 64}, 64, 64, {"zero": 128}]), ("canary_sha256_end", [{"zero": 1}, 1, str(2**61), {"zero": 128}])):
+        p = subprocess.run([canary, "call", module, name, json.dumps(args)], capture_output=True, text=True); assert p.returncode and "what the contract needs" in p.stderr, (name, args, p.stdout, p.stderr)
 missing = names - seen
 print(f"{len(seen & names)} functions, {rounds} rounds each: all answers right" + (f"; without a test: {sorted(missing)}" if missing else ""))
 sys.exit(bool(missing))

@@ -26,7 +26,7 @@
 {"name":"canary_sha256_start","about":"The state before the first block.","in":[["state","write u32[8]"]]},
 {"name":"canary_sha256_blocks","about":"SHA-256 (FIPS 180-4) of whole blocks of 64 bytes.","in":[["state","write u32[8]"],["a","read u8[64*blocks]"],["blocks","size"]]},
 {"name":"canary_sha256_blocks_ni","about":"The same with the SHA instructions of newer processors.","in":[["state","write u32[8]"],["a","read u8[64*blocks]"],["blocks","size"]],"optional":true},
-{"name":"canary_sha256_end","about":"Puts the end of a text, at most 63 bytes after the last whole block, into one or two blocks with the closing 1 and the length. Gives how many. all: length of the whole text.","in":[["a","read u8[n]"],["n","size"],["all","u64"],["out","write u8[128]"]],"out":"size","gives":["result <= 2","result >= 1"]},
+{"name":"canary_sha256_end","about":"Puts the end of a text, at most 63 bytes after the last whole block, into one or two blocks with the closing 1 and the length. Gives how many. all: length of the whole text.","in":[["a","read u8[n]"],["n","size"],["all","u64"],["out","write u8[128]"]],"out":"size","needs":["n <= 63","all <= 2305843009213693951"],"gives":["result <= 2","result >= 1"]},
 {"name":"canary_crc32c","about":"CRC-32C. Start with 0; the result of one part is the start of the next.","in":[["start","u32"],["a","read u8[n]"],["n","size"]],"out":"u32"},
 {"name":"canary_hash","about":"A number for a table. Not for secrets.","in":[["a","read u8[n]"],["n","size"],["seed","u64"]],"out":"u64"},
 {"name":"canary_sort_u32","about":"Sorts. work is for working.","in":[["a","write u32[n]"],["n","size"],["work","write u32[n]"]],"needs":["n <= 4294967295"]},
@@ -46,12 +46,12 @@
 {"name":"canary_reach","about":"How far every node is from those whose distance is 0 at the start. Gives how many are reached.","in":[["first","read u32[n+1]"],["n","size"],["to","read u32[m]"],["m","size"],["distance","write u32[n]"],["queue","write u32[n]"]],"out":"size","needs":["n <= 4294967294"],"gives":["result <= n"]},
 {"name":"canary_place","about":"Gives each node a place by its layer: side by side in x, layers in y, groups in z. count is for working.","in":[["layer","read u32[n]"],["group","read u32[n]"],["n","size"],["count","write u32[n]"],["place","write f32[6*n]"]]},
 {"name":"canary_add","about":"Adds, and gives what was there before.","in":[["p","shared u64[1]"],["v","u64"]],"out":"u64"},
-{"name":"canary_next","about":"Shares out 0 to n in pieces: gives where the next piece starts, or n if none is left. No two callers get the same.","in":[["at","shared u64[1]"],["step","size"],["n","size"]],"out":"size","gives":["result <= n"]},
+{"name":"canary_next","about":"Shares out 0 to n in pieces: gives where the next piece starts, or n if none is left. No two callers get the same.","in":[["at","shared u64[1]"],["step","size"],["n","size"]],"out":"size","needs":["step >= 1","n <= 281474976710656"],"gives":["result <= n"]},
 {"name":"canary_try_lock","about":"1 if the lock is ours now, else 0.","in":[["lock","shared u32[1]"]],"out":"i32"},
 {"name":"canary_unlock","about":"Gives the lock back.","in":[["lock","shared u32[1]"]]},
 {"name":"canary_ring_put","about":"A ring from one thread to one other; at starts with zeros, c is a power of two. 1 if it is done, 0 if the ring is full.","in":[["at","shared u64[9]"],["cells","shared u64[c]"],["c","size"],["v","u64"]],"out":"i32","needs":["c >= 1"]},
 {"name":"canary_ring_take","about":"1 if something was taken out, 0 if the ring is empty.","in":[["at","shared u64[9]"],["cells","shared u64[c]"],["c","size"],["out","write u64[1]"]],"out":"i32","needs":["c >= 1"]},
-{"name":"canary_queue_start","about":"Before the first use of a queue, once.","in":[["at","shared u64[9]"],["cells","shared u64[2*c]"],["c","size"]]},
-{"name":"canary_queue_put","about":"A queue from any number of threads to any number; c is a power of two. 1: done. 0: full. -1: others were faster so many times, try again.","in":[["at","shared u64[9]"],["cells","shared u64[2*c]"],["c","size"],["v","u64"],["tries","u32"]],"out":"i32","needs":["c >= 1"]},
-{"name":"canary_queue_take","about":"1: done. 0: empty. -1: others were faster so many times, try again.","in":[["at","shared u64[9]"],["cells","shared u64[2*c]"],["c","size"],["out","write u64[1]"],["tries","u32"]],"out":"i32","needs":["c >= 1"]}
+{"name":"canary_queue_start","about":"Before the first use of a queue, once. c is a power of two and at least two.","in":[["at","shared u64[9]"],["cells","shared u64[2*c]"],["c","size"]],"needs":["c >= 2"]},
+{"name":"canary_queue_put","about":"A queue from any number of threads to any number; c is a power of two and at least two. 1: done. 0: full. -1: others were faster so many times, try again.","in":[["at","shared u64[9]"],["cells","shared u64[2*c]"],["c","size"],["v","u64"],["tries","u32"]],"out":"i32","needs":["c >= 2"]},
+{"name":"canary_queue_take","about":"1: done. 0: empty. -1: others were faster so many times, try again.","in":[["at","shared u64[9]"],["cells","shared u64[2*c]"],["c","size"],["out","write u64[1]"],["tries","u32"]],"out":"i32","needs":["c >= 2"]}
 ]}
