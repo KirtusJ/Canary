@@ -184,6 +184,14 @@ fn main() {
         }
     }
     println!("{twisted} functions of the standard library with one thing twisted");
+    // A yes-or-no byte in a proof has one canonical form. canary_move's proof byte 105 merely said "the helper declines"
+    // (0); read as 2 it meant the same and the module was accepted, two files for one meaning. Now it is refused.
+    let moved = Module::read(std[0]).unwrap();
+    if moved.names.first().map(String::as_str) == Some("canary_move") && moved.proofs[0].get(105) == Some(&0) {
+        let mut n = moved.clone();
+        n.proofs[0][105] = 2;
+        if n.check().is_ok() { bad += 1; println!("ACCEPTED: canary_move with a non-canonical yes-or-no byte in its proof") }
+    } else { bad += 1; println!("the canonicality test for proofs no longer fits the library") }
     // The file: there is one way to write a module, and every other byte is refused.
     let file = twins[2].1.write();
     let close = |mut b: Vec<u8>| { let h = sha256(&b); b.extend(h); b };
