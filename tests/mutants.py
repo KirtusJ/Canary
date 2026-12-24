@@ -77,6 +77,7 @@ def run(cmd, limit):
     except subprocess.TimeoutExpired: return None
 ex = work + '/target/release/examples/'
 TESTS = [('attack', [ex + 'attack'], 60), ('file', ['cargo', 'test', '--release', '-q'], 400), ('processor', [ex + 'processor', '200000', '7'], 200)]
+if shutil.which('llvm-mc'): TESTS.append(('the comparison with LLVM', [sys.executable, 'tests/tools/readers_arm.py', '100000', '7'], 200))
 if runner: TESTS.append(('arm', [ex + 'arm', '100000', '7'] + runner, 200))
 TESTS.append(('hunt', [ex + 'hunt', obj, 'tests/corpus/corpus.json', '1500', '7'], 900))
 def judge():
@@ -87,7 +88,8 @@ def judge():
         if r is None: return f'noticed by {name} (did not end)'
         if r.returncode: return f'noticed by {name}'
     return 'NOT NOTICED'
-print('unchanged:', judge(), flush=True)
+only = os.environ.get('ONLY')
+print('unchanged:', judge() if not only else 'not run', flush=True)
 missed = 0
 only = os.environ.get('ONLY')
 for file, old, new, what in LIST:

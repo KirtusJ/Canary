@@ -4,7 +4,7 @@
 
 | | What it can find | What it cannot |
 |---|---|---|
-| [`tools/attack.rs`](tools/attack.rs) | A rule that is missing. 28 modules written by an enemy, 30 bad functions with a helper that lies, and 24,000 functions of the library with one thing twisted, with reasons that fit everything else. The rule that adds up reasons is compared with counting, 20,000 times | An idea the author did not have |
+| [`tools/attack.rs`](tools/attack.rs) | A rule that is missing. 29 modules written by an enemy, 30 bad functions with a helper that lies, and 24,000 functions of the library with one thing twisted, with reasons that fit everything else. The rule that adds up reasons is compared with counting, 20,000 times | An idea the author did not have |
 | [`mutants.py`](mutants.py) | A test that sleeps. One rule after the other is broken in a copy, and some test has to notice. Takes hours | Two mistakes that hide each other |
 | [`tools/processor.rs`](tools/processor.rs), [`tools/arm.rs`](tools/arm.rs) | A wrong idea of an instruction. Random instructions run on the processor, between pages nobody may touch, and registers, flags and memory are compared with what the reader says | What depends on two instructions together, or on a processor that was not there |
 | [`tools/readers.py`](tools/readers.py), [`tools/readers_arm.py`](tools/readers_arm.py) | An instruction that does not exist, or a wrong length or address. Compared with Capstone and LLVM | What all three have wrong |

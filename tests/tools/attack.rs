@@ -81,13 +81,15 @@ fn main() {
     list.push(("runs into the end", module(1, vec![(number(), Some(body(&[0xb8, 1, 0, 0, 0])), vec![])])));
     list.push(("code between two ways that nobody looked at", module(1, vec![(number(), Some(body(&[0xc3, 0x0f, 0x05, 0xc3])), vec![])])));
     // jmp over a system call: nobody gets there, and still it may not stand there.
-    list.push(("code between a way and a landing that nobody looked at", module(1, vec![(number(), Some(Body { landings: vec![Landing { at: 4, regs: vec![(4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0xeb, 0x02, 0x0f, 0x05, 0xc3]) }), vec![1, 0])])));
+    list.push(("code between a way and a landing that nobody looked at", module(1, vec![(number(), Some(Body { landings: vec![Landing { at: 4, regs: [(3, 2), (4, 0), (5, 3), (12, 4), (13, 5), (14, 6), (15, 7)].iter().map(|r| (r.0, s(&[(r.1, 1)], 0))).collect(), ..Default::default() }], ..body(&[0xeb, 0x02, 0x0f, 0x05, 0xc3]) }), vec![1, 0])])));
     list.push(("a promise to end that is not kept: jmp to itself", module(1, vec![(number(), Some(Body { ends: true, landings: vec![Landing { at: 0, regs: vec![(4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0xeb, 0xfe]) }), vec![1, 0, 1, 0])])));
     list.push(("the same with a number that never falls", module(1, vec![(number(), Some(Body { ends: true, landings: vec![Landing { at: 0, regs: vec![(4, s(&[(0, 1)], 0))], rank: vec![s(&[], 5)], ..Default::default() }], ..body(&[0xeb, 0xfe]) }), vec![1, 0, 1, 0])])));
     list.push(("a landing with a lie: eax is 7", module(1, vec![(number(), Some(Body { landings: vec![Landing { at: 2, regs: vec![(0, s(&[], 7)), (4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0x31, 0xc0, 0xc3]) }), vec![1, 0])])));
     // mov [rsp-136], rax: further below the stack pointer than the 128 bytes that are safe there
     list.push(("memory too far below the stack pointer", module(1, vec![(number(), Some(Body { stack: 136, ..body(&[0x48, 0x89, 0x84, 0x24, 0x78, 0xff, 0xff, 0xff, 0xc3]) }), vec![])])));
     list.push(("a stack pointer lower than is said: sub rsp, 64; add rsp, 64", module(1, vec![(number(), Some(body(&[0x48, 0x83, 0xec, 64, 0x48, 0x83, 0xc4, 64, 0xc3])), vec![])])));
+    // sub rsp, 256; mov [rsp], rbx; add rsp, 256; mov ebx, eax; sub rsp, 256; mov rbx, [rsp]; add rsp, 256: a signal in between would have overwritten it
+    list.push(("a saved register that lay too far below the stack pointer for a while", module(1, vec![(number(), Some(Body { stack: 256, ..body(&[0x48, 0x81, 0xec, 0, 1, 0, 0, 0x48, 0x89, 0x1c, 0x24, 0x48, 0x81, 0xc4, 0, 1, 0, 0, 0x89, 0xc3, 0x48, 0x81, 0xec, 0, 1, 0, 0, 0x48, 0x8b, 0x1c, 0x24, 0x48, 0x81, 0xc4, 0, 1, 0, 0, 0xc3]) }), vec![0])])));
     // mov [rsp-8], edi (4 bytes) after a full store; then the old value would be believed: push rbx; mov [rsp], eax; pop rbx; ret
     list.push(("half of a saved register overwritten: push rbx; mov [rsp], eax; pop rbx", module(1, vec![(number(), Some(Body { stack: 8, ..body(&[0x53, 0x89, 0x04, 0x24, 0x5b, 0xc3]) }), vec![])])));
     // push rbx; pop rax; push rcx; mov rbx, [rsp]: what was popped is gone from below the pointer after a call only, but at once on ARM64
@@ -178,6 +180,12 @@ fn main() {
     let mut longer = file[..file.len() - 32].to_vec();
     longer.push(0);
     if Module::read(&close(longer)).is_some() { bad += 1; println!("ACCEPTED: a file with something behind the last function") }
+    // Names out of order, twice, or taken no times: the same sum written differently
+    for t in [&[(1u32, 1i128), (0, 1)][..], &[(0, 1), (0, 1)], &[(0, 0)]] {
+        let mut m = module(1, vec![(array(Mode::Read), Some(body(&one)), vec![])]);
+        m.functions[0].contract.needs = vec![s(t, 0)];
+        if Module::read(&m.write()).is_some() { bad += 1; println!("ACCEPTED: a file with the sum {t:?}") }
+    }
     // With a new fingerprint a changed file may be a module again, but then it is written exactly like that.
     for (k, m) in list.iter().chain([&("", module(1, vec![(array(Mode::Read), Some(body(&one)), vec![1, 2, 3])]))]).enumerate() {
         let inner = { let f = m.1.write(); f[..f.len() - 32].to_vec() };

@@ -26,7 +26,7 @@ This was not only planned. The scout did give a wrong bound once, when a number 
 | The one way to show something | 20,000 random reasons that the checker takes, each compared with counting out all small numbers: no difference |
 | The instructions | On x86-64, 1.5 million random instructions on a processor and 2 million against Capstone and LLVM; on ARM64, 2 million on QEMU, 0.3 million on a real processor, and 4 million against LLVM. In the last version no difference that is not explained |
 | Everything together | Machine code changed at random, explained anew, and run with fenced memory. HUNTS |
-| Hostile modules | 24,137 functions of the library, each with one thing twisted and with reasons for everything else, are refused. So are 28 modules written to break one rule each, and 30 bad functions with helpers that lie |
+| Hostile modules | 24,137 functions of the library, each with one thing twisted and with reasons for everything else, are refused. So are 29 modules written to break one rule each, and 30 bad functions with helpers that lie |
 | Usefulness | Of 44 functions fixed beforehand, 43 are accepted as gcc writes them and 40 as clang does. For ARM64 it is 44 and 42 |
 | Speed | 24 of 37 functions of the library are more than 5 % faster than plain C from the better compiler, 6 are slower |
 | Reach | The same modules run on Linux and Windows. Linked with gcc, clang and rustc, on x86-64 and ARM64, with real threads |

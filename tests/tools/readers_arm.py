@@ -7,12 +7,14 @@ R = random.Random(seed)
 words = [R.getrandbits(32) for _ in range(n)]
 def llvm(ws, attr):
     t = ''.join('0x%02x 0x%02x 0x%02x 0x%02x\n' % tuple(w.to_bytes(4, 'little')) for w in ws)
-    o = subprocess.run(['llvm-mc', '-disassemble', '-triple=aarch64', '-mattr=' + attr, '--show-encoding'], input=t, capture_output=True, text=True).stdout
+    p = subprocess.run(['llvm-mc', '-disassemble', '-triple=aarch64', '-mattr=' + attr, '--show-encoding'], input=t, capture_output=True, text=True)
+    # What the manual leaves open, LLVM shows with a warning. That does not count as existing.
+    open_ = {ws[int(l) - 1] for l in re.findall(r'^<stdin>:(\d+):', p.stderr, re.M)}
     d = {}
-    for l in o.splitlines():
+    for l in p.stdout.splitlines():
         m = re.search(r'^\s*(.*?)\s*// encoding: \[(.*?)\]', l)
         if m: d[int.from_bytes(bytes(int(x, 16) for x in m[2].split(',')), 'little')] = m[1]
-    return d
+    return {w: v for w, v in d.items() if w not in open_}
 ours = subprocess.run(['target/release/examples/ops', '2'], input=''.join(w.to_bytes(4, 'little').hex() + '\n' for w in words), capture_output=True, text=True).stdout.splitlines()
 ours = dict(zip(words, ours))
 need = lambda o: sum(int(x) for x in re.findall(r'Needs\((\d+)\)', o))
