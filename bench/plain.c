@@ -1,6 +1,6 @@
 /* The same functions as one writes them without thinking about speed. Compiled by gcc and by clang with -O3 -march=x86-64-v3.
    P(name) puts the compiler's name in front. Nothing here is slowed down on purpose; where the usual way is a call to the
-   C library (memcpy, memchr, qsort), that is what stands here. */
+   C library (memcpy, qsort), that is what stands here. find_u8 is a loop and not memchr, which would be much faster. */
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>

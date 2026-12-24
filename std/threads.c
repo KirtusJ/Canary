@@ -6,8 +6,15 @@
 
 /* Adds, and gives what was there before. */
 u64 canary_add(u64 *p, u64 v) { return __atomic_fetch_add(p, v, __ATOMIC_SEQ_CST); }
-/* Shares out 0 to n in pieces: gives where the next piece starts, or n if none is left. No two callers get the same. */
-size_t canary_next(u64 *at, size_t step, size_t n) { if (GET(at, RELAXED) >= n) return n; u64 i = __atomic_fetch_add(at, step, __ATOMIC_ACQ_REL); return i < n ? (size_t)i : n; }
+/* Shares out 0 to n in pieces: gives where the next piece starts, or n if none is left. No two callers get the same.
+   Each caller moves the count on by no more than was left when it looked. So with n up to 2^48 it would take 65535 callers
+   at the same moment before the count could go around and give out a piece twice. */
+size_t canary_next(u64 *at, size_t step, size_t n) {
+    u64 seen = GET(at, RELAXED);
+    if (seen >= n) return n;
+    u64 i = __atomic_fetch_add(at, step < n - seen ? step : n - seen, __ATOMIC_ACQ_REL);
+    return i < n ? (size_t)i : n;
+}
 /* 1 if the lock is ours now. */
 int canary_try_lock(u32 *lock) { return GET(lock, RELAXED) == 0 && __atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE) == 0; }
 void canary_unlock(u32 *lock) { PUT(lock, 0, RELEASE); }
@@ -28,7 +35,7 @@ int canary_ring_take(u64 *at, u64 *cells, size_t c, u64 *R out) {
     return 1;
 }
 /* A queue from any number of threads to any number (after Dmitry Vyukov). Each cell is a turn and a value. at[0] and at[8]
-   count; c must be a power of two. canary_queue_start comes first, once. 1: done. 0: full or empty. -1: others were
+   count; c must be a power of two and at least 2: with one cell, full and empty look the same. canary_queue_start comes first, once. 1: done. 0: full or empty. -1: others were
    faster `tries` times, try again. */
 void canary_queue_start(u64 *at, u64 *cells, size_t c) {
     PUT(at, 0, RELAXED); PUT(at + 8, 0, RELAXED);

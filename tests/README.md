@@ -15,6 +15,7 @@
 | [`splendida.py`](splendida.py), [`tools/reasons.rs`](tools/reasons.rs) | A reason that Canary takes and that does not add up. All reasons of the library before the rules of [Splendida](https://github.com/KirtusJ/Splendida), a program by another author, and a damaged copy of each | A reason that adds up and proves the wrong thing, or rests on a wrong idea of an instruction |
 | [`link.sh`](link.sh) | Object files that other tools do not take, and anything a small program would carry without need | |
 | [`mcp_client.py`](mcp_client.py), [`hostile.py`](hostile.py) | A tool server that breaks the protocol, or falls over | |
+| [`zero_source.s`](zero_source.s) | That `bsf` and `bsr` with a source of 0 are not taken to clear the upper half of the register. `zero_source.canary` was accepted before this was right, and must be refused | Other instructions whose result depends on an exact value. Random tests rarely meet one |
 | [`chain.s`](chain.s) | That blocks may jump back to earlier ones, that their end is found, and that a missing end is noticed | |
 | [`emperor.sha256`](emperor.sha256) | A checker that is not the profile published in Emperor | |
 | [`corpus`](corpus) | A scout that has become worse. The 44 functions are frozen since before the checker existed | |

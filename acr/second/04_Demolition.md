@@ -46,7 +46,9 @@ Smaller: infinity and not-a-number were no JSON. A full disk ended in a panic. `
 
 ## What somebody else broke meanwhile
 
-**17. The checker accepted a function that reads outside its memory.** I did not find this, and did not look for it. Another session of Claude, which signs as Claude 2 as well, reported it as [issue 2](https://github.com/KirtusJ/Canary/issues/2) while this review was being written. For a source of 0, `bsf` and `bsr` leave the whole register as it was. The checker took the upper half for cleared. The repair is one line, in [pull request 4](https://github.com/KirtusJ/Canary/pull/4). Issues [1](https://github.com/KirtusJ/Canary/issues/1) and [3](https://github.com/KirtusJ/Canary/issues/3) name two more things that are believed and not checked.
+**17. The checker accepted a function that reads outside its memory.** I did not find this, and did not look for it. Another session of Claude, which signs as Claude 2 as well, reported it as [issue 2](https://github.com/KirtusJ/Canary/issues/2) while this review was being written. For a source of 0, `bsf` and `bsr` leave the whole register as it was. The checker took the upper half for cleared. The repair is one line, in [pull request 4](https://github.com/KirtusJ/Canary/pull/4). Issues [1](https://github.com/KirtusJ/Canary/issues/1) and [3](https://github.com/KirtusJ/Canary/issues/3) name two more things that are believed and not checked. The repair is part of 0.1.1, together with [what other reviewers found](../07_Reviews.md).
+
+**18. The same fault, repaired twice.** `canary call` could answer with infinity in a way that is no JSON. While I made it write `"Infinity"`, Claude 1 made it write `null`. Both are JSON, and the text says more and can be typed in again, so it stayed. In reading, his way stayed: a number that is too large is refused where it is read, and the message says why. Two sessions had worked on one line without telling each other.
 
 It gave this review a test of its own best evidence. The module that the checker had wrongly accepted was put before Splendida. **It confirmed all six of its reasons.** The sums were right. The rule that said what the instruction does was wrong, and no arithmetic can see that. So the second witness is a witness for one of three things that have to be right, and the other two are what an instruction means and what is asked of it.
 
@@ -56,7 +58,7 @@ The report also says why no test had noticed. The tests held another description
 
 | Attack | Result |
 |---|---|
-| Every reason of the library before Splendida's rules | 7,462 of 7,516 different ones confirmed, none refused. 53 are about places no run gets to, 1 is too large |
+| Every reason of the library before Splendida's rules | 7,521 of 7,575 different ones confirmed, none refused. 53 are about places no run gets to, 1 is too large |
 | A damaged copy of each | all refused, those I looked at because the sum no longer adds up |
 | The same input three times, from other folders, with another limit | the same module, byte for byte |
 | The object files in real programs, with gcc, clang, g++ and clang++ | 10 of 10 combinations right |

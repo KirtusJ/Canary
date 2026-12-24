@@ -1,0 +1,3 @@
+{"functions":[
+{"name":"peek","ends":true,"in":[["a","read u8[n]"],["n","size"],["c","u32"]],"out":"u32"}
+]}
