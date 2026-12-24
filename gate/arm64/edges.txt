@@ -111,6 +111,8 @@ fn holds(l, w) {
     if n == "ldst" { return b30 < 2 or b22 != 3 }
     if n == "ldstv" { return b22 < 2 or b30 == 0 }
     if n == "twos" { return b10 != 3 or b30 & 1 == 1 }
+    if n == "extr" { return b22 & 1 == w >> 31 and (w >> 31 == 1 or w >> 15 & 1 == 0) }
+    if n != "|" { stop("the list has a condition that this test does not know: ", n) }
     return 1
 }
 fn meaning(l) { i = len(l) while l[i - 1] != ' ' { i -= 1 } return l[i : len(l)] }
