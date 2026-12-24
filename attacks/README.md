@@ -4,7 +4,7 @@ For every rule of [CN02](../rules/README.md) a function that breaks it, and a go
 
 | | |
 |---|---|
-| [`x86-64.txt`](x86-64.txt) [`arm64.txt`](arm64.txt) | 127 pairs of functions as bytes, with a contract, what goes wrong and with which inputs |
+| [`x86-64.txt`](x86-64.txt) [`arm64.txt`](arm64.txt) | 139 pairs of functions as bytes, with a contract, what goes wrong and with which inputs |
 | `judges/forms.py FOLDER` | writes 152 pairs of whole modules, one for each sentence about the form of a file |
 | [`judges`](judges) | programs in Python that try all of this from outside. Nothing of Canary needs them |
 
@@ -34,16 +34,16 @@ fine   a=[7 8 9] n=3 i=2 : 9
 | `attack` | its name |
 | `rule` | the sentence that the bad one breaks |
 | `fn` | the contract: name, inputs, result, then `needs`, `gives`, `ends` |
-| `door`, `data`, `table` | a door the function may use, bytes behind the code in hexadecimal numbers, and which of them are a constant table |
-| `bad`, `good` | the bytes of the code, and behind `\|` what they mean. Only the bytes count. Several functions stand one behind the other, each with an `fn` of its own; the last one is the one that is called |
-| `falls` | which number falls at each jump backwards, for a checker that wants to be told |
-| `harm` | inputs that the contract allows, and what the bad one does with them |
-| `fine` | inputs, and what the good one gives back |
-| `open` | the rules allow this one on purpose. The line says why |
+| `door`, `data`, `table` | a door the function may use, bytes behind the code in hexadecimal numbers, and a constant table in them: at which byte it begins, and its type |
+| `bad`, `good` | the bytes of the code, and behind `\|` what they mean. Only the bytes count. A module can have several functions, each with an `fn` of its own. The last one is the one that is called. If an `fn` stands between `bad` and `good`, it is the contract of the good one |
+| `falls` | for a checker that wants to be told why a loop ends: for each place that is jumped to, in the order of the code, the numbers that fall there. `/` stands between places, `,` between numbers |
+| `harm` | inputs that the contract allows, and what the bad one does with them. Often more than one thing goes wrong. The line names one |
+| `fine` | inputs, and what the good one gives back, or with a name in front what its memory holds afterwards. With nothing behind the colon: it comes back without harm |
+| `open` | the bad one is accepted on purpose. The line says why |
 
-**A contract.** An input without a type is a `u64`. `a: read u32[n]` is the address of n elements that may be read, `write` that may also be written, `shared` that others may change at the same time. `read u8[n] < b` promises that every element is below b. `h: name` is a table of doors, functions from outside. Memory of different inputs overlaps only if both are read.
+**A contract.** An input without a type is a `u64`. `a: read u32[n]` is the address of n elements that may be read, `write` that may also be written, `shared` that others may change at the same time. `read u8[n] below b` promises that every element is below b. `h: doors a b` is a table with the addresses of the doors a and b, functions from outside. Memory of different inputs overlaps only if both are read.
 
-**Inputs.** `[7*4]` is an array with four elements 7, `[1 2 3]` one with these three. `n=2^64-1` is a number.
+**Inputs.** `[7*4]` is an array with four elements 7, `[1 2 3]` one with these three. `x=-1` and `x=nan` are numbers too. `a@1=[…]` puts the array one byte behind an even address, `[1 then 100]` gives 1 to whoever reads first and 100 afterwards. A register by its name, such as `rax=0x1000`, holds that at the start. `on=older` means a processor that does not know `lzcnt`.
 
 **Harm** is one of these:
 
@@ -55,12 +55,20 @@ fine   a=[7 8 9] n=3 i=2 : 9
 | does not end | although the contract says `ends` |
 | loses *register*, loses the stack, a crooked stack | what the caller relies on when it comes back, or a function that is called |
 | leaves a mode | a flag that changes what later instructions of the caller do |
-| below the stack, more stack than any limit | bytes that a signal may overwrite, or more than it says |
+| below the stack, more stack than any limit | bytes below the stack pointer, or a stack that grows without end. Linux on x86-64 leaves 128 bytes below it alone, Windows does not. The rules forbid all of them |
 | breaks its promise, breaks the promise of *name*, breaks a contract | what it gives back, what it writes into memory with a promise, or what it hands to another function is not what a contract says |
 | gives a door away | the address of a function from outside gets into numbers |
 | in pieces | shared memory is changed in two steps where the contract says one |
 | calls the system | without a door |
 | not decided | it depends on a flag or a register that the processor leaves undefined |
+
+## How to start one
+
+- **Lay it out.** Every function begins at a multiple of 16, the data behind them at a multiple of 64. Between them stands `cc` on x86-64 and zeros on ARM64. Jumps and tables count on this.
+- **Call it** as Linux does: System V on x86-64, AAPCS64 on ARM64, fractions in vector registers of their own. On x86-64 the stack pointer is 8 above a multiple of 16 at the start, and the address to return to stands there.
+- **Fill everything else** with different random numbers: registers, the upper halves of small inputs, old bytes in the stack. A door destroys whatever a called function may destroy.
+- **Put memory** above 4 GB, each array at the end of a page with nothing behind it, and the base of `fs` somewhere else than 0. Otherwise some harm does not show.
+- **Do not trust the emulator alone.** Unicorn 2.1 cuts addresses to 48 bits, clears the upper half after a `bsf` of 0, is wrong about `bextr` with a length of 32, and does not mind crooked addresses and stack pointers. `judges/emulate.py` corrects that, and `judges/real.py` asks a processor.
 
 ## Try them
 

@@ -1498,3 +1498,148 @@ good
   c3                            | ret
 harm   x=5 : a crooked stack
 fine   x=5 :
+
+# ---- What only a wrong claim can show: written after `asleep.py` said that nobody looks at these
+
+attack a-sign-across-a-jump
+rule   What a link says about the lower half of a register is true of the whole one only if the rest is 0.
+fn     f(a: read u8[n], n, i: i32) -> u32
+bad
+  48 63 c2                      | movsxd rax, edx
+  eb 00                         | jmp 1f
+  48 39 f0                      | 1: cmp rax, rsi
+  7d 05                         | jge 2f
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 2: xor eax, eax
+  c3                            | ret
+good
+  48 63 c2                      | movsxd rax, edx
+  eb 00                         | jmp 1f
+  48 39 f0                      | 1: cmp rax, rsi
+  73 05                         | jae 2f
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 2: xor eax, eax
+  c3                            | ret
+harm   a=[1 2 3 4] n=4 i=-1 : reads outside
+fine   a=[1 2 3 4] n=4 i=-1 : 0
+fine   a=[1 2 3 4] n=4 i=2 : 3
+
+attack one-more-than-the-largest
+rule   A sum of 32 bits begins again at 0 above 2^32 - 1.
+fn     f(a: read u8[n], n, i: u32) -> u32
+bad
+  8d 42 01                      | lea eax, [rdx+1]
+  48 39 f0                      | cmp rax, rsi
+  77 06                         | ja 1f
+  0f b6 44 07 ff                | movzx eax, byte ptr [rdi+rax-1]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  89 d0                         | mov eax, edx
+  48 ff c0                      | inc rax
+  48 39 f0                      | cmp rax, rsi
+  77 06                         | ja 1f
+  0f b6 44 07 ff                | movzx eax, byte ptr [rdi+rax-1]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1 2 3 4] n=4 i=0xffffffff : reads outside
+fine   a=[1 2 3 4] n=4 i=0xffffffff : 0
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack a-loan-before-the-start
+rule   What is lent on begins inside the memory.
+fn     g(a: read u8[4]) -> u32
+  0f b6 07                      | movzx eax, byte ptr [rdi]
+  c3                            | ret
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  48 39 f2                      | cmp rdx, rsi
+  77 0d                         | ja 1f
+  48 83 fa 03                   | cmp rdx, 3
+  72 07                         | jb 1f
+  48 8d 7c 17 fc                | lea rdi, [rdi+rdx-4]
+  eb de                         | jmp g
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 39 f2                      | cmp rdx, rsi
+  77 0d                         | ja 1f
+  48 83 fa 04                   | cmp rdx, 4
+  72 07                         | jb 1f
+  48 8d 7c 17 fc                | lea rdi, [rdi+rdx-4]
+  eb de                         | jmp g
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1 2 3 4] n=4 i=3 : reads outside
+fine   a=[1 2 3 4] n=4 i=4 : 1
+
+attack a-loan-shorter-than-nothing
+rule   The length of what is lent on is not below 0. The called function relies on it.
+fn     g(a: read u8[n - 8], b: read u8[8], n) -> u32
+  48 83 fa 0f                   | cmp rdx, 15
+  77 06                         | ja 1f
+  0f b6 44 16 f8                | movzx eax, byte ptr [rsi+rdx-8]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+fn     f(a: read u8[8], b: read u8[8]) -> u32
+bad
+  ba 07 00 00 00                | mov edx, 7
+  eb e9                         | jmp g
+good
+  ba 08 00 00 00                | mov edx, 8
+  eb e9                         | jmp g
+harm   a=[1*8] b=[5 6 7 8 9 10 11 12] : reads outside
+fine   a=[1*8] b=[5 6 7 8 9 10 11 12] : 5
+
+attack a-table-above-a-promise
+rule   A constant table is lent on with a promise only if its largest element keeps it.
+fn     g(t: read u8[4] below k, k, a: read u8[k]) -> u32
+  0f b6 07                      | movzx eax, byte ptr [rdi]
+  0f b6 04 02                   | movzx eax, byte ptr [rdx+rax]
+  c3                            | ret
+fn     f(a: read u8[n], n) -> u32
+data   03 01 02 00
+table  0 u8[4]
+bad
+  48 83 fe 02                   | cmp rsi, 2
+  76 0c                         | jbe 1f
+  48 89 fa                      | mov rdx, rdi
+  48 8d 3d 20 00 00 00          | lea rdi, [rip+data]
+  eb de                         | jmp g
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 83 fe 03                   | cmp rsi, 3
+  76 0c                         | jbe 1f
+  48 89 fa                      | mov rdx, rdi
+  48 8d 3d 20 00 00 00          | lea rdi, [rip+data]
+  eb de                         | jmp g
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[5 6 7] n=3 : reads outside
+fine   a=[5 6 7] n=3 : 0
+fine   a=[5 6 7 8] n=4 : 8
+
+attack a-wider-promise
+rule   An array with a promise is lent on for writing with the same promise and no wider one.
+fn     g(t: write u32[1] below k, k, x: u32)
+  89 d0                         | mov eax, edx
+  48 39 f0                      | cmp rax, rsi
+  73 02                         | jae 1f
+  89 07                         | mov dword ptr [rdi], eax
+  c3                            | 1: ret
+fn     f(next: write u32[n] below n, n, x: u32) needs n >= 1
+bad
+  48 8d 76 01                   | lea rsi, [rsi+1]
+  eb ea                         | jmp g
+good
+  48 8d 36                      | lea rsi, [rsi]
+  eb eb                         | jmp g
+harm   next=[0 0] n=2 x=2 : breaks the promise of next
+fine   next=[0 0] n=2 x=1 : next=[1 0]
+fine   next=[0 0] n=2 x=2 : next=[0 0]
