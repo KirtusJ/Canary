@@ -1,0 +1,52 @@
+# The checker keeps everything in one block of bytes, each thing at a fixed place. Two of them on top of each other would be a mistake that
+# no processor and no language notices. So here is how large each is, and this program compares: nothing overlaps, and no place is missing.
+#   humboldt run tests/places.txt --read .
+data FILES = "number\0state\0steps\0walk\0x86\0arm\0module\0check\0"
+# Name and size in bytes. 0: this is no place in the block
+data SIZES = "TOTAL 0\0ZERO 16\0ONE 16\0LESS 16\0N0 16\0N1 16\0N2 16\0N3 16\0N4 16\0N5 16\0N6 16\0N7 16\0N8 16\0N9 16\0A 4640\0B 4640\0G 4640\0RANGE 8192\0EDGE 0\0SIZE 0\0S0 128\0S1 128\0S2 128\0S3 128\0S4 128\0S5 128\0S6 128\0S7 128\0S8 128\0S9 128\0S10 128\0S11 128\0S12 128\0S13 128\0S14 128\0S15 128\0"
+data MORE = "REGS 5440\0REG 0\0FLAGS 320\0CHOICE 1600\0SLOT 5632\0CUT 5120\0PRODUCT 12288\0FACT 32768\0C 4640\0D 4640\0RESULT 160\0EX 64\0EY 64\0NAMED 256\0SAFE 8192\0LINKSUM 32768\0OWN 4608\0OTHER 4608\0EXAMPLE 256\0USED 128\0TT 0\0UU 0\0PART 64\0LRANGE 8192\0ARGS 1920\0OFFS 1792\0BYTES 1792\0BASES 112\0KIND 0\0COUNT 0\0NEEDN 0\0NEEDAT 0\0GIVEN 0\0GIVEAT 0\0LISTEND 0\0EM 64\0AX 64\0RAX 0\0RDX 0\0RSP 0\0RBP 0\0"
+# Single numbers of 8 bytes
+data EIGHT = "NAMES FACTS SLOTS CUTS PRODUCTS CHOICES SP DEEP POS END HERE WHY WHERE ARM NEEDS MARKS FNAMES FFACTS FCUTS BEGAN ORDER BLOCKE BLOCKB FUN LINK LINKS FROM TO BACK FIRST INPUTS TABLES OFFSET BASE ELEMENT MODE NOTES CODE DATA DISTANCE NEXT LONG DOORS FUNS TABS HEAD ANSWERS ALLLINKS READFIRST WRITTEN DOORREAD LPOS LEND OPEN ORDERAT OLDORDER NOTESEND START CODELEN TARGET SEEN XW XA XB XC XI XE XS XO XM XF XSIZE XK XREX XZ XP AI AW "
+fn size_of(w) {
+    for d in 0 .. 2 {
+        t = SIZES
+        if d { t = MORE }
+        at = 0
+        while at < len(t) { e = find(t, 0, at) k = find(t, ' ', at) if t[at : k] == w { return number(t[k + 1 : e]) } at = e + 1 }
+    }
+    at = 0
+    while at < len(EIGHT) { e = find(EIGHT, ' ', at) if EIGHT[at : e] == w { return 8 } at = e + 1 }
+    stop("tests/places.txt does not say how large ", w, " is")
+}
+fn main() {
+    taken = bytes(262144)
+    from_ = list(256)
+    n = 0
+    at = 0
+    while at < len(FILES) {
+        e = find(FILES, 0, at)
+        t = read(cat3("tools/", FILES[at : e], ".txt"))
+        at = e + 1
+        p = 0
+        loop {
+            p = find_text(t, "const ", p)
+            if p < 0 { break }
+            p += 6
+            k = find(t, ' ', p)
+            w = t[p : k]
+            if t[k : k + 3] != " = " { continue }
+            z = size_of(w)
+            if z == 0 { continue }
+            v = number(t[k + 3 : find_end(t, k + 3)])
+            if v + z > len(taken) { stop(w, " reaches past the end of the block") }
+            for i in v .. v + z { if taken[i] { stop(w, " lies on top of ", from_[taken[i]]) } }
+            n += 1
+            from_[n] = w
+            for i in v .. v + z { taken[i] = n }
+        }
+    }
+    put(decimal(n), " places, none on top of another\n")
+}
+fn find_end(t, p) { while p < len(t) { if t[p] < '0' or t[p] > '9' { break } p += 1 } return p }
+fn find_text(t, w, p) { while p + len(w) <= len(t) { if t[p] == w[0] { if t[p : p + len(w)] == w { return p } } p += 1 } return -1 }
+fn cat3(a, b, c) { x = bytes(len(a) + len(b) + len(c)) paste(x, 0, a) paste(x, len(a), b) paste(x, len(a) + len(b), c) return x }

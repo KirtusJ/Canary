@@ -32,9 +32,9 @@ A **fact** is a sum that is known not to be negative. Facts are kept in a list i
 
 1. Shrink s.
 2. If s has a lower end and it is at least 0, nothing is noted.
-3. If s has exactly one name, with `a = 1`: the name's `low` becomes `−c`. With `a = −1`: its `high` becomes `c`.
+3. If s has exactly one name, with `a = 1`: the name's `low` becomes `−c`. With `a = −1`: its `high` becomes `c`. If its `low` is above its `high` now, and was not before, the number `high − low` goes to the end of the list as well.
 4. If s is long, nothing is noted.
-5. Otherwise s goes to the end of the list. (It may have no names. Then it is a negative number, and the place cannot be reached.)
+5. Otherwise s goes to the end of the list. (It may have no names. Then it is a negative number, and the place cannot be reached. With such a fact, taken often enough, everything can be shown.)
 
 ## 1.6 To show something
 
@@ -60,7 +60,7 @@ has a lower end and that is at least `1 − μ`. Then μ·g > −μ, so g > −1
 | 250 | a **conclusion**: a sum follows (2.2), then a reason for it. The sum is shown with this reason (steps 1 to 3 above) and then noted. After that comes the reason for g, and it can use what was noted |
 | others | refused |
 
-A fact that does not exist is refused, and so are μ = 0 and λ = 0. A sum in a conclusion may only use names that exist. After a conclusion, step 2 is not tried again: a reason has to follow. The reason inside a conclusion may not itself begin with a conclusion.
+A fact that does not exist is refused, and so are μ = 0 and λ = 0. A sum in a conclusion may only use names that exist. After a conclusion it goes on with step 2: if g is shown by its lower end now, nothing more is read. The reason inside a conclusion may not itself begin with a conclusion.
 
 ## 1.7 To reduce a sum
 

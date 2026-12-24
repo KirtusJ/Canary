@@ -77,4 +77,17 @@ python3 judges/asleep.py humboldt ../tools /tmp/empty           # takes one rule
 
 The same works with `arm64.txt`. `old.py` asks Canary 0.1, `truth.py` and `lists.py` ask whether the rules are true of processors, and `changed.py` changes the code of the good ones at random and runs whatever is accepted. Each says at its beginning how it is used.
 
+## Judges of the command
+
+Those above ask about rules and bytes. These start from the finished `canary` command, and need Humboldt only to run the checker on many modules at once.
+
+| | asks | looks at |
+|---|---|---|
+| `command.py CANARY x86-64.txt` | does `canary make` take the good one of each pair and refuse the bad one? | the whole way from a text with bytes |
+| `meaning.py CANARY x86-64 SECONDS` | do rows mean what [the page](../tools/PAGE.md) says? | random functions in rows against a model written from the page, on the processor (`arm64`: in QEMU). It compares results and every byte of memory |
+| `lies.py HUMBOLDT CANARY x86-64 SECONDS` | does the checker believe something false? | changes the claims at links; compares each claim that is accepted with the registers, the stack and the facts of an emulated run |
+| `stale.py HUMBOLDT CANARY x86-64 SECONDS` | do old reasons show new code? | changes bytes of code and notes; runs whatever is accepted |
+
+`links.py` takes a module apart and compares its claims with a run. `bases.py` makes the honest modules that `lies.py` and `stale.py` begin with.
+
 A new attack goes into the book as text: write the instructions behind `|`, leave the bytes empty, and `judges/book.py write x86-64.txt` fills them in.

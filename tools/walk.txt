@@ -974,6 +974,7 @@ fn memory_given(s, i) {
     if ok { ok = by_ranges(w, C) }
     if ok { rest_of(w, BYTES + i * 128) ok = by_ranges(w, A) }
     if not ok {
+        set8(w, LONG, BYTES + i * 128)
         want(s, 4)
         how = byte(s)
         if how < 0 { return 0 }

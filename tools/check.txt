@@ -24,15 +24,3 @@ fn main(table, b) {
     if get8(w, WHY) == 18 { put("needed: ") say_total(w, A) put(" >= 0\n") }
     return 1
 }
-fn say_total(w, t) {
-    n = get8(w, t + 16)
-    for i in 0 .. n {
-        x = w[t + 24 + i]
-        f = t + 544 + x * 16
-        if none(w, f) { continue }
-        say_number(w, f)
-        put("*x", decimal(x), " + ")
-    }
-    say_number(w, t)
-}
-fn say_number(w, a) { h = get8(w, a + 8) if h == sar(get8(w, a), 63) { put(decimal(get8(w, a))) } else { put("(", decimal(h), " * 2^64 + ", decimal(get8(w, a) >> 1), " * 2)") } }

@@ -71,6 +71,19 @@ jobs:
           $H run humboldt/src/build.hb archive ${{ matrix.system }} --read humboldt/src --allow programs --output ${{ matrix.canary }} --executable
           $H run tests/command.txt =./${{ matrix.canary }} --read . --allow commands --steps 100000000000
           for f in tests/rows/*.txt; do for m in x86-64 arm64; do ./${{ matrix.canary }} make $f --for $m -o out.canary && sha256sum out.canary; done; done
+      - shell: bash
+        run: humboldt/${{ matrix.humboldt }} run tests/places.txt --read . --steps 10000000000
+      # Judges from outside, only on Linux: known attacks, random functions against a model of the page on both processors, and lies about honest functions
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq gcc-aarch64-linux-gnu qemu-user llvm
+          pip install --break-system-packages unicorn capstone
+          for m in x86-64 arm64; do
+            python3 attacks/judges/command.py ./canary attacks/$m.txt
+            python3 attacks/judges/meaning.py ./canary $m 90 ${{ github.run_number }}000
+            python3 attacks/judges/lies.py humboldt/humboldt ./canary $m 60 ${{ github.run_number }}
+            python3 attacks/judges/stale.py humboldt/humboldt ./canary $m 60 ${{ github.run_number }}
+          done
   proof:
     runs-on: ubuntu-24.04
     steps:

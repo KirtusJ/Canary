@@ -260,7 +260,7 @@ def patterns(): return [(int(''.join('1' if c in '01' else '0' for c in p), 2), 
 A_CC = ['equal', 'not equal', 'above or equal', 'below', 'minus', 'plus', 'unknown', 'unknown', 'above', 'below or equal', 'greater or equal', 'less', 'greater', 'less or equal']
 def f(x, lo, n=1): return x >> lo & (1 << n) - 1
 def sx(v, n): return v - (1 << n) if v >> n - 1 else v
-COND = {'': lambda x: True, 'shift': lambda x: f(x, 22, 2) != 3, 'dmb': lambda x: f(x, 8, 2) != 0, 'crc': lambda x: (f(x, 10, 2) == 3) == (f(x, 31) == 1), 'rev': lambda x: f(x, 31) == 1 or f(x, 10, 2) != 3, 'not3': lambda x: f(x, 30, 2) != 3, 'sw': lambda x: f(x, 23, 2) != 0, 'ldst': lambda x: f(x, 30, 2) < 2 or f(x, 22, 2) != 3, 'ldstv': lambda x: f(x, 23) == 0 or f(x, 30, 2) == 0, 'twos': lambda x: f(x, 10, 2) != 3 or f(x, 30) == 1}
+COND = {'': lambda x: True, 'shift': lambda x: f(x, 22, 2) != 3, 'dmb': lambda x: f(x, 8, 2) != 0, 'crc': lambda x: (f(x, 10, 2) == 3) == (f(x, 31) == 1), 'extr': lambda x: f(x, 22) == f(x, 31) and (f(x, 31) == 1 or f(x, 15) == 0), 'rev': lambda x: f(x, 31) == 1 or f(x, 10, 2) != 3, 'not3': lambda x: f(x, 30, 2) != 3, 'sw': lambda x: f(x, 23, 2) != 0, 'ldst': lambda x: f(x, 30, 2) < 2 or f(x, 22, 2) != 3, 'ldstv': lambda x: f(x, 23) == 0 or f(x, 30, 2) == 0, 'twos': lambda x: f(x, 10, 2) != 3 or f(x, 30) == 1}
 def pattern_line(x):
     fit = [l for l in patterns() if x & l[0] == l[1] and COND[l[2]](x)]
     if len(fit) > 1: raise SystemExit(f'two lines fit {x:08x}: {fit}')

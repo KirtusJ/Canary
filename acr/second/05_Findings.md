@@ -10,7 +10,7 @@
 | B4, the name is free | **refuted**: two other projects call themselves a language of this name, and three package registries have it | open. It is a decision, see below |
 | B5, the story is true | held, with the best part missing and the ship rigged wrongly | holds, with sources |
 | B6, the brand stays in its place | **holds** | holds, and [is written down](../../design/README.md#where-the-brand-stops) |
-| B7, the family speaks one language | **refuted**: "contract", "check", "reason" and "Emperor machine code" mean two things each | open, see the [family's notes](https://github.com/KirtusJ/scarlett-family) |
+| B7, the family speaks one language | **refuted**: "contract", "check", "reason" and "Emperor machine code" mean two things each | open, see the [family's notes](https://github.com/KirtusJ/Emperor-Family) |
 | P1, every number is right | **refuted**, see [demolition](04_Demolition.md) 8 and 9 | README, `docs` and `bench` repaired. The first review is not mine to change, see below |
 | P2, every command works as printed | **refuted** for the first example of the README | holds, replayed to the letter |
 | P3, the README is not stronger than the careful pages | **refuted**, see [demolition](04_Demolition.md) 9 | repaired |

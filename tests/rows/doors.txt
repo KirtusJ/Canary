@@ -7,7 +7,7 @@ table hello: u8 = 0x68 0x65 0x6c 0x6c 0x6f
 
 fn greet(h: host) -> i32
     t = hello
-    r = h.log(t, 5)
+    r: i32 = h.log(t, 5)
     return r
 
 fn roll(keep h: host, keep a: write u32[n], keep n, keep times) -> u64 needs n >= 1

@@ -118,12 +118,16 @@ fn with_room(s, d) {
 fn complete(s, f, at) {
     w = s[0]
     s[EXACT] = nil
+    b = s[1]
+    c = get8(w, CODE)
+    s[ASGIVEN] = copy_of_bytes(b[c + get8(w, START) : c + get8(w, TO)])
     e = completed(s, f, at)
     if e or get8(w, WHY) == 0 { return e }
     y = get8(w, WHY)
     h = get8(w, WHERE)
     s[EXACT] = 1
     set8(w, WHY, 0)
+    as_given(s)
     e = completed(s, f, at)
     # The first refusal is the one to tell
     if not e { set8(w, WHY, y) set8(w, WHERE, h) }
@@ -153,6 +157,7 @@ fn completed(s, f, at) {
     }
     ranks(s)
     v_set(s, WALK, 0)
+    closed(s, f)
     s[6] = 4000
     if not real(s, f) { return 0 }
     s[6] = 300
@@ -322,6 +327,7 @@ fn write_facts(s, i) {
     n = get8(s[7], link_record(s, i) + 24)
     k = 0
     for j in 0 .. n { k += get8(g, a + j * GUESS + 128) != 0 }
+    if get8(s[7], link_record(s, i)) != 1 { put_byte(s, 1) put_byte(s, 0) small(w, N5, -1) put_z(s, N5) return 1 }
     put_byte(s, k)
     for j in 0 .. n { x = a + j * GUESS if get8(g, x + 128) { paste(w, S0, g[x : x + 128]) put_sum_bytes(s, S0) } }
 }
@@ -360,7 +366,7 @@ fn walk_loosely(s, f, mode) {
                 continue
             }
         }
-        if get8(w, OPEN) == 0 { if mode == 3 { close(s, at, next) } at = next continue }
+        if get8(w, OPEN) == 0 { if mode == CLOSING { close(s, at, next) if i > 0 { if get4(b, link_at(s, i - 1)) == at { dead_link(s, at) } } } at = next continue }
         set8(w, NEXT, next)
         if get8(w, ARM) { k = arm_instruction(s, at) } else { k = x86_instruction(s, at) }
         set8(w, DOORREAD, 0)
@@ -370,13 +376,26 @@ fn walk_loosely(s, f, mode) {
     }
     return 1
 }
-# Nobody gets there: compilers leave idle instructions, and here has to be what stops
+# Nobody gets to some places: compilers leave idle instructions, and what stops has to stand there. This is done once it is known which
+# links are reached, on the code as it was given: what was believed on the way there may have been wrong
+const ASGIVEN = 15      # in s: the code of the function before anything was closed
+const CLOSING = 9       # a way of walking
+fn as_given(s) { w = s[0] paste(s[1], get8(w, CODE) + get8(w, START), s[ASGIVEN]) return 1 }
+fn closed(s, f) { as_given(s) walk_loosely(s, f, CLOSING) set8(s[0], WHY, 0) return 1 }
 fn close(s, at, to) {
     w = s[0]
     b = s[1]
     if v(s, LWHY) { return 0 }
     c = get8(w, CODE)
     for i in at .. to { b[c + i] = 204 * (1 - get8(w, ARM)) }
+}
+# A link that only idle instructions lead to. Its one fact is that nobody comes, and the way goes back to the caller at once
+fn dead_link(s, at) {
+    w = s[0]
+    b = s[1]
+    if v(s, LWHY) { return 0 }
+    c = get8(w, CODE) + at
+    if get8(w, ARM) { set4(b, c, 0xd65f03c0) } else { b[c] = 0xc3 }
 }
 # Something was refused: remembered, and this way ends
 fn missed(s) {
@@ -453,12 +472,36 @@ fn arrived(s, i, mode) {
     clear(w, TRY)
     small(w, TRY, -1)
     s[6] = 100
-    if provable(s, TRY) { return 1 }
-    if mode == 1 { join(s, i) return 1 }
+    # Where what stops stands already, nobody may come. That is shown at the end, or not
+    if mode == CLOSING or stops_at(s, i) { return 1 }
+    # Nobody comes this way. But something that was only believed on this walk may be what says so
+    dead = 0
+    if v(s, LWHY) == 0 { dead = provable(s, TRY) }
+    h = s[7]
+    a = link_record(s, i)
+    if mode == 1 {
+        # Seen: 1, or 2 if only ways that nobody goes led here so far. Then the link has the shape these ways would give it, and the fact
+        # that nobody comes, so that the code behind it can stay as it is
+        if dead { if get8(h, a) == 1 { return 1 } join(s, i) set8(h, a, 2) return 1 }
+        if get8(h, a) == 2 { fill_zero(h, a, a + LS) v_set(s, CHANGED, 1) }
+        join(s, i)
+        return 1
+    }
+    if dead { return 1 }
+    # Nobody came to this link while the ranges were narrower. The shapes have to be looked at again
+    if get8(h, a) != 1 { return v_set(s, NEWPART, 2) }
     if not bound(s, i) { return 1 }
     if mode == 2 { first_sums(s, i) return 1 }
     if mode == 3 or mode == 6 { survive(s, i) return 1 }
     return test_ranks(s, i)
+}
+# Whether what stops stands at this link already
+fn stops_at(s, i) {
+    w = s[0]
+    b = s[1]
+    c = get8(w, CODE) + get4(b, link_at(s, i))
+    if get8(w, ARM) { return get4(b, c) == 0 }
+    return b[c] == 204
 }
 fn join(s, i) {
     w = s[0]
@@ -598,9 +641,25 @@ fn bound_one(s, e, r, k) {
     h = s[7]
     how = get8(h, e + HOW)
     register_x(w, EX, r)
+    x = reg(r)
+    clear_ = get8(w, x) == 1 and get8(w, x + 16)
+    if clear_ { paste(w, S1, w[x + 32 : x + 160]) }
     if not value(s, EX, how) { set8(w, WHY, 0) change(s, e, 3) return 0 }
     if not gave(w, how) { change(s, e, 3) return 0 }
     load_sum(w, D, RESULT + 32)
+    # The lowest bits of a sum that may be larger: a sum with another name in it. Then only a name of the link can stand for it, just as it is there
+    if clear_ and (k == 1 or get8(h, e + STRIDE) != 1 or get8(h, e + SUM) != 0 or get8(h, e + SUM + 16) != 0) {
+        add_sum(w, D, S1, LESS)
+        if not nothing_is(s) {
+            set8(h, e, 2)
+            number_sum(w, S1)
+            small(w, S1 + 16, 0)
+            paste(h, e + SUM, w[S1 : S1 + 128])
+            set8(h, e + STRIDE, 1)
+            return 0
+        }
+        load_sum(w, D, RESULT + 32)
+    }
     paste(w, S1, h[e + SUM : e + SUM + 128])
     add_sum(w, D, S1, LESS)
     if k == 1 {
@@ -618,6 +677,16 @@ fn bound_one(s, e, r, k) {
     if not keep(w, LINKSUM + x * 128, D) { change(s, e, 3) return 0 }
     w[NAMED + x] = 1
     return 1
+}
+# Whether D is shown to be 0
+fn nothing_is(s) {
+    w = s[0]
+    if names_in(w, D) == 0 and none(w, D) { return 1 }
+    copy_total(w, TRY, D)
+    if not provable(s, TRY) { return 0 }
+    times(w, D, LESS)
+    copy_total(w, TRY, D)
+    return provable(s, TRY)
 }
 fn divide_total(w, t, g) {
     if g == 1 { return 1 }
@@ -654,6 +723,39 @@ fn first_sums(s, i) {
     compared(s)
     compared_there(s, i)
     carried(s, i)
+    turned(s, i)
+}
+# Facts of the state that say something about the inputs alone, as soon as it is clear how often a number went around: that off + len is at most n,
+# and that it did not go around at all
+fn turned(s, i) {
+    w = s[0]
+    n = get8(w, FACTS)
+    m = get8(w, CUTS)
+    if m == get8(w, FCUTS) { return 0 }
+    from_ = s[5]
+    ranges = copy_of_bytes(w[RANGE : RANGE + get8(w, NAMES) * 32])
+    some = 0
+    for j in get8(w, FCUTS) .. m { some = fewer_turns(s, j) or some }
+    if some { for j in get8(w, FFACTS) .. n {
+        load_sum(w, A, FACT + j * 128)
+        known_ones(w, A)
+        if only_frame(w, A) and names_in(w, A) > 0 { if not by_ranges(w, A) { guess(s, i) } }
+    } }
+    paste(w, RANGE, ranges)
+    set8(w, FACTS, n)
+    s[5] = from_
+}
+# Names that can only be one number become this number
+fn known_ones(w, t) {
+    n = get8(w, t + 16)
+    for i in 0 .. n {
+        x = w[t + 24 + i]
+        f = t + 544 + x * 16
+        r = RANGE + x * 32
+        if x < get8(w, FNAMES) or none(w, f) or get8(w, r) != get8(w, r + 16) or get8(w, r + 8) != get8(w, r + 24) { continue }
+        if mul(w, N7, f, r) { if add(w, N7, N7, t) { copy(w, t, N7) copy(w, f, ZERO) } }
+    }
+    return 1
 }
 # What the ranges say about the first sum of name j
 fn ends_of(s, i, j) {
@@ -664,7 +766,7 @@ fn ends_of(s, i, j) {
         if not end(w, D, up) { continue }
         copy(w, N3, N0)
         half(w, N4, N3, 34)
-        if not none(w, N4) { continue }
+        if not none(w, N4) { near(s, i, x, up) continue }
         clear(w, A)
         if up { add_name(w, A, x, LESS) } else { add_name(w, A, x, ONE) minus(w, N3, N3) }
         add(w, A, A, N3)
@@ -776,6 +878,33 @@ fn without_turns(s, x, y, k) {
     return keep(w, y, C)
 }
 # The total A is not negative at link i, perhaps
+# The ranges say nothing of use, but facts may: D is c + something from 0 to 2^k - 1, as after a mask. A guess for the name x with this c and the smallest k
+fn near(s, i, x, up) {
+    w = s[0]
+    copy(w, S6, D)
+    small(w, D, 0)
+    k = 0
+    if up {
+        times(w, D, LESS)
+        above_ = 33
+        while k < above_ {
+            m = (k + above_) / 2
+            copy_total(w, TRY, D)
+            ones(w, TRY, m)
+            if provable(s, TRY) { above_ = m } else { k = m + 1 }
+        }
+        if k > 32 { return 0 }
+    } else {
+        copy_total(w, TRY, D)
+        if not provable(s, TRY) { return 0 }
+    }
+    ones(w, N3, k)
+    if not add(w, N3, N3, S6) { return 0 }
+    clear(w, A)
+    if up { add_name(w, A, x, LESS) } else { add_name(w, A, x, ONE) minus(w, N3, N3) }
+    add(w, A, A, N3)
+    return guess(s, i)
+}
 fn guess(s, i) {
     w = s[0]
     g = s[8]
@@ -832,7 +961,9 @@ fn done_already(s, f) {
     w = s[0]
     ranks(s)
     s[6] = 300
+    closed(s, f)
     r = real(s, f)
+    if not r { as_given(s) }
     set8(w, WHY, 0)
     return r and get8(w, MARKS) & 1 == 0
 }
@@ -1052,6 +1183,8 @@ fn versus(s, i, step) {
     guess(s, i)
 }
 # Mode 3: what does not follow here is dropped
+# Whether t is shown with conclusions on the way. What they write down is not kept
+fn concluded(s, t) { from_ = s[5] r = by_conclusions(s, t) s[5] = from_ return r }
 fn survive(s, i) {
     w = s[0]
     h = s[7]
@@ -1074,7 +1207,7 @@ fn survive(s, i) {
         if get8(g, x + 128) == 0 { continue }
         paste(w, S0, g[x : x + 128])
         ok = with_link(s, TRY, S0)
-        if ok { ok = provable(s, TRY) } else { set8(w, WHY, 0) }
+        if ok { ok = provable(s, TRY) if not ok { if only_frame(w, TRY) { ok = concluded(s, TRY) } } } else { set8(w, WHY, 0) }
         if not ok and v(s, WALK) == 6 { if with_link(s, TRY, S0) { copy_total(w, A, TRY) wish(s) } else { set8(w, WHY, 0) } continue }
         if not ok { set8(g, x + 128, 0) if v(s, CHANGED) == 0 { v_set(s, CHANGED, 1) } }
     }
@@ -1298,10 +1431,12 @@ fn want(s, what) {
     if what == 1 {
         s[6] = 100
         if provable(s, A) { return write_reason(s) }
+        if by_contradiction(s, A) { return write_reason(s) }
+        if by_conclusions(s, A) { return 1 }
         if v(s, WALK) == 6 { copy_total(w, KEPTGOAL, A) copy_total(w, TRY, A) wish(s) copy_total(w, A, KEPTGOAL) }
         # believed for now: it becomes the newest fact, and that is the reason
         n = get8(w, FACTS)
-        if v(s, LWHY) == 0 { v_set(s, LWHY, 18) v_set(s, LAT, get8(w, HERE)) }
+        if v(s, LWHY) == 0 and v(s, WALK) != CLOSING { v_set(s, LWHY, 18) v_set(s, LAT, get8(w, HERE)) }
         if n < 255 { if keep(w, FACT + n * 128, A) { set8(w, FACTS, n + 1) return put_byte(s, 0) } }
         return put_byte(s, 254)
     }
@@ -1323,8 +1458,8 @@ fn arrival(s) {
     small(w, TRY, -1)
     i = get8(w, LONG)
     if i < 0 { return put_byte(s, 0) }
-    if provable(s, TRY) { return put_byte(s, 0) }
     a = link_record(s, i)
+    if provable(s, TRY) or get8(h, a) == 0 { return put_byte(s, 0) }
     n = get8(h, a + 16)
     plain_ = 1
     for j in 0 .. 64 { e = a + 64 + j * ENTRY if get8(h, e) == 2 { if get8(h, e + STRIDE) != 1 or get8(h, e + SUM) != 0 { plain_ = 0 } } }

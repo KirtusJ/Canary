@@ -1,7 +1,7 @@
 # The head of a function: its contract as bytes (page 2 of the rules).
 #   fn name(a: read u32[n], n, keep i: u32, w: write u8[n] below n) -> u64 needs i < n, n <= 1000 gives result <= n like n = 4
-# A sum is a list of 17 numbers: 0 to 13 for the inputs, 14 for the result, 15 alone.
-use words
+# A sum is 16 numbers of 128 bits in the block NW: 0 to 13 for the inputs, 14 for the result, 15 alone.
+use words, number
 const CB = 8 const CP = 9       # the contract, and how long it is
 const PN = 10 const PCOUNT = 11 # inputs: each a list of name, type, kept, and for memory length, promise or nil, size of an element
 const RET = 12                  # type of the result, 0 none, or -1 - i for the address given as input i
@@ -9,49 +9,83 @@ const LIKE = 13
 const DOORS = 14                # tables of doors: each a list of name, how many, the doors, bytes. A door: name, inputs, how many, result
 
 fn cbyte(s, v) { b = s[CB] b[s[CP]] = v s[CP] = s[CP] + 1 return 0 }
-fn cz(s, v) { if v < 0 { v = -2 * v - 1 } else { v = 2 * v } while v > 127 { cbyte(s, v & 127 | 128) v = v >> 7 } return cbyte(s, v) }
+const NW = 48 const NTOP = 49       # numbers, and where there is room for the next sum
+# The number at a, with its sign (2.2)
+fn cz(s, a) {
+    w = s[NW]
+    add(w, N7, a, a)
+    if negative(w, a) { minus(w, N7, N7) add(w, N7, N7, LESS) }
+    loop {
+        c = w[N7] & 127
+        half(w, N7, N7, 7)
+        if none(w, N7) { return cbyte(s, c) }
+        cbyte(s, c | 128)
+    }
+}
 fn csum(s, x) {
+    w = s[NW]
     n = 0
-    for i in 0 .. 15 { n += x[i] != 0 }
+    for i in 0 .. 15 { n += not none(w, x + 16 * i) }
     cbyte(s, n)
-    cz(s, x[15])
+    cz(s, x + 240)
     k = s[PCOUNT]
-    for i in 0 .. 15 { if x[i] != 0 { if i == 14 { cbyte(s, k) } else { cbyte(s, i) } cz(s, x[i]) } }
+    for i in 0 .. 15 { if not none(w, x + 16 * i) { if i == 14 { cbyte(s, k) } else { cbyte(s, i) } cz(s, x + 16 * i) } }
+}
+fn too_large(s) { fail(s, "this number is too large: at most 2^126") }
+# The number that is the next word, to a. Any size the rules know
+fn wide(s, a) {
+    w = s[NW]
+    b = s[W]
+    base = 10
+    i = 0
+    if len(b) > 2 { if b[1] == 'x' { base = 16 i = 2 } }
+    plain(w, a, 0)
+    small(w, N8, base)
+    while i < len(b) {
+        c = b[i]
+        d = c - '0'
+        if c >= 'a' { d = c - 'a' + 10 } else { if c >= 'A' { d = c - 'A' + 10 } }
+        small(w, N7, d)
+        if not mul(w, a, a, N8) { too_large(s) }
+        if not add(w, a, a, N7) { too_large(s) }
+        i += 1
+    }
 }
 fn input(s, w) { l = s[PN] for i in 0 .. s[PCOUNT] { x = l[i] if x[0] == w { return i } } return -1 }
-fn new_sum() { x = list(17) for i in 0 .. 17 { x[i] = 0 } return x }
+fn new_sum(s) { x = s[NTOP] if x + 256 > len(s[NW]) { fail(s, "too many sums") } s[NTOP] = x + 256 for i in 0 .. 32 { set8(s[NW], x + 8 * i, 0) } return x }
 fn sum(s, result) {
-    x = new_sum()
+    x = new_sum(s)
+    w = s[NW]
     sign = 1
     if take(s, "-") { sign = -1 }
     loop {
-        k = sign
+        small(w, N5, sign)
         at = 15
         loop {
-            if s[K] == 2 { k = k * s[V] next(s) } else {
-                w = word(s)
+            if s[K] == 2 or s[K] == 5 { wide(s, N6) if not mul(w, N5, N5, N6) { too_large(s) } next(s) } else {
+                b = word(s)
                 if at != 15 { fail(s, "a sum cannot have a name times a name") }
-                if result and w == "result" { at = 14 } else { at = input(s, w) if at < 0 { stop("line ", decimal(s[LINE]), ": there is no input ", w) } }
+                if result and b == "result" { at = 14 } else { at = input(s, b) if at < 0 { stop("line ", decimal(s[LINE]), ": there is no input ", b) } }
             }
             if not take(s, "*") { break }
         }
-        x[at] = x[at] + k
+        if not add(w, x + 16 * at, x + 16 * at, N5) { too_large(s) }
         if take(s, "+") { sign = 1 continue }
         if take(s, "-") { sign = -1 continue }
         return x
     }
 }
 # Size of an element, 64 signed, 128 vector, 256 memory, 512 fraction, 1024 a block, 2048 doors, 4096 shared
+data TYPES = "u8\0u16\0u32\0u64\0i8\0i16\0i32\0i64\0f32\0f64\0size\0u8x16\0u16x8\0u32x4\0u64x2\0b16\0b64\0"
+data SIZES = 01 00 02 00 04 00 08 00 41 00 42 00 44 00 48 00 04 02 08 02 08 00 81 00 82 00 84 00 88 00 10 04 40 04
 fn scalar(s) {
     w = word(s)
-    if w == "size" { return 8 }
-    n = number(w[1 : len(w)])
-    if w[0] == 'b' { if n == 16 or n == 64 { return 1024 | n } }
-    if w[0] == 'f' { if n == 32 or n == 64 { return 512 | n / 8 } }
-    if find(w, 'x', 0) < len(w) { n = n / 8 if n == 1 or n == 2 or n == 4 or n == 8 { return 128 | n } }
-    if w[0] == 'u' or w[0] == 'i' { if n == 8 or n == 16 or n == 32 or n == 64 { return n / 8 | 64 * (w[0] == 'i') } }
-    fail(s, "there is no such type. Types are u8 u16 u32 u64, the same with i, f32, f64, size")
+    i = one_of(w, TYPES)
+    if i >= 0 { return SIZES[2 * i] | SIZES[2 * i + 1] << 8 }
+    stop("line ", decimal(s[LINE] - (s[K] == 4)), ": there is no type ", w, ". Types are u8 u16 u32 u64, the same with i, f32, f64 and size")
 }
+# Which of these words, each with a zero behind it, w is. -1 for none
+fn one_of(w, names) { i = 0 at = 0 while at < len(names) { e = find(names, 0, at) if names[at : e] == w { return i } at = e + 1 i += 1 } return -1 }
 fn kind_of(t) {
     n = t & 63
     k = (n > 1) + (n > 2) + (n > 4) + 1
@@ -60,6 +94,8 @@ fn kind_of(t) {
     return k + 4 * (t >> 6 & 1)
 }
 fn head(s) {
+    if kind(s[NW]) == 0 { s[NW] = bytes(65536) number_start(s[NW]) }
+    s[NTOP] = 1024
     s[CB] = bytes(4096)
     s[CP] = 0
     s[PN] = list(14)
@@ -177,12 +213,13 @@ fn clauses(s, w) {
     b[at] = n
 }
 fn less_sum(s, x, y, strict) {
-    z = new_sum()
-    for i in 0 .. 16 { z[i] = y[i] - x[i] }
-    z[15] = z[15] - strict
+    z = new_sum(s)
+    w = s[NW]
+    for i in 0 .. 16 { if not sub(w, z + 16 * i, y + 16 * i, x + 16 * i) { too_large(s) } }
+    if strict { if not add(w, z + 240, z + 240, LESS) { too_large(s) } }
     l = s[LIKE]
     n = l[0]
-    if z[14] == 0 { l[n + 1] = z l[0] = n + 1 }
+    if none(w, z + 224) { l[n + 1] = z l[0] = n + 1 }
     return csum(s, z)
 }
 # ---- one example that fulfils the contract. Given with `like`, or found
@@ -192,11 +229,11 @@ fn likeness(s) {
     v = list(16)
     fixed = bytes(16)
     for i in 0 .. 16 { v[i] = 1 }
-    if next_clause(s, "like") { loop { i = input(s, s[W]) if i < 0 { fail(s, "this is no input") } next(s) need(s, "=") sign = 1 if take(s, "-") { sign = -1 } if s[K] != 2 { fail(s, "a number is needed") } v[i] = s[V] * sign fixed[i] = 1 next(s) if not take(s, ",") { break } } }
+    if next_clause(s, "like") { loop { i = input(s, s[W]) if i < 0 { fail(s, "this is no input") } next(s) need(s, "=") sign = 1 if take(s, "-") { sign = -1 } if s[K] != 2 or s[V] < 0 { fail(s, "a number below 2^63 is needed") } v[i] = s[V] * sign fixed[i] = 1 next(s) if not take(s, ",") { break } } }
     l = s[PN]
     for i in 0 .. n { x = l[i] if x[1] & 2816 { fixed[i] = 1 v[i] = 0 } }
     if not likely(s, v, fixed, 0) { stop("line ", decimal(s[LINE]), ": no example was found that fulfils the contract of ", s[FNAME], ". Give one: like n = 4") }
-    for i in 0 .. n { x = l[i] if x[1] & 2816 == 0 { cz(s, v[i]) } }
+    for i in 0 .. n { x = l[i] if x[1] & 2816 == 0 { small(s[NW], N5, v[i]) cz(s, N5) } }
 }
 fn likely(s, v, fixed, i) {
     if i == s[PCOUNT] { return fits(s, v) }
@@ -204,16 +241,28 @@ fn likely(s, v, fixed, i) {
     for k in 0 .. 8 { v[i] = SMALL[k] if likely(s, v, fixed, i + 1) { return 1 } }
     return 0
 }
-fn worth(v, x) { n = x[15] for i in 0 .. 14 { if x[i] != 0 { n += x[i] * v[i] } } return n }
+# Whether the sum x is at least `least` with the numbers v
+fn worth(s, v, x, least) {
+    w = s[NW]
+    small(w, N8, -least)
+    if not add(w, N8, N8, x + 240) { return 0 }
+    for i in 0 .. 14 {
+        if none(w, x + 16 * i) { continue }
+        small(w, N6, v[i])
+        if not mul(w, N6, N6, x + 16 * i) { return 0 }
+        if not add(w, N8, N8, N6) { return 0 }
+    }
+    return not negative(w, N8)
+}
 fn fits(s, v) {
     l = s[PN]
     for i in 0 .. s[PCOUNT] {
         x = l[i]
         if x[1] & 256 == 0 { continue }
-        if worth(v, x[3]) < 0 { return 0 }
-        if kind(x[4]) == 3 { if worth(v, x[4]) < 1 { return 0 } }
+        if not worth(s, v, x[3], 0) { return 0 }
+        if kind(x[4]) == 1 { if not worth(s, v, x[4], 1) { return 0 } }
     }
     l = s[LIKE]
-    for i in 0 .. l[0] { if worth(v, l[i + 1]) < 0 { return 0 } }
+    for i in 0 .. l[0] { if not worth(s, v, l[i + 1], 0) { return 0 } }
     return 1
 }

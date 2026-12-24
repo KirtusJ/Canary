@@ -140,8 +140,7 @@ fn digits(v: u64, out: write u8[20]) -> size gives result <= 20
     e = q * 10
     r = v - e
     r += 48
-    c: u8 = r
-    out[i] = c
+    out[i] = r
     v = q
     -> write
   link done

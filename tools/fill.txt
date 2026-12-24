@@ -83,9 +83,12 @@ fn fill_zero(b, at, to) { while at < to { b[at] = 0 at += 1 } }
 fn answer(s, what) {
     w = s[0]
     s[5] = 0
-    if what == 1 { if provable(s, A) { return write_reason(s) } return put_byte(s, 254) }
+    if what == 1 { if provable(s, A) { return write_reason(s) } if by_contradiction(s, A) { return write_reason(s) } if by_conclusions(s, A) { return 1 } return put_byte(s, 254) }
+    # What follows a conclusion stands there already
+    if what == 2 { return 1 }
     if what == 3 { return put_byte(s, exact_answer(s)) }
-    if what == 5 { gap(w, TRY, FLAGS + 64, FLAGS + 192) if provable(s, TRY) { return put_byte(s, 1) } times(w, TRY, LESS) if provable(s, TRY) { return put_byte(s, 2) } return put_byte(s, 0) }
+    if what == 4 { return around(s) }
+    if what == 5 { gap(w, TRY, FLAGS + 64, FLAGS + 192) if provable(s, TRY) { return put_byte(s, 1) } times(w, TRY, LESS) if provable(s, TRY) { return put_byte(s, 2) } return put_byte(s, 3 * (get8(w, FLAGS + 192) == 0 and none(w, FLAGS + 208))) }
     if what == 6 { load_sum(w, TRY, S1) add(w, TRY, TRY, LESS) return put_byte(s, provable(s, TRY)) }
     if what == 7 { return choice_answer(s) }
     if what == 8 { clear(w, TRY) small(w, TRY, -1) if get8(w, LONG) >= 0 and not provable(s, TRY) { return put_byte(s, 1) } return put_byte(s, 0) }
@@ -96,6 +99,86 @@ fn answer(s, what) {
         gap(w, TRY, OFFS + j * 128, OFFS + i * 128)
         add_sum(w, TRY, BYTES + i * 128, LESS)
         return put_byte(s, not provable(s, TRY))
+    }
+    return put_byte(s, 0)
+}
+# A number that went around once more or less has a name that says how often: whole numbers, and few. Facts often leave only one of them, but
+# only as something between two whole numbers. So first it is concluded that the name is at most, or at least, the next one (1.6), and then the
+# total g is shown. Writes all of it, or nothing
+fn by_conclusions(s, g) {
+    w = s[0]
+    from_ = s[5]
+    n = get8(w, FACTS)
+    ranges = copy_of_bytes(w[RANGE : RANGE + get8(w, NAMES) * 32])
+    goal = copy_of_bytes(w[g : g + TOTAL])
+    done = 0
+    for i in 0 .. get8(w, CUTS) {
+        if not fewer_turns(s, get8(w, CUTS) - 1 - i) { continue }
+        paste(w, g, goal)
+        if provable(s, g) { done = 1 if get8(w, FDEPTH) > 0 { write_reason(s) } break }
+    }
+    paste(w, RANGE, ranges)
+    set8(w, FACTS, n)
+    paste(w, g, goal)
+    if not done { s[5] = from_ }
+    return done
+}
+const WHOLE = 230400 const CONCLUSION = 235200     # a total, and a sum
+# Concludes what can be concluded about the name of cut i. 1 if that was something
+fn fewer_turns(s, i) {
+    w = s[0]
+    a = CUT + i * 160
+    if get8(w, a) < 31 { return 0 }
+    more = 0
+    for turn_ in 0 .. 6 { if next_one(s, get8(w, a + 8), turn_ & 1) { more = 1 } }
+    return more
+}
+# A slice only looks at the same bytes
+fn copy_of_bytes(b) { c = bytes(len(b)) paste(c, 0, b) return c }
+# Can the range of x end one earlier, above or below? Then this is written down and noted
+fn next_one(s, x, up) {
+    w = s[0]
+    r = RANGE + x * 32
+    copy(w, N1, r + 16 * up)
+    if get8(w, r) == get8(w, r + 16) and get8(w, r + 8) == get8(w, r + 24) { return 0 }
+    clear(w, TRY)
+    if up { minus(w, N2, LESS) add_name(w, TRY, x, LESS) add(w, N1, N1, LESS) } else { add_name(w, TRY, x, ONE) minus(w, N1, N1) add(w, N1, N1, LESS) }
+    add(w, TRY, TRY, N1)
+    copy_total(w, WHOLE, TRY)
+    if not provable(s, TRY) { return 0 }
+    keep(w, CONCLUSION, WHOLE)
+    put_byte(s, 250)
+    put_sum_bytes(s, CONCLUSION)
+    write_reason(s)
+    copy_total(w, TRY, WHOLE)
+    return note(s, TRY)
+}
+# An offset in a register can be larger than 2^64, or below 0, and count modulo 2^64: a number times 2^64 is taken away. Offsets that
+# went around once more or less than they seem to are those of numbers near 2^64, like -1
+fn around(s) {
+    w = s[0]
+    for i in 0 .. 17 {
+        t = (i + 1) / 2
+        if i & 1 { t = -t }
+        small(w, N5, t)
+        power(w, N6, 64)
+        minus(w, N6, N6)
+        if not mul(w, N6, N6, N5) { continue }
+        copy_total(w, TRY, D)
+        if not add(w, TRY, TRY, N6) { continue }
+        # Only the ends can say at once that it is too large or too small
+        if end(w, TRY, 1) { if negative(w, N0) { continue } }
+        if not provable(s, TRY) { continue }
+        copy_total(w, TRY, D)
+        add(w, TRY, TRY, N6)
+        if not times(w, TRY, LESS) { continue }
+        if not add_sum(w, TRY, S6, ONE) { continue }
+        if not add_sum(w, TRY, get8(w, LONG), LESS) { continue }
+        if not provable(s, TRY) { continue }
+        if t == 0 { return put_byte(s, 0) }
+        put_byte(s, 1)
+        put_byte(s, 0)
+        return put_z(s, N5)
     }
     return put_byte(s, 0)
 }
@@ -113,18 +196,6 @@ fn exact_answer(s) {
     add(w, TRY, TRY, N4)
     return provable(s, TRY)
 }
-fn say_total(w, t) {
-    n = get8(w, t + 16)
-    for i in 0 .. n {
-        x = w[t + 24 + i]
-        f = t + 544 + x * 16
-        if none(w, f) { continue }
-        say_number(w, f)
-        put("*x", decimal(x), " + ")
-    }
-    say_number(w, t)
-}
-fn say_number(w, a) { h = get8(w, a + 8) if h == sar(get8(w, a), 63) { put(decimal(get8(w, a))) } else { put("(", decimal(h), " * 2^64 + ", decimal(get8(w, a) >> 1), " * 2)") } }
 
 # Facts about a chosen value v that hold for both: at most x, at most y, at least x, at least y (4.5)
 fn choice_answer(s) {
@@ -134,6 +205,7 @@ fn choice_answer(s) {
     sure = get8(w, LONG) >> 16
     pos = get8(w, POS)
     good = 15
+    wide_ = wider(w, RANGE + v * 32)
     for k in 0 .. 2 {
         save(s)
         s[5] = 0
@@ -145,6 +217,7 @@ fn choice_answer(s) {
             if j < 2 { gap(w, TRY, other, one) } else { gap(w, TRY, one, other) }
             if good >> j & 1 { if not provable(s, TRY) { good = good ^ 1 << j } }
         }
+        wide_ = within_limits(s, S4 + k * 128, wide_)
         restore(s)
         set8(w, POS, pos)
     }
@@ -153,14 +226,33 @@ fn choice_answer(s) {
     big = 0
     name_sum(w, S6, v)
     if sure and kind(s[EXACT]) == 1 { big = switched(s, v, c) }
-    put_byte(s, n + (big & 1) + (big >> 1))
+    if wide_ & 2 { wide_ = wide_ & 3 }
+    put_byte(s, n + (big & 1) + (big >> 1) + (wide_ & 1) + (wide_ >> 1 != 0))
     for j in 0 .. 4 {
         if good >> j & 1 == 0 { continue }
         if j < 2 { gap(w, TRY, S4 + (j & 1) * 128, S6) } else { gap(w, TRY, S6, S4 + (j & 1) * 128) }
         if keep(w, S7, TRY) { put_sum_bytes(s, S7) } else { s[5] = 0 return put_byte(s, 0) }
     }
+    put_limits(s, wide_)
     for j in 0 .. 2 { if big >> j & 1 { paste(w, S7, w[SWITCH + j * 128 : SWITCH + j * 128 + 128]) put_sum_bytes(s, S7) } }
     return 1
+}
+# Whether a range is wider than a register: that it goes from 0 on (1), and up to 32 or 64 ones (2 and 4), is then worth a sum of its own
+fn wider(w, r) {
+    k = negative(w, r)
+    for j in 1 .. 3 { ones(w, N4, 32 * j) if less(w, N4, r + 16) { k = k | 1 << j } }
+    return k
+}
+fn within_limits(s, x, k) { for j in 0 .. 3 { if k >> j & 1 { limit(s, TRY, x, j) if not provable(s, TRY) { k = k ^ 1 << j } } } return k }
+fn put_limits(s, k) { for j in 0 .. 3 { if k >> j & 1 { limit(s, TRY, S6, j) keep(s[0], S7, TRY) put_sum_bytes(s, S7) } } return 0 }
+# The total t := x, or 2^32 - 1 - x, or 2^64 - 1 - x
+fn limit(s, t, x, j) {
+    w = s[0]
+    if j == 0 { return load_sum(w, t, x) }
+    clear(w, t)
+    add_sum(w, t, x, LESS)
+    ones(w, N4, 32 * j)
+    return add(w, t, t, N4)
 }
 # If v is a number for each side, two numbers that differ by 1, then v tells which side it was. With D = x - y of the comparison, from
 # lo to hi, and t = 1 for the side where D is at most a, 0 for the other, where it is at least b:  D <= hi - (hi - a) t  and

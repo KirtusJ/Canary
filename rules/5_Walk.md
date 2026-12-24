@@ -17,11 +17,11 @@ So every byte of the code is looked at exactly once, and nothing that could run 
 
 One byte is read:
 
-- **0, nobody gets here.** A reason follows. `−1` is shown with it (1.6, step 3; it has no lower end that helps). Done.
+- **0, nobody gets here.** A reason follows. `−1` is shown with it (1.6, step 3; it has no lower end that helps). Done. Where the jump would lead does not matter then, and no link has to be there.
 - **1, the names come from what is there.**
 - **2, names are written.** For each name of the link a sum follows, in names of the present state, or one byte 255: this one comes from what is there, as with 1.
 
-There has to be a link at this place in this function. Then:
+After 1 and 2 there has to be a link at this place in this function, and:
 
 1. The stack pointer has to be as deep as the link says.
 2. **Registers.** For each register in the list of the link, rising, and for each kept register that is not in the list, at its place in the same rising order: *anything* asks for nothing. Otherwise the link wants V with a width w, clear or not; a kept register that is not listed wants its own name (64). What the register holds, **H**, is found so:
@@ -119,6 +119,8 @@ If the checker accepts a module, then a function of it, called with registers an
 - gives back the stack pointer and the kept registers as they were, and a result that obeys the contract,
 - returns after a finite number of instructions, if it is said to end,
 - keeps every promise about memory it was handed.
+
+**It does not promise** that nothing is told. A register or a piece of its own stack that nobody has set can still hold what earlier code left there: an address, a key, part of a door. A function may read such a value, calculate with it and return it. Whoever has secrets clears them before calling, as with any other code.
 
 **Whoever calls it** has to see to it that
 
