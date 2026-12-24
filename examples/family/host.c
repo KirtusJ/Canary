@@ -45,6 +45,6 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 1000; i++) { uint32_t x; memcpy(&x, out + 4 * i, 4); if (x != (uint32_t)i) { puts("not sorted"); return 1; } }
     if (r.answer != above) { printf("%d above the average, not %u\n", (int)r.answer, above); return 1; }
     if (borrow(10) != 1 || borrow(11) != 0) { puts("Emperor's example is wrong"); return 1; }
-    printf("Humboldt decided in %u steps, Canary sorted, Emperor compared: %d of 1000 are above the average\n", 100000 - r.steps_left, (int)r.answer);
+    printf("Humboldt decided in %u steps, with Canary's sum and sort: %d of 1000 are above the average. Emperor's function gave 1 for 10 and 0 for 11\n", 100000 - r.steps_left, (int)r.answer);
     return 0;
 }
