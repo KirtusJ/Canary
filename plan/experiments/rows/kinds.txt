@@ -1,0 +1,91 @@
+fn k1(a: u64, b: u64, c: u64) -> u64
+    x = a + b
+    y = x - c
+    x = y & a
+    x |= b
+    x ^= c
+    x *= y
+    y = x + 300
+    y = y - 5
+    y = y & 0xff00ff
+    z = y << 3
+    x = x >> 7
+    z = z ^ x
+    return z
+fn k2(a: u64, b: u64, c: u64) -> u64 needs b >= 1, c >= 1
+    x = a / b
+    y = a % c
+    z = b / c
+    w = c % b
+    x += y
+    x ^= z
+    x += w
+    return x
+fn k3(a: u32, b: u32, c: u32) -> u64
+    x: u32 = a + b
+    y: u32 = x * c
+    z: u32 = y - a
+    z = z >> 3
+    x = x << 5
+    x ^= z
+    r = x
+    return r
+fn k4(a: i64, b: i64, c: i64) -> u64
+    x: i64 = 0
+    if a < b -> one
+    x += 1
+  link one
+    if a <= c -> two
+    x += 2
+  link two
+    if b > c -> three
+    x += 4
+  link three
+    if b >= a -> four
+    x += 8
+  link four
+    if a == 5 -> five
+    x += 16
+  link five
+    y: i64 = a if a < b else b
+    x ^= y
+    y = a if c >= b else c
+    x += y
+    return x
+fn k5(a: write u8[16], b: write u16[16], c: write i32[16]) -> u64
+    x = a[1]
+    y = b[2]
+    z = c[3]
+    i = x & 7
+    b[i] = x
+    b[i + 2] = 777
+    a[i + 1] = y
+    a[i] = 9
+    c[i] = z
+    c[i + 4] = y
+    c[i + 5] = 100000
+    w = c[i + 8]
+    v = b[i + 1]
+    u = a[i + 3]
+    x += w
+    x ^= v
+    x += u
+    return x
+fn k6(a: u64, b: u64, c: u64) -> u64 needs c >= 1
+    p q = a * b
+    r s = b * c
+    p q += r s
+    r s -= a b
+    p ^= q
+    p ^= r
+    p ^= s
+    s = c & 63
+    t = a >> s
+    t = t ^ p
+    u = b << s
+    t = t + u
+    s = top a * b
+    t ^= s
+    s = first c
+    t += s
+    return t

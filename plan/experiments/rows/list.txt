@@ -1,0 +1,35 @@
+fn walk(next: read u32[n] below n, value: read u32[n], n, at: u32) -> u64 needs at < n
+    s = 0
+    left = n
+  link more
+    x = value[at]
+    s += x
+    at = next[at]
+    left -= 1
+    if left != 0 -> more
+    return s
+
+fn walkcheck(next: read u32[n], value: read u32[n], n, at: u32) -> u64 needs at < n
+    s = 0
+    left = n
+  link more
+    if at >= n -> out
+    x = value[at]
+    s += x
+    at = next[at]
+    left -= 1
+    if left != 0 -> more
+  link out
+    return s
+
+fn join(next: write u32[n] below n, n, a: u32, b: u32) needs a < n, b < n
+    x = next[a]
+    y = next[b]
+    next[a] = y
+    next[b] = x
+    return
+
+fn wrong(next: write u32[n] below n, n, a: u32, b: u32) needs a < n, b < n
+    b += 1
+    next[a] = b
+    return

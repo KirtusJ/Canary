@@ -1,0 +1,413 @@
+# The reader of x86-64 instructions, after src/x86.rs of Canary 0.1: which bytes are an instruction that is accepted, how long
+# it is, and what its operands are. What an instruction means for the rules is not here.
+# Vector instructions, 8 bytes each: map << 4 | prefix, first and last opcode, size, flags (made from TABLE in x86.rs).
+data TABLE = 10 10 10 00 08 00 00 00 11 10 10 00 08 00 00 00 12 10 10 06 00 00 04 00 13 10 10 07 00 00 04 00 10 11 11 00 0c 00 00 00 11 11 11 00 0c 00 00 00 12 11 11 06 04 00 04 00 13 11 11 07 04 00 04 00 10 12 12 07 01 04 00 00 11 12 12 07 41 04 00 00 12 12 12 00 00 80 00 00 13 12 12 09 08 80 00 00
+  10 13 13 07 44 04 00 00 11 13 13 07 44 04 00 00 10 14 15 00 01 00 00 00 11 14 15 00 01 00 00 00 10 16 16 07 01 04 00 00 11 16 16 07 41 04 00 00 12 16 16 00 00 80 00 00 10 17 17 07 44 04 00 00 11 17 17 07 44 04 00 00 10 28 28 00 10 00 00 00 11 28 28 00 10 00 00 00 10 29 29 00 14 00 00 00
+  11 29 29 00 14 00 00 00 10 2b 2b 00 54 00 00 00 11 2b 2b 00 54 00 00 00 10 2e 2f 06 00 08 00 00 11 2e 2f 07 00 08 00 00 10 51 51 00 00 00 00 00 11 51 51 00 00 00 00 00 12 51 51 06 01 00 00 00 13 51 51 07 01 00 00 00 10 52 53 00 00 00 00 00 12 52 53 06 01 00 00 00 10 54 57 00 01 00 00 00
+  11 54 57 00 01 00 00 00 10 58 59 00 01 00 00 00 11 58 59 00 01 00 00 00 12 58 59 06 01 00 00 00 13 58 59 07 01 00 00 00 10 5a 5a 01 08 00 00 00 11 5a 5a 00 00 00 00 00 12 5a 5a 06 01 00 00 00 13 5a 5a 07 01 00 00 00 10 5b 5b 00 00 00 00 00 11 5b 5b 00 00 00 00 00 12 5b 5b 00 00 00 00 00
+  10 5c 5f 00 01 00 00 00 11 5c 5f 00 01 00 00 00 12 5c 5f 06 01 00 00 00 13 5c 5f 07 01 00 00 00 11 60 6d 00 01 00 00 00 11 6f 6f 00 10 00 00 00 12 6f 6f 00 08 00 00 00 11 70 70 00 02 00 00 00 12 70 70 00 02 00 00 00 13 70 70 00 02 00 00 00 11 74 76 00 01 00 00 00 11 7c 7d 00 01 80 00 00
+  13 7c 7d 00 01 80 00 00 12 7e 7e 07 00 04 00 00 11 7f 7f 00 14 00 00 00 12 7f 7f 00 0c 00 00 00 10 c2 c2 00 03 00 00 00 11 c2 c2 00 03 00 00 00 12 c2 c2 06 03 00 00 00 13 c2 c2 07 03 00 00 00 10 c6 c6 00 03 00 00 00 11 c6 c6 00 03 00 00 00 11 d0 d0 00 01 80 00 00 13 d0 d0 00 01 80 00 00
+  11 d1 d3 08 01 00 00 00 11 d4 d5 00 01 00 00 00 11 d6 d6 07 04 04 00 00 11 d8 e0 00 01 00 00 00 11 e1 e2 08 01 00 00 00 11 e3 e5 00 01 00 00 00 11 e6 e6 00 00 00 00 00 12 e6 e6 01 08 00 00 00 13 e6 e6 00 00 00 00 00 11 e7 e7 00 54 00 00 00 11 e8 ef 00 01 00 00 00 13 f0 f0 00 48 80 00 00
+  11 f1 f3 08 01 00 00 00 11 f4 f6 00 01 00 00 00 11 f8 fe 00 01 00 00 00 21 00 0b 00 01 80 00 00 21 10 10 00 00 81 00 00 21 14 15 00 00 81 00 00 21 17 17 00 00 88 00 00 21 18 18 06 80 10 00 00 21 19 19 07 80 12 00 00 21 1a 1a 08 c0 12 00 00 21 1c 1e 00 00 80 00 00 21 20 20 01 08 80 00 00
+  21 21 21 02 08 80 00 00 21 22 22 03 08 80 00 00 21 23 23 01 08 80 00 00 21 24 24 02 08 80 00 00 21 25 25 01 08 80 00 00 21 28 29 00 01 80 00 00 21 2a 2a 00 50 80 00 00 21 2b 2b 00 01 80 00 00 21 2c 2d 00 c1 10 00 00 21 2e 2f 00 c5 10 00 00 21 30 30 01 08 80 00 00 21 31 31 02 08 80 00 00
+  21 32 32 03 08 80 00 00 21 33 33 01 08 80 00 00 21 34 34 02 08 80 00 00 21 35 35 01 08 80 00 00 21 36 36 00 81 12 00 00 21 37 40 00 01 80 00 00 21 41 41 08 00 84 00 00 21 45 45 00 81 00 00 00 21 46 46 00 81 10 00 00 21 47 47 00 81 00 00 00 21 58 58 06 80 10 00 00 21 59 59 07 80 10 00 00
+  21 5a 5a 08 c0 12 00 00 21 78 78 04 80 10 00 00 21 79 79 05 80 10 00 00 21 8c 8c 00 c1 00 00 00 21 8e 8e 00 c5 00 00 00 21 96 98 00 81 00 00 00 21 9a 9a 00 81 00 00 00 21 9c 9c 00 81 00 00 00 21 9e 9e 00 81 00 00 00 21 a6 a8 00 81 00 00 00 21 aa aa 00 81 00 00 00 21 ac ac 00 81 00 00 00
+  21 ae ae 00 81 00 00 00 21 b6 b8 00 81 00 00 00 21 ba ba 00 81 00 00 00 21 bc bc 00 81 00 00 00 21 be be 00 81 00 00 00 21 99 99 06 81 10 00 00 21 9b 9b 06 81 10 00 00 21 9d 9d 06 81 10 00 00 21 9f 9f 06 81 10 00 00 21 a9 a9 06 81 10 00 00 21 ab ab 06 81 10 00 00 21 ad ad 06 81 10 00 00
+  21 af af 06 81 10 00 00 21 b9 b9 06 81 10 00 00 21 bb bb 06 81 10 00 00 21 bd bd 06 81 10 00 00 21 bf bf 06 81 10 00 00 21 99 99 07 81 20 00 00 21 9b 9b 07 81 20 00 00 21 9d 9d 07 81 20 00 00 21 9f 9f 07 81 20 00 00 21 a9 a9 07 81 20 00 00 21 ab ab 07 81 20 00 00 21 ad ad 07 81 20 00 00
+  21 af af 07 81 20 00 00 21 b9 b9 07 81 20 00 00 21 bb bb 07 81 20 00 00 21 bd bd 07 81 20 00 00 21 bf bf 07 81 20 00 00 21 db db 08 00 04 01 00 21 dc df 08 01 04 01 00 20 c8 cd 08 00 01 02 00 31 00 01 00 82 22 00 00 31 02 02 00 83 10 00 00 31 04 05 00 82 10 00 00 31 06 06 00 83 12 00 00
+  31 08 09 00 02 80 00 00 31 0a 0a 06 03 80 00 00 31 0b 0b 07 03 80 00 00 31 0c 0f 00 03 80 00 00 31 18 18 08 83 12 00 00 31 19 19 08 86 12 00 00 31 38 38 08 83 12 00 00 31 39 39 08 86 12 00 00 31 40 40 00 03 80 00 00 31 41 41 08 03 84 00 00 31 42 42 00 03 80 00 00 31 44 44 08 03 04 01 00
+  31 46 46 00 83 12 00 00 31 4a 4c 00 83 10 08 00 31 df df 08 02 04 01 00 30 cc cc 08 02 01 02 00
+const F_N = 1
+const F_I = 2
+const F_S = 4
+const F_R = 32
+const F_M = 64
+const F_VX = 128
+const F_LG = 256
+const F_Y1 = 512
+const F_X1 = 1024
+const F_W0 = 0x1000
+const F_W1 = 0x2000
+const F_S1 = 0x40000
+const F_OP = 0x80000
+# Places in d, the work area, 8 bytes each. AT is where to read next.
+const AT = 0
+const START = 8
+const REX = 16
+const WORD = 24
+const P66 = 32
+const REP = 40
+const LOCK = 48
+# What the operands are: the register field, 1 if the other is memory, that register, base and index or -1, the factor, the distance,
+# 1 if it counts from the instruction
+const G = 56
+const MEM = 64
+const K = 72
+const BASE = 80
+const INDEX = 88
+const TIMES = 96
+const DIST = 104
+const HERE = 112
+# The VEX byte
+const V = 120
+const L = 128
+const LEGACY = 136
+const W = 144
+const D_SIZE = 152
+
+# The first row for each map, prefix and opcode, and 1 more.
+fn rows() {
+    x = bytes(0x4000 * 2)
+    i = len(TABLE) - 8
+    while i >= 0 {
+        for o in TABLE[i + 1] .. TABLE[i + 2] + 1 { set2(x, (TABLE[i] << 8 | o) * 2, i / 8 + 1) }
+        i -= 8
+    }
+    return x
+}
+# c is the code with 16 bytes or more behind it, d the work area, x what rows() made.
+# Returns the length, or 0 if this is no instruction. The caller sees to it that the length fits.
+fn decode(c, start, d, x) {
+    set8(d, START, start)
+    set8(d, AT, start)
+    if one(c, d, x) == 0 { return 0 }
+    n = get8(d, AT) - start
+    if n > 15 { return 0 }
+    return n
+}
+fn next(c, d) {
+    at = get8(d, AT)
+    set8(d, AT, at + 1)
+    return c[at]
+}
+fn past(d, n) { set8(d, AT, get8(d, AT) + n) return 1 }
+# Operands. r, x, b: the high bits as in a REX byte
+fn operands(c, d, rxb) {
+    at = get8(d, AT)
+    m = c[at]
+    at += 1
+    set8(d, G, m >> 3 & 7 | (rxb & 4) << 1)
+    b = m & 7 | (rxb & 1) << 3
+    set8(d, MEM, m >> 6 != 3)
+    set8(d, K, b)
+    if m >> 6 == 3 { set8(d, AT, at) return 1 }
+    index = -1
+    e = 0
+    here = 0
+    if m & 7 == 4 {
+        s = c[at]
+        at += 1
+        b = s & 7 | (rxb & 1) << 3
+        i = s >> 3 & 7 | (rxb & 2) << 2
+        if i != 4 { index = i set8(d, TIMES, 1 << (s >> 6)) }
+        if s & 7 == 5 and m >> 6 == 0 { b = -1 e = signed(c, at, 4) at += 4 }
+    } else if m & 7 == 5 and m >> 6 == 0 { b = -1 e = signed(c, at, 4) at += 4 here = 1 }
+    if b < 0 and here == 0 and index < 0 { return 0 }
+    if m >> 6 == 1 { e = signed(c, at, 1) at += 1 }
+    if m >> 6 == 2 { e = signed(c, at, 4) at += 4 }
+    set8(d, AT, at)
+    set8(d, HERE, here)
+    return place(d, b, index, e)
+}
+fn place(d, b, i, e) { set8(d, BASE, b) set8(d, INDEX, i) set8(d, DIST, e) return 1 }
+fn signed(c, at, n) {
+    if n == 1 { return (c[at] ^ 128) - 128 }
+    return (get4(c, at) ^ 0x80000000) - 0x80000000
+}
+# May register k be written with w bits?
+fn free(d, k, w) { return k != 4 or w == 64 or w == 8 and get8(d, REX) == 0 }
+# The other operand, as something that is written
+fn goal(d, w) { return get8(d, MEM) or free(d, get8(d, K), w) }
+fn imm(d, w) { if w > 32 { w = 32 } return past(d, w >> 3) }
+fn binary(d, op, w) {
+    if get8(d, LOCK) { return get8(d, MEM) and op != 7 }
+    return op == 7 or goal(d, w)
+}
+
+fn one(c, d, x) {
+    p66 = 0
+    rep = 0
+    lock = 0
+    cs = 0
+    o = next(c, d)
+    loop {
+        if o == 0x66 { p66 += 1 if p66 > 15 { return 0 } }
+        else if (o == 0xf2 or o == 0xf3) and rep == 0 { rep = o }
+        else if o == 0xf0 and lock == 0 { lock = 1 }
+        else if o == 0x2e and cs == 0 { cs = 1 }
+        else { break }
+        o = next(c, d)
+    }
+    if o == 0xc4 or o == 0xc5 { if p66 + rep + lock + cs > 0 { return 0 } return vex(c, d, x, o) }
+    rex = 0
+    if o >> 4 == 4 { rex = o o = next(c, d) }
+    word = 32
+    if p66 > 0 { word = 16 }
+    if rex & 8 != 0 { word = 64 }
+    set8(d, REX, rex)
+    set8(d, WORD, word)
+    set8(d, P66, p66)
+    set8(d, REP, rep)
+    set8(d, LOCK, lock)
+    if o == 0x0f { o = next(c, d) + 256 }
+    if (cs or p66 > 1) and o != 0x11f and o != 0x90 { return 0 }
+    if o < 256 { return first(c, d, o) }
+    return second(c, d, x, o & 255)
+}
+fn first(c, d, o) {
+    rex = get8(d, REX)
+    rep = get8(d, REP)
+    lock = get8(d, LOCK)
+    p66 = get8(d, P66)
+    word = get8(d, WORD)
+    w = word
+    if o & 1 == 0 { w = 8 }
+    plain = lock + rep == 0
+    if o < 0x40 {
+        if o & 7 > 5 or rep { return 0 }
+        if o & 7 > 3 { return lock == 0 and imm(d, w) }
+        if operands(c, d, rex) == 0 { return 0 }
+        if o & 2 == 0 { return binary(d, o >> 3, w) }
+        if lock { return 0 }
+        g = get8(d, G)
+        if w == 8 and rex == 0 and g > 3 { return o >> 3 == 7 }
+        return o >> 3 == 7 or free(d, g, w)
+    }
+    if o < 0x60 { return o > 0x4f and plain and p66 == 0 and (o & 7 | (rex & 1) << 3) != 4 }
+    if o < 0x70 {
+        if plain == 0 or operands(c, d, rex) == 0 or get8(d, G) == 4 { return 0 }
+        if o == 0x63 { return word == 64 }
+        if word == 16 { return 0 }
+        if o == 0x69 { return past(d, 4) }
+        return o == 0x6b and past(d, 1)
+    }
+    if o < 0x80 { return plain and p66 + rex == 0 and past(d, 1) }
+    if o < 0x90 { return middle(c, d, o, w) }
+    if o < 0xb0 {
+        if o == 0x90 { return lock == 0 and (rep == 0 or rep == 0xf3 and p66 == 0) and rex & 1 == 0 }
+        if o < 0x98 { return plain and word > 16 and (o & 7 | (rex & 1) << 3) != 4 }
+        if o < 0x9a { return plain and word > 16 }
+        if o == 0xa4 or o == 0xa5 or o == 0xaa or o == 0xab { return rep == 0xf3 and lock + p66 == 0 }
+        return (o == 0xa8 or o == 0xa9) and plain and imm(d, w)
+    }
+    if o < 0xc0 {
+        k = o & 7 | (rex & 1) << 3
+        if plain == 0 { return 0 }
+        if o < 0xb8 { return p66 == 0 and past(d, 1) and free(d, k, 8) }
+        return k != 4 and word != 16 and past(d, 4 + (word == 64) * 4)
+    }
+    return last(c, d, o, w)
+}
+fn middle(c, d, o, w) {
+    rex = get8(d, REX)
+    rep = get8(d, REP)
+    lock = get8(d, LOCK)
+    if rep { return 0 }
+    if o < 0x84 {
+        if o == 0x82 or operands(c, d, rex & 3) == 0 { return 0 }
+        if o == 0x81 { imm(d, w) } else { past(d, 1) }
+        if o == 0x83 { w = get8(d, WORD) }
+        return binary(d, get8(d, G), w)
+    }
+    if lock and o >> 1 != 0x43 { return 0 }
+    if operands(c, d, rex) == 0 { return 0 }
+    g = get8(d, G)
+    k = get8(d, K)
+    m = get8(d, MEM)
+    if o < 0x86 { return 1 }
+    if o < 0x88 {
+        if w == 8 and rex == 0 and g > 3 or g == 4 { return 0 }
+        return m or lock == 0 and (w > 31 or w == 16 and k == g) and k != 4
+    }
+    if o < 0x8a { return goal(d, w) }
+    if o < 0x8c { if m and w > 31 { return g != 4 } return free(d, g, w) }
+    if o != 0x8d { return 0 }
+    return w > 16 and m and (w == 64 or get8(d, HERE) == 0 and g != 4)
+}
+fn last(c, d, o, w) {
+    rex = get8(d, REX)
+    lock = get8(d, LOCK)
+    rep = get8(d, REP)
+    p66 = get8(d, P66)
+    plain = lock + rep == 0
+    if o == 0xc3 { return lock == 0 and rep != 0xf2 and p66 + rex == 0 }
+    if o == 0xc9 { return plain and p66 == 0 }
+    if o == 0xe8 or o == 0xe9 { return plain and p66 + rex == 0 and past(d, 4) }
+    if o == 0xeb { return plain and p66 + rex == 0 and past(d, 1) }
+    if o < 0xc2 or o > 0xcf and o < 0xd4 {
+        if plain == 0 or operands(c, d, rex & 3) == 0 { return 0 }
+        k = 1
+        if o < 0xc2 { k = next(c, d) & 31 + (w == 64) * 32 }
+        g = get8(d, G)
+        if g == 2 or g == 3 or g == 6 { return 0 }
+        return k == 0 and get8(d, MEM) == 0 and w != 32 or goal(d, w)
+    }
+    if o == 0xc6 or o == 0xc7 { return plain and operands(c, d, rex & 3) and get8(d, G) == 0 and imm(d, w) and goal(d, w) }
+    if o < 0xf6 or rep or operands(c, d, rex & 3) == 0 { return 0 }
+    g = get8(d, G)
+    m = get8(d, MEM)
+    if o < 0xf8 {
+        if g == 0 { return lock == 0 and imm(d, w) }
+        if g == 2 or g == 3 { if lock { return m } return goal(d, w) }
+        return g > 3 and g < 7 and w > 16 and lock == 0
+    }
+    if o < 0xfe or g > 1 { return 0 }
+    if lock { return m }
+    return goal(d, w)
+}
+fn second(c, d, x, o) {
+    rex = get8(d, REX)
+    lock = get8(d, LOCK)
+    rep = get8(d, REP)
+    p66 = get8(d, P66)
+    word = get8(d, WORD)
+    plain = lock + rep == 0
+    if lock {
+        if o != 0xb0 and o != 0xb1 and o != 0xc0 and o != 0xc1 or rep { return 0 }
+        if operands(c, d, rex) == 0 or get8(d, MEM) == 0 { return 0 }
+        g = get8(d, G)
+        return o < 0xc0 or g != 4 and (o == 0xc1 or rex != 0 or g < 4)
+    }
+    h = o >> 4
+    if o == 0x1f { return rep == 0 and operands(c, d, rex) }
+    if o == 0x1e { return rep == 0xf3 and p66 + rex == 0 and next(c, d) == 0xfa }
+    if h == 8 { return plain and p66 + rex == 0 and past(d, 4) }
+    if h == 9 { return plain and p66 == 0 and operands(c, d, rex & 3) and goal(d, 8) }
+    if h == 4 { return plain and word > 16 and operands(c, d, rex) and get8(d, G) != 4 }
+    if o == 0xae { if plain == 0 or p66 + rex > 0 { return 0 } k = next(c, d) return k == 0xe8 or k == 0xf0 or k == 0xf8 }
+    if h == 10 or h == 11 or o > 0xc7 and o < 0xd0 { return whole(c, d, o) }
+    if o == 0x38 {
+        o = next(c, d)
+        if o > 0xef {
+            if o > 0xf1 or rep == 0xf3 or rep and p66 > 0 or operands(c, d, rex) == 0 { return 0 }
+            if rep { return get8(d, G) != 4 }
+            return get8(d, MEM) and word > 16 and (o == 0xf1 or get8(d, G) != 4)
+        }
+        o = o | 0x200
+    } else if o == 0x3a { o = next(c, d) | 0x300 }
+    else { o = o | 0x100 }
+    if p66 > 1 or p66 and rep { return 0 }
+    if rep { p66 = 0xf5 - rep }
+    set8(d, V, 0)
+    set8(d, L, 0)
+    set8(d, LEGACY, 1)
+    set8(d, W, rex >> 3 & 1)
+    return vector(c, d, x, o << 4 | p66 << 16 | rex & 7)
+}
+# Bits, moves with extension, and counting
+fn whole(c, d, o) {
+    rex = get8(d, REX)
+    rep = get8(d, REP)
+    if get8(d, WORD) == 16 { return 0 }
+    if o == 0xb8 or o == 0xbc or o == 0xbd { return rep != 0xf2 and (o != 0xb8 or rep) and operands(c, d, rex) and get8(d, G) != 4 }
+    if rep { return 0 }
+    if o > 0xc7 { return (o & 7 | (rex & 1) << 3) != 4 }
+    if operands(c, d, rex) == 0 { return 0 }
+    g = get8(d, G)
+    m = get8(d, MEM)
+    k = get8(d, K)
+    if o == 0xaf or o == 0xb6 or o == 0xb7 or o == 0xbe or o == 0xbf { return g != 4 }
+    if o == 0xba { past(d, 1) if g & 7 < 4 { return 0 } return g & 7 == 4 or m == 0 and k != 4 }
+    if m { return 0 }
+    if o == 0xa3 { return 1 }
+    if o == 0xab or o == 0xb3 or o == 0xbb { return k != 4 }
+    if o == 0xa4 or o == 0xac { past(d, 1) return k != 4 }
+    return (o == 0xa5 or o == 0xad) and k != 4
+}
+fn vex(c, d, x, o) {
+    a = next(c, d)
+    v = a
+    set8(d, REX, 0x40)
+    m = 1
+    rxb = (a ^ 0xff) >> 5 & 4
+    if o == 0xc4 { v = next(c, d) m = a & 31 rxb = (a ^ 0xff) >> 5 }
+    w = (o == 0xc4) * (v >> 7)
+    r = (v ^ 0xff) >> 3 & 15
+    set8(d, V, r)
+    set8(d, L, v >> 2 & 1)
+    set8(d, W, w)
+    set8(d, LEGACY, 0)
+    p = v & 3
+    o = next(c, d)
+    if m < 1 or m > 3 { return 0 }
+    if m == 2 and o > 0xf1 or m == 3 and o == 0xf0 {
+        if v & 4 != 0 or operands(c, d, rxb) == 0 { return 0 }
+        g = get8(d, G)
+        if m == 3 { return p == 3 and r == 0 and past(d, 1) and g != 4 }
+        if o == 0xf3 { return p == 0 and g > 0 and g < 4 and r != 4 }
+        if g == 4 { return 0 }
+        if o == 0xf2 { return p == 0 }
+        if o == 0xf5 { return p != 1 }
+        if o == 0xf6 { return p == 3 and r != 4 }
+        return o == 0xf7
+    }
+    if m == 1 and o == 0x77 { return p == 0 and r == 0 }
+    return vector(c, d, x, (m << 8 | o) << 4 | p << 16 | rxb)
+}
+# q: prefix << 16 | map << 12 | opcode << 4 | high bits of the registers
+fn vector(c, d, x, q) {
+    o = q >> 4 & 0xfff
+    p = q >> 16
+    l = get8(d, L)
+    v = get8(d, V)
+    if o < 0x174 or o == 0x17e or o == 0x1c4 or o == 0x1c5 or o == 0x1d7 or o > 0x313 and o < 0x323 {
+        k = special(c, d, q, o | p << 12)
+        if k < 2 { return k }
+    }
+    i = get2(x, ((o >> 8) << 12 | p << 8 | o & 255) * 2) * 8 - 8
+    if i < 0 { return 0 }
+    w = get8(d, W)
+    loop {
+        f = get4(TABLE, i + 4)
+        if TABLE[i] == (o >> 8 << 4 | p) and TABLE[i + 1] <= o & 255 and TABLE[i + 2] >= o & 255 and (f & F_W0 == 0 or w == 0) and (f & F_W1 == 0 or w) { break }
+        i += 8
+        if i == len(TABLE) { return 0 }
+    }
+    set8(d, D_SIZE, TABLE[i + 3])
+    return row(c, d, f, q)
+}
+fn row(c, d, f, q) {
+    legacy = get8(d, LEGACY)
+    l = get8(d, L)
+    if legacy and f & F_VX != 0 or legacy == 0 and f & F_LG != 0 { return 0 }
+    if f & F_Y1 != 0 and l == 0 or f & F_X1 != 0 and l { return 0 }
+    if operands(c, d, q & 7) == 0 { return 0 }
+    o = q >> 4 & 0xfff
+    if f & F_I != 0 {
+        k = next(c, d)
+        most = 255
+        if o == 0x1c2 { most = 31 if legacy { most = 7 } }
+        if o > 0x307 and o < 0x30c { most = 15 }
+        if f & F_OP != 0 and k & 15 != 0 or k > most { return 0 }
+    }
+    m = get8(d, MEM)
+    if f & F_R != 0 and m or f & F_M != 0 and m == 0 { return 0 }
+    return legacy or f & F_N != 0 or f & F_S1 != 0 and m == 0 or get8(d, V) == 0
+}
+# Between vectors and ordinary registers, and shifts by a number. 2 if it is none of these. k: prefix << 12 | map << 8 | opcode
+fn special(c, d, q, k) {
+    o = k & 0xff
+    s = 0
+    if k == 0x116e or k == 0x117e { s = 1 }
+    if k == 0x150 or k == 0x1150 or k == 0x11d7 { s = 2 }
+    if k == 0x11c4 or k == 0x1320 or k == 0x1322 { s = 3 }
+    if k == 0x11c5 or k > 0x1313 and k < 0x1318 { s = 4 }
+    if k == 0x212a or k == 0x312a { s = 5 }
+    if k == 0x212c or k == 0x312c or k == 0x212d or k == 0x312d { s = 6 }
+    if k > 0x1170 and k < 0x1174 { s = 7 }
+    if s == 0 { return 2 }
+    if s == 7 { q = q & 3 }
+    if (s == 1 or s == 3 or s == 4) and get8(d, L) { return 0 }
+    if s != 3 and s != 5 and s != 7 and get8(d, V) { return 0 }
+    if operands(c, d, q & 7) == 0 { return 0 }
+    if s == 3 or s == 4 or s == 7 { past(d, 1) }
+    g = get8(d, G)
+    r = get8(d, K)
+    m = get8(d, MEM)
+    if s == 1 { return m or o == 0x6e or r != 4 }
+    if s == 2 { return m == 0 and g != 4 }
+    if s == 4 { if o == 0xc5 { return m == 0 and g != 4 } return m or r != 4 }
+    if s == 6 { return g != 4 }
+    if s == 7 { return m == 0 and (g == 2 or g == 6 or o < 0x73 and g == 4 or o == 0x73 and (g == 3 or g == 7)) }
+    return 1
+}

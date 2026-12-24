@@ -1,0 +1,570 @@
+# Lines of Intel syntax become x86-64 machine code. `use asm`, then assemble(text) returns the code, or nil after a mistake;
+# then s[ERROR] says what and s[LINE] where. s = assembler(text).
+
+# Names and their numbers. Operand sizes: 8, 16, 32, 64 bits, 128 for xmm.
+data R64 = "rax\0rcx\0rdx\0rbx\0rsp\0rbp\0rsi\0rdi\0"
+data R32 = "eax\0ecx\0edx\0ebx\0esp\0ebp\0esi\0edi\0"
+data R16 = "ax\0cx\0dx\0bx\0sp\0bp\0si\0di\0"
+data R8 = "al\0cl\0dl\0bl\0spl\0bpl\0sil\0dil\0"
+data CONDS = "o\0no\0b\0ae\0e\0ne\0be\0a\0s\0ns\0p\0np\0l\0ge\0le\0g\0c\0nc\0z\0nz\0nae\0nb\0na\0nbe\0pe\0po\0nge\0nl\0ng\0nle\0"
+data CONDNO = 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 02 03 04 05 02 03 06 07 0a 0b 0c 0d 0e 0f
+# Each instruction: its name and a zero byte, its class, and a number of 4 bytes: opcode | map << 8 | prefix << 16 | digit << 24
+data NAMES = "add\0\x01" 00 00 00 00 "or\0\x01" 08 00 00 01 "adc\0\x01" 10 00 00 02 "sbb\0\x01" 18 00 00 03 "and\0\x01" 20 00 00 04
+  "sub\0\x01" 28 00 00 05 "xor\0\x01" 30 00 00 06 "cmp\0\x01" 38 00 00 07
+  "mov\0\x02" 88 00 00 00 "lea\0\x03" 8d 00 00 00 "test\0\x04" 84 00 00 00 "xchg\0\x05" 86 00 00 00
+  "not\0\x06" f6 00 00 02 "neg\0\x06" f6 00 00 03 "mul\0\x06" f6 00 00 04 "div\0\x06" f6 00 00 06 "inc\0\x06" fe 00 00 00 "dec\0\x06" fe 00 00 01
+  "imul\0\x07" af 01 00 00
+  "rol\0\x08" c0 00 00 00 "ror\0\x08" c0 00 00 01 "shl\0\x08" c0 00 00 04 "shr\0\x08" c0 00 00 05 "sar\0\x08" c0 00 00 07
+  "push\0\x09" 50 00 00 00 "pop\0\x09" 58 00 00 00 "bswap\0\x09" c8 01 00 00
+  "movzx\0\x0a" b6 01 00 00 "movsx\0\x0a" be 01 00 00 "movsxd\0\x0a" 63 00 00 00
+  "bsf\0\x0b" bc 01 00 00 "bsr\0\x0b" bd 01 00 00 "popcnt\0\x0b" b8 01 f3 00 "tzcnt\0\x0b" bc 01 f3 00 "lzcnt\0\x0b" bd 01 f3 00
+  "ret\0\x0c" c3 00 00 00 "nop\0\x0c" 90 00 00 00 "leave\0\x0c" c9 00 00 00 "cdq\0\x0c" 99 00 00 00 "cqo\0\x0c" 99 00 48 00 "cdqe\0\x0c" 98 00 48 00 "pause\0\x0c" 90 00 f3 00
+  "movsb\0\x0c" a4 00 00 00 "stosb\0\x0c" aa 00 00 00 "int3\0\x0c" cc 00 00 00 "syscall\0\x0c" 05 00 0f 00
+  "cmpxchg\0\x0d" b0 01 00 00 "xadd\0\x0d" c0 01 00 00
+  "movdqu\0\x0e" 6f 01 f3 7f "movdqa\0\x0e" 6f 01 66 7f "movups\0\x0e" 10 01 00 11 "movaps\0\x0e" 28 01 00 29
+  "pxor\0\x0e" ef 01 66 00 "pand\0\x0e" db 01 66 00 "por\0\x0e" eb 01 66 00 "pcmpeqb\0\x0e" 74 01 66 00 "paddd\0\x0e" fe 01 66 00 "paddq\0\x0e" d4 01 66 00
+  "addps\0\x0e" 58 01 00 00 "mulpd\0\x0e" 59 01 66 00 "pshufb\0\x0e" 00 02 66 00
+  "pmovmskb\0\x0f" d7 01 66 00 "movd\0\x10" 6e 01 66 00 "movq\0\x10" 6e 01 66 00
+  "lock\0\x11" f0 00 00 00 "rep\0\x11" f3 00 00 00 "call\0\x12" e8 00 00 00 "jmp\0\x13" eb 00 00 00
+
+# Parts of s
+const SRC = 0
+const OUT = 1       # code without jumps
+const VAL = 2       # numbers: see below
+const JUMPS = 3     # 16 bytes each: place in OUT u32, name start u32, name end u32, condition u8, kind u8 (0 jump, 1 call), 1 if long
+const LABELS = 4    # 16 bytes each: place in OUT u32, jumps before u32, name start u32, name end u32
+const ERROR = 5
+const LINE = 6
+const A = 7         # three operands
+const B = 8
+const C = 9
+const STARTS = 10   # where each instruction begins, u32: place in OUT, or 2^31 | number of the jump
+# In VAL
+const READ = 0        # reading
+const N = 8         # length of OUT
+const NJ = 16
+const NL = 24
+const NS = 32
+const END = 40      # of the line
+# An operand: kind 1 register, 2 memory, 3 number, 4 name, 0 none
+const KIND = 0
+const SIZE = 8
+const REG = 16
+const SECOND = 24
+const SCALE = 32
+const NUM = 40
+const LAST = 48     # end of a name
+
+fn assembler(t) {
+    s = list(11)
+    n = len(t)
+    s[SRC] = t
+    lines = count(t, '\n') + 1
+    s[OUT] = bytes(lines * 16 + n)
+    s[VAL] = bytes(64)
+    s[JUMPS] = bytes(lines * 16)
+    s[LABELS] = bytes(lines * 16)
+    s[STARTS] = bytes(lines * 4)
+    s[A] = bytes(56) s[B] = bytes(56) s[C] = bytes(56)
+    return s
+}
+# The code, or nil
+fn assemble(s) {
+    t = s[SRC]
+    at = 0
+    n = 0
+    while at < len(t) {
+        n += 1
+        e = find(t, '\n', at)
+        set8(s[VAL], END, least(e, at + find(t[at : e], '#', 0)))
+        set8(s[VAL], READ, at)
+        line(s)
+        if kind(s[ERROR]) == 2 { s[LINE] = n return nil }
+        at = e + 1
+    }
+    return link(s)
+}
+fn least(a, b) { if a < b { return a } return b }
+fn fail(s, why) { if kind(s[ERROR]) == 0 { s[ERROR] = why } return 0 }
+fn get(s, i) { return get8(s[VAL], i) }
+
+# ---- Reading a line
+
+fn peek(s) {
+    v = s[VAL]
+    at = get8(v, READ)
+    e = get8(v, END)
+    t = s[SRC]
+    while at < e { if t[at] > ' ' { set8(v, READ, at) return t[at] } at += 1 }
+    set8(v, READ, at)
+    return 0
+}
+fn is(s, c) {
+    if peek(s) != c { return 0 }
+    set8(s[VAL], READ, get(s, READ) + 1)
+    return 1
+}
+fn letter(c) { return c >= '0' and c <= '9' or c == '_' or c == '.' or (c | 32) >= 'a' and (c | 32) <= 'z' }
+fn word(s) {
+    peek(s)
+    at = get(s, READ)
+    e = at
+    t = s[SRC]
+    while e < get(s, END) { if letter(t[e]) == 0 { break } e += 1 }
+    set8(s[VAL], READ, e)
+    return t[at : e]
+}
+fn line(s) {
+    if peek(s) == 0 { return 0 }
+    w = word(s)
+    if len(w) == 0 { return fail(s, "expected an instruction") }
+    if is(s, ':') { label(s, len(w)) if peek(s) == 0 { return 0 } w = word(s) }
+    set8(s[A], KIND, 0) set8(s[B], KIND, 0) set8(s[C], KIND, 0)
+    i = entry(w)
+    if i < 0 { return conditional(s, w) }
+    c = NAMES[i]
+    q = get4(NAMES, i + 1)
+    if c == 0x11 {
+        # a prefix: the instruction follows
+        start(s) byte(s, q & 255)
+        w = word(s)
+        i = entry(w)
+        if i < 0 { return fail(s, "there is no such instruction") }
+        given(s)
+        return write(s, NAMES[i], get4(NAMES, i + 1))
+    }
+    if c > 0x11 { return jump(s, q & 255, 0, c == 0x12) }
+    given(s)
+    start(s)
+    return write(s, c, q)
+}
+# The place behind the name, or -1
+fn entry(w) {
+    i = 0
+    while i < len(NAMES) {
+        e = find(NAMES, 0, i)
+        if NAMES[i : e] == w { return e + 1 }
+        i = e + 6
+    }
+    return -1
+}
+fn start(s) { n = get(s, NS) set4(s[STARTS], n * 4, get(s, N)) set8(s[VAL], NS, n + 1) return 0 }
+fn label(s, n) {
+    k = get(s, NL)
+    at = get(s, READ) - 1
+    l = s[LABELS]
+    t = s[SRC]
+    name = t[at - n : at]
+    if labelled(s, name) >= 0 { return fail(s, "this name is there twice") }
+    set4(l, k * 16, get(s, N)) set4(l, k * 16 + 4, get(s, NJ)) set4(l, k * 16 + 8, at - n) set4(l, k * 16 + 12, at)
+    set8(s[VAL], NL, k + 1)
+    return 0
+}
+fn labelled(s, name) {
+    l = s[LABELS]
+    t = s[SRC]
+    for i in 0 .. get(s, NL) { if t[get4(l, i * 16 + 8) : get4(l, i * 16 + 12)] == name { return i } }
+    return -1
+}
+fn jump(s, o, cc, call) {
+    peek(s)
+    a = get(s, READ)
+    w = word(s)
+    if len(w) == 0 or peek(s) != 0 { return fail(s, "expected a name to jump to") }
+    k = get(s, NJ)
+    j = s[JUMPS]
+    set4(j, k * 16, get(s, N)) set4(j, k * 16 + 4, a) set4(j, k * 16 + 8, a + len(w))
+    j[k * 16 + 12] = o + cc
+    j[k * 16 + 13] = call
+    j[k * 16 + 14] = call
+    set8(s[VAL], NJ, k + 1)
+    n = get(s, NS)
+    set4(s[STARTS], n * 4, 1 << 31 | k)
+    set8(s[VAL], NS, n + 1)
+    return 0
+}
+# jcc, setcc, cmovcc
+fn conditional(s, w) {
+    n = 0
+    if w[0] == 'j' { n = 1 }
+    if len(w) > 3 { if w[0 : 3] == "set" { n = 3 } }
+    if len(w) > 4 { if w[0 : 4] == "cmov" { n = 4 } }
+    c = -1
+    if n > 0 and len(w) > n { c = nth(CONDS, w[n : len(w)]) }
+    if c < 0 { return fail(s, "there is no such instruction") }
+    c = CONDNO[c]
+    if n == 1 { return jump(s, 0x70, c, 0) }
+    given(s)
+    start(s)
+    if n == 3 { return rm(s, 0x190 | c, 0, s[A]) }
+    return pair(s, 0x140 | c)
+}
+# Which of these texts is it, or -1
+fn nth(d, w) {
+    i = 0
+    n = 0
+    while i < len(d) { e = find(d, 0, i) if d[i : e] == w { return n } i = e + 1 n += 1 }
+    return -1
+}
+fn given(s) {
+    if peek(s) == 0 { return 0 }
+    operand(s, s[A])
+    if is(s, ',') { operand(s, s[B]) if is(s, ',') { operand(s, s[C]) } }
+    if peek(s) != 0 { fail(s, "something here is too much") }
+    return 0
+}
+fn operand(s, o) {
+    c = peek(s)
+    set8(o, SIZE, 0)
+    if c == '[' { return memory(s, o) }
+    if c == '-' or c >= '0' and c <= '9' { set8(o, KIND, 3) set8(o, NUM, number_(s)) return 0 }
+    w = word(s)
+    if register(o, w) { set8(o, KIND, 1) return 0 }
+    k = nth("byte\0word\0dword\0qword\0xmmword\0", w)
+    if k < 0 { return fail(s, "this is no operand") }
+    if word(s) != "ptr" { return fail(s, "expected ptr") }
+    if peek(s) != '[' { return fail(s, "expected [") }
+    memory(s, o)
+    set8(o, SIZE, 8 << k)
+    return 0
+}
+fn number_(s) {
+    minus = is(s, '-')
+    w = word(s)
+    v = 0
+    if len(w) == 0 { return fail(s, "expected a number") }
+    if len(w) > 2 { if w[0 : 2] == "0x" {
+        for i in 2 .. len(w) { d = digit(w[i]) if d < 0 { return fail(s, "expected a number") } v = v << 4 | d }
+        if minus { return 0 - v }
+        return v
+    } }
+    for i in 0 .. len(w) { d = digit(w[i]) if d < 0 or d > 9 { return fail(s, "expected a number") } v = v * 10 + d }
+    if minus { return 0 - v }
+    return v
+}
+fn digit(c) { if c >= '0' and c <= '9' { return c - '0' } c = c | 32 if c >= 'a' and c <= 'f' { return c - 87 } return -1 }
+fn register(o, w) {
+    n = nth(R64, w)
+    size = 64
+    if n < 0 { n = nth(R32, w) size = 32 }
+    if n < 0 { n = nth(R16, w) size = 16 }
+    if n < 0 { n = nth(R8, w) size = 8 }
+    if n < 0 {
+        # r8 to r15, with d, w or b behind it, and xmm0 to xmm15
+        k = len(w)
+        if k < 2 { return 0 }
+        i = 1
+        size = 64
+        if k > 3 { if w[0 : 3] == "xmm" { i = 3 size = 128 } }
+        if i == 1 and w[0] != 'r' { return 0 }
+        if i == 1 {
+            c = w[k - 1]
+            if c == 'd' { size = 32 } if c == 'w' { size = 16 } if c == 'b' { size = 8 }
+            if size < 64 { k -= 1 }
+        }
+        n = number(w[i : k])
+        if decimal(n) != w[i : k] or n > 15 or i == 1 and n < 8 { return 0 }
+    }
+    set8(o, REG, n)
+    set8(o, SIZE, size)
+    return 1
+}
+fn memory(s, o) {
+    is(s, '[')
+    set8(o, KIND, 2) set8(o, REG, -1) set8(o, SECOND, -1) set8(o, SCALE, 1) set8(o, NUM, 0)
+    minus = 0
+    loop {
+        c = peek(s)
+        if c >= '0' and c <= '9' { v = number_(s) if minus { v = 0 - v } set8(o, NUM, get8(o, NUM) + v) }
+        else { if minus or term(s, o) == 0 { return fail(s, "this is no address") } }
+        minus = 0
+        if is(s, ']') { return 0 }
+        if is(s, '+') == 0 { minus = is(s, '-') if minus == 0 { return fail(s, "expected ]") } }
+    }
+}
+fn term(s, o) {
+    r = s[C]
+    if register(r, word(s)) == 0 { return 0 }
+    n = get8(r, REG)
+    if get8(r, SIZE) != 64 { return 0 }
+    k = 0
+    if is(s, '*') { k = number_(s) }
+    if k == 0 and get8(o, REG) < 0 { set8(o, REG, n) return 1 }
+    if get8(o, SECOND) >= 0 or n == 4 { return 0 }
+    set8(o, SECOND, n)
+    if k == 0 { k = 1 }
+    set8(o, SCALE, k)
+    return k == 1 or k == 2 or k == 4 or k == 8
+}
+
+# ---- Writing
+
+fn byte(s, b) { v = s[VAL] n = get8(v, N) s[OUT][n] = b set8(v, N, n + 1) return 0 }
+fn wide(s, v, n) {
+    at = get(s, N)
+    o = s[OUT]
+    if n == 1 { o[at] = v & 255 } else if n == 2 { set2(o, at, v & 0xffff) } else if n == 4 { set4(o, at, v & 0xffffffff) } else { set8(o, at, v) }
+    set8(s[VAL], N, at + n)
+    return 0
+}
+fn fits(v, n) { return v >= -(1 << n - 1) and v < 1 << n - 1 }
+# q: opcode | map << 8 | prefix << 16 | size of the operands << 24 | 1 << 32 if register r is one of spl, bpl, sil, dil
+fn rm(s, q, r, m) {
+    size = q >> 24 & 255
+    if get8(m, KIND) == 0 or get8(m, KIND) > 2 { return fail(s, "these operands do not go with it") }
+    if size == 16 { byte(s, 0x66) }
+    if q >> 16 & 255 != 0 { byte(s, q >> 16 & 255) }
+    b = get8(m, REG)
+    i = -1
+    rex = (size == 64) << 3 | (r >> 3) << 2
+    if get8(m, KIND) == 2 { i = get8(m, SECOND) if i > 7 { rex = rex | 2 } }
+    else if get8(m, SIZE) == 8 and b > 3 { rex = rex | 0x40 }
+    if b > 7 { rex = rex | 1 }
+    if rex != 0 or q >> 32 != 0 { byte(s, rex | 0x40) }
+    k = q >> 8 & 15
+    if k > 0 { byte(s, 0x0f) if k == 2 { byte(s, 0x38) } }
+    byte(s, q & 255)
+    r = (r & 7) << 3
+    if get8(m, KIND) == 1 { return byte(s, 0xc0 | r | b & 7) }
+    return address(s, r, m)
+}
+fn address(s, r, m) {
+    b = get8(m, REG)
+    i = get8(m, SECOND)
+    d = get8(m, NUM)
+    if fits(d, 32) == 0 { return fail(s, "this distance is too large") }
+    if b < 0 {
+        # without a base: 32 bits of distance
+        if i < 0 { i = 4 }
+        byte(s, r | 4)
+        byte(s, scale(m) | (i & 7) << 3 | 5)
+        return wide(s, d, 4)
+    }
+    mod = 0x80
+    if fits(d, 8) { mod = 0x40 }
+    if d == 0 and b & 7 != 5 { mod = 0 }
+    if i < 0 and b & 7 != 4 { byte(s, mod | r | b & 7) }
+    else { if i < 0 { i = 4 } byte(s, mod | r | 4) byte(s, scale(m) | (i & 7) << 3 | b & 7) }
+    if mod == 0x40 { return wide(s, d, 1) }
+    if mod == 0x80 { return wide(s, d, 4) }
+    return 0
+}
+fn scale(m) { k = get8(m, SCALE) return (k > 1) + (k > 2) + (k > 4) << 6 }
+# The size both operands agree on, or 0 after a mistake
+fn size(s) {
+    a = get8(s[A], SIZE)
+    b = 0
+    if get8(s[B], KIND) == 1 or get8(s[B], KIND) == 2 { b = get8(s[B], SIZE) }
+    if a == 0 { a = b }
+    if a == 0 { fail(s, "what size? Say for example dword ptr") return 0 }
+    if b != 0 and a != b { fail(s, "the sizes differ") return 0 }
+    return a
+}
+# Is register o one that needs a prefix to be named?
+fn odd(o) { return (get8(o, KIND) == 1 and get8(o, SIZE) == 8 and get8(o, REG) > 3) << 32 }
+# An opcode whose lowest bit says 8 bits or more, with this size
+fn sized(q, n) { if n > 8 { q = q | 1 } return q | n << 24 }
+# A register and an operand of the same size, 0f opcodes
+fn pair(s, q) {
+    n = size(s)
+    if get8(s[A], KIND) != 1 { return fail(s, "expected a register first") }
+    return rm(s, q | n << 24, get8(s[A], REG), s[B])
+}
+fn write(s, c, q) {
+    if kind(s[ERROR]) == 2 { return 0 }
+    a = s[A]
+    b = s[B]
+    digit_ = q >> 24
+    q = q & 0xffffff
+    if c == 12 { if q >> 16 != 0 { byte(s, q >> 16) } return byte(s, q & 255) }
+    if c == 14 or c == 15 or c == 16 { return sse(s, c, q, digit_) }
+    ka = get8(a, KIND)
+    kb = get8(b, KIND)
+    if ka == 0 or ka > 2 { return fail(s, "these operands do not go with it") }
+    if c == 9 {
+        r = get8(a, REG)
+        n = get8(a, SIZE)
+        if ka != 1 or n != 64 and (q >> 8 == 0 or n != 32) { return fail(s, "these operands do not go with it") }
+        x = (n == 64 and q >> 8 != 0) << 3 | r >> 3
+        if x != 0 { byte(s, 0x40 | x) }
+        if q >> 8 != 0 { byte(s, 0x0f) }
+        return byte(s, q & 255 | r & 7)
+    }
+    if c == 10 { return extend(s, q) }
+    n = get8(a, SIZE)
+    # the number of places to shift by has a size of its own
+    if c != 8 { n = size(s) }
+    if n == 0 { return fail(s, "what size? Say for example dword ptr") }
+    if c == 1 or c == 2 or c == 4 { return usual(s, c, q | digit_ << 24, n) }
+    if c == 5 or c == 13 {
+        if kb != 1 { return fail(s, "expected a register") }
+        if c == 5 and ka == 1 and n > 8 and get8(a, REG) * get8(b, REG) == 0 {
+            # one of them is rax
+            r = get8(a, REG) + get8(b, REG)
+            if n == 16 { byte(s, 0x66) }
+            if n == 64 or r > 7 { byte(s, 0x40 | (n == 64) << 3 | r >> 3) }
+            return byte(s, 0x90 | r & 7)
+        }
+        return rm(s, sized(q, n) | odd(b), get8(b, REG), a)
+    }
+    if c == 6 { return rm(s, sized(q, n), digit_, a) }
+    if c == 7 { return multiply(s, q, n) }
+    if c == 8 {
+        if kb == 1 { if get8(b, REG) != 1 or get8(b, SIZE) != 8 { return fail(s, "expected cl or a number") } return rm(s, sized(0xd2, get8(a, SIZE)), digit_, a) }
+        if get8(b, NUM) == 1 { return rm(s, sized(0xd0, n), digit_, a) }
+        rm(s, sized(q, n), digit_, a)
+        return wide(s, get8(b, NUM), 1)
+    }
+    # lea, bsf and their kind
+    if c == 3 and kb != 2 { return fail(s, "expected an address") }
+    return pair(s, q)
+}
+# add to cmp, mov, test
+fn usual(s, c, q, n) {
+    a = s[A]
+    b = s[B]
+    if get8(b, KIND) == 1 { return rm(s, sized(q & 0xffffff, n) | odd(b), get8(b, REG), a) }
+    if get8(b, KIND) == 2 {
+        if get8(a, KIND) != 1 { return fail(s, "only one operand can be memory") }
+        # test has only one order
+        return rm(s, sized(q & 0xffffff | (c != 4) << 1, n) | odd(a), get8(a, REG), b)
+    }
+    if get8(b, KIND) != 3 { return fail(s, "a second operand is missing") }
+    v = get8(b, NUM)
+    r = get8(a, REG)
+    reg = get8(a, KIND) == 1
+    w = n
+    if w > 32 { w = 32 }
+    if fits(v, w) == 0 and (n == 64 or v < 0 or v >> n != 0) and (c != 2 or n < 64 or reg == 0) { return fail(s, "this number is too large") }
+    if c == 2 {
+        if reg and (n < 64 or fits(v, 32) == 0) {
+            if n == 16 { byte(s, 0x66) }
+            x = (n == 64) << 3 | r >> 3
+            if x != 0 or n == 8 and r > 3 { byte(s, 0x40 | x) }
+            byte(s, 0xb0 | (n > 8) << 3 | r & 7)
+            return wide(s, v, n >> 3)
+        }
+        rm(s, sized(0xc6, n), 0, a)
+        return wide(s, v, w >> 3)
+    }
+    # a number that has the same meaning as a short one
+    if n < 64 { v = v << 64 - n v = sar(v, 64 - n) }
+    if c == 1 and n > 8 and fits(v, 8) { rm(s, 0x83 | n << 24, q >> 24, a) return wide(s, v, 1) }
+    if reg and r == 0 {
+        if n == 16 { byte(s, 0x66) }
+        if n == 64 { byte(s, 0x48) }
+        if c == 1 { byte(s, q & 255 | 4 | (n > 8)) } else { byte(s, 0xa8 | (n > 8)) }
+        return wide(s, v, w >> 3)
+    }
+    if c == 1 { rm(s, sized(0x80, n), q >> 24, a) } else { rm(s, sized(0xf6, n), 0, a) }
+    return wide(s, v, w >> 3)
+}
+fn multiply(s, q, n) {
+    a = s[A]
+    b = s[B]
+    c = s[C]
+    if get8(b, KIND) == 0 { return rm(s, sized(0xf6, n), 5, a) }
+    if n < 16 { return fail(s, "these operands do not go with it") }
+    if get8(b, KIND) == 3 { c = b b = a }
+    if get8(c, KIND) != 3 { return pair(s, q) }
+    v = get8(c, NUM)
+    if fits(v, 8) { rm(s, 0x6b | n << 24, get8(a, REG), b) return wide(s, v, 1) }
+    if fits(v, 32) == 0 { return fail(s, "this number is too large") }
+    rm(s, 0x69 | n << 24, get8(a, REG), b)
+    if n == 16 { return wide(s, v, 2) }
+    return wide(s, v, 4)
+}
+fn extend(s, q) {
+    a = s[A]
+    b = s[B]
+    n = get8(b, SIZE)
+    if n == 0 { return fail(s, "what size? Say for example byte ptr") }
+    if q == 0x63 { if n != 32 { return fail(s, "expected 32 bits") } }
+    else { if n > 16 { return fail(s, "expected 8 or 16 bits") } if n == 16 { q = q | 1 } }
+    return rm(s, q | get8(a, SIZE) << 24, get8(a, REG), b)
+}
+fn sse(s, c, q, store) {
+    a = s[A]
+    b = s[B]
+    if c == 15 { return rm(s, q, get8(a, REG), b) }
+    if c == 16 {
+        # between xmm and an ordinary register or memory
+        if get8(a, SIZE) == 128 { return rm(s, q | (get8(b, SIZE) & 64) << 24, get8(a, REG), b) }
+        return rm(s, q | 0x10 | (get8(a, SIZE) & 64) << 24, get8(b, REG), a)
+    }
+    if get8(a, KIND) == 2 {
+        if store == 0 { return fail(s, "this cannot write to memory") }
+        return rm(s, q & 0xffff00 | store, get8(b, REG), a)
+    }
+    return rm(s, q, get8(a, REG), b)
+}
+
+# ---- Jumps get the short form if they reach, and the code its last places
+
+fn link(s) {
+    j = s[JUMPS]
+    n = get(s, NJ)
+    # where each jump starts, and from the last one on the end
+    p = bytes(n * 8 + 8)
+    to = bytes(n * 4)
+    t = s[SRC]
+    for i in 0 .. n {
+        k = labelled(s, t[get4(j, i * 16 + 4) : get4(j, i * 16 + 8)])
+        if k < 0 { s[ERROR] = "nothing has the name a jump goes to" s[LINE] = count(t[0 : get4(j, i * 16 + 4)], '\n') + 1 return nil }
+        set4(to, i * 4, k)
+    }
+    loop {
+        settle(s, p)
+        more = 0
+        for i in 0 .. n { if j[i * 16 + 14] == 0 { if fits(far(s, p, i, to), 8) == 0 { j[i * 16 + 14] = 1 more = 1 } } }
+        if more == 0 { break }
+    }
+    c = bytes(get(s, N) + get8(p, n * 8))
+    done = 0
+    for i in 0 .. n {
+        at = get4(j, i * 16)
+        paste(c, done + get8(p, i * 8), s[OUT][done : at])
+        done = at
+        at += get8(p, i * 8)
+        d = far(s, p, i, to)
+        o = j[i * 16 + 12]
+        if j[i * 16 + 14] == 0 { c[at] = o c[at + 1] = d & 255 continue }
+        if o < 0x80 { c[at] = 0x0f at += 1 o += 0x10 }
+        if o == 0xeb { o = 0xe9 }
+        c[at] = o
+        set4(c, at + 1, d & 0xffffffff)
+    }
+    paste(c, done + get8(p, n * 8), s[OUT][done : get(s, N)])
+    set_starts(s, p)
+    return c
+}
+fn long(j, i) { if j[i * 16 + 14] == 0 { return 2 } if j[i * 16 + 12] < 0x80 { return 6 } return 5 }
+# p: how much the jumps before each one take
+fn settle(s, p) {
+    j = s[JUMPS]
+    n = get(s, NJ)
+    sum = 0
+    for i in 0 .. n { set8(p, i * 8, sum) sum += long(j, i) }
+    set8(p, n * 8, sum)
+    return 0
+}
+fn far(s, p, i, to) {
+    l = s[LABELS]
+    j = s[JUMPS]
+    k = get4(to, i * 4) * 16
+    return get4(l, k) + get8(p, get4(l, k + 4) * 8) - get4(j, i * 16) - get8(p, i * 8) - long(j, i)
+}
+# The places of the instructions in the finished code
+fn set_starts(s, p) {
+    q = s[STARTS]
+    j = s[JUMPS]
+    k = 0
+    n = get(s, NJ)
+    for i in 0 .. get(s, NS) {
+        v = get4(q, i * 4)
+        if v >> 31 != 0 { k = (v & 0x7fffffff) + 1 v = get4(j, k * 16 - 16) + get8(p, k * 8 - 8) }
+        else { v += get8(p, k * 8) }
+        set4(q, i * 4, v)
+    }
+    return 0
+}

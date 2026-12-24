@@ -1,0 +1,12 @@
+fn largest(a: read i32[n], n) -> i64 needs n >= 1
+    z = 0
+    best: i64 = a[z]
+    i = 1
+  link more
+    if i >= n -> done
+    y: i64 = a[i]
+    best = y if best < y else best
+    i = i + 1
+    -> more
+  link done
+    return best

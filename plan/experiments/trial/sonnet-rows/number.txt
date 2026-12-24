@@ -1,0 +1,22 @@
+fn number(a: read u8[n], n, out: write u64[1]) -> size gives result <= n
+    i = 0
+    v = 0
+    ten = 10
+  link more
+    if i >= n -> done
+    c = a[i]
+    if c < 48 -> done
+    if c > 57 -> done
+    c -= 48
+    lo hi = v * ten
+    if hi != 0 -> fail
+    v = lo + c
+    if v < lo -> fail
+    i += 1
+    -> more
+  link done
+    out[0] = v
+    return i
+  link fail
+    z = 0
+    return z

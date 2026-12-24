@@ -1,0 +1,148 @@
+# Six functions, written in rows. One text for both processors.
+fn clear(a: write u32[n], n)
+    i = 0
+  link more
+    if i == n -> done
+    a[i] = 0
+    i += 1
+    -> more
+  link done
+    return
+
+fn sum(a: read u32[n], n) -> u64 
+    zero = 0
+    s = 0
+    if n < 8 -> rest
+    t: u64x2 = 0
+    u: u64x2 = 0
+    end = n - 8
+    i = 0
+  link eight
+    v: u32x4 = a[i]
+    w: u32x4 = a[i + 4]
+    p: u64x2 = low v
+    q: u64x2 = high v
+    t += p
+    u += q
+    p = low w
+    q = high w
+    t += p
+    u += q
+    i += 8
+    if i <= end -> eight
+    t += u
+    s = total t
+    zero = i
+  link rest
+    if zero >= n -> done
+    x = a[zero]
+    s += x
+    zero += 1
+    -> rest
+  link done
+    return s
+
+fn find(a: read u8[n], n, x: u8) -> size gives result <= n
+    i = 0
+    if n < 16 -> bytes
+    k: u8x16 = splat x
+    end = n - 16
+  link blocks
+    v: u8x16 = a[i]
+    v = v == k
+    if any v -> here
+    i += 16
+    if i <= end -> blocks
+    if i == n -> none
+    v = a[end]
+    v = v == k
+    if none v -> none
+    i = end
+  link here
+    j = first v
+    i += j
+    return i
+  link bytes
+    if i == n -> none
+    y = a[i]
+    if y == x -> found
+    i += 1
+    -> bytes
+  link found
+    return i
+  link none
+    return n
+
+fn count(a: read u8[n], n, x: u8) -> size
+    c = 0
+    i = 0
+    if n < 16 -> rest
+    k: u8x16 = splat x
+    end = n - 16
+    s: u64x2 = 0
+  link blocks
+    v: u8x16 = a[i]
+    v = v == k
+    one: u8x16 = 0
+    one -= v
+    r = total one
+    c += r
+    i += 16
+    if i <= end -> blocks
+  link rest
+    if i >= n -> done
+    y = a[i]
+    d = c + 1
+    c = d if y == x else c
+    i += 1
+    -> rest
+  link done
+    return c
+
+fn below(a: read u32[n], n, x: u32) -> size gives result <= n
+    at = 0
+    left = n
+  link half
+    if left == 0 -> done
+    h = left >> 1
+    m = at + h
+    y = a[m]
+    m += 1
+    left -= h
+    left -= 1
+    if y < x -> right
+    left = h
+    -> half
+  link right
+    at = m
+    -> half
+  link done
+    return at
+
+fn digits(v: u64, out: write u8[20]) -> size gives result <= 20
+    tenth = 0xcccccccccccccccd
+    k = 1
+    t = v
+  link long
+    if t < 10 -> known
+    if k == 20 -> known
+    t = top t * tenth
+    t = t >> 3
+    k += 1
+    -> long
+  link known
+    i = k
+  link write
+    if i == 0 -> done
+    i -= 1
+    q = top v * tenth
+    q = q >> 3
+    e = q * 10
+    r = v - e
+    r += 48
+    c: u8 = r
+    out[i] = c
+    v = q
+    -> write
+  link done
+    return k

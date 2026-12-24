@@ -1,0 +1,14 @@
+fn reverse(a: write u32[n], n)
+    i = 0
+    j = n
+  link more
+    if i >= j -> done
+    j = j - 1
+    x = a[i]
+    y = a[j]
+    a[i] = y
+    a[j] = x
+    i = i + 1
+    -> more
+  link done
+    return

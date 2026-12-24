@@ -1,0 +1,85 @@
+# The heart of the checker: does the goal follow from these facts?
+# A sum takes 24 words: how many parts, then for each part a name and the number that multiplies it (2 words, the low half first).
+# The number that stands alone is a part with name 256.
+# reason: the goal's place and how often, then up to 8 times a fact's place and how often. how often 0: not used.
+# acc: 2 words for each name, all 0 before and after. Gives 1 if  mu * goal - facts  has no names left and is above -mu.
+fn holds(sums: read u64[6144], acc: write u64[514], reason: read u64[18]) -> u64 
+    i = 0
+  link each
+    b = reason[i]
+    times = reason[i + 1]
+    if times == 0 -> next
+    if b > 255 -> no
+    if times >= 0x40000000 -> no
+    b = b * 24
+    end = sums[b]
+    if end > 7 -> no
+    end = end * 3
+    end += b
+  link term
+    if b >= end -> next
+    x = sums[b + 1]
+    if x > 256 -> no
+    lo = sums[b + 2]
+    hi = sums[b + 3]
+    b += 3
+    p q = lo * times
+    lo = hi * times
+    q += lo
+    # Small enough that the product is exact and below 2^126: the upper half between -2^32 and 2^32
+    lo = 0x100000000
+    hi += lo
+    lo += lo
+    if hi >= lo -> no
+    x += x
+    lo = acc[x]
+    hi = acc[x + 1]
+    if i == 0 -> goal
+    lo hi -= p q
+    -> put
+  link goal
+    lo hi += p q
+  link put
+    # The total stays between -2^126 and 2^126, or is refused. So the next step cannot wrap either.
+    p = 0x4000000000000000
+    p += hi
+    p = p >> 63
+    if p != 0 -> no
+    acc[x] = lo
+    acc[x + 1] = hi
+    -> term
+  link next
+    i += 2
+    if i < 18 -> each
+    # The rest has to be above -mu.
+    lo = acc[512]
+    hi = acc[513]
+    p = reason[1]
+    q = 0
+    lo hi += p q
+    q = hi >> 63
+    lo = lo | hi
+    if q != 0 -> no
+    if lo == 0 -> no
+    end = 0
+    -> clean
+  link no
+    end = 1
+  link clean
+    acc[512] = 0
+    acc[513] = 0
+    # No name may be left.
+    i = 0
+  link sweep
+    lo = acc[i]
+    end = end | lo
+    lo = acc[i + 1]
+    end = end | lo
+    acc[i] = 0
+    acc[i + 1] = 0
+    i += 2
+    if i < 512 -> sweep
+    lo = 1
+    hi = 0
+    lo = lo if end == 0 else hi
+    return lo

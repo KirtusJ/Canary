@@ -1,0 +1,72 @@
+# Experiment: is a plan of memory and workers safe? Compared with a simulation that marks every byte at every step.
+# pool: place, size, from step, until step.  use: step, worker, pool, from, length, how (0 read, 1 write, 2 shared)
+const MEM = 24 const STEPS = 4 const LANES = 3 const PW = 4 const UW = 6
+fn main(count_) {
+    r = bytes(8) set8(r, 0, 88172645463325)
+    p = bytes(PW * 5 * 8) u = bytes(UW * 7 * 8)
+    yes = 0 no = 0 bad = 0
+    for i in 0 .. number(count_) {
+        np = 1 + rnd(r, 4) nu = rnd(r, 6)
+        make(p, u, r, np << 8 | nu)
+        a = check(p, u, np, nu)
+        b = simulate(p, u, np, nu)
+        if a != b { bad += 1 }
+        if a { yes += 1 } else { no += 1 }
+    }
+    put(decimal(yes), " plans safe, ", decimal(no), " not, ", decimal(bad), " judged differently by the simulation\n")
+    return bad > 0
+}
+fn rnd(r, n) { x = get8(r, 0) x = x ^ x << 13 x = x ^ x >> 7 x = x ^ x << 17 set8(r, 0, x) return (x >> 5) % n }
+fn at(t, i) { return get8(t, i * 8) }
+fn make(p, u, r, n) {
+    np = n >> 8 nu = n & 255
+    for i in 0 .. np { q = i * PW * 8 z = 1 + rnd(r, 8) set8(p, q, rnd(r, MEM - z + 1)) set8(p, q + 8, z) f = rnd(r, STEPS) set8(p, q + 16, f) set8(p, q + 24, f + 1 + rnd(r, STEPS - f)) }
+    for i in 0 .. nu { q = i * UW * 8 k = rnd(r, np) z = at(p, k * PW + 1) f = rnd(r, z) set8(u, q, at(p, k * PW + 2) + rnd(r, 2) * rnd(r, 3)) set8(u, q + 8, rnd(r, LANES)) set8(u, q + 16, k) set8(u, q + 24, f) set8(u, q + 32, 1 + rnd(r, z - f + rnd(r, 2) * rnd(r, 2))) set8(u, q + 40, rnd(r, 3)) }
+}
+# ---- the rule: boxes
+fn meet(a, b, c, d) { return a < d and c < b }
+fn check(p, u, np, nu) {
+    for i in 0 .. np { for j in 0 .. i { if clash(p, i * PW, j * PW) { return 0 } } }
+    for i in 0 .. nu { if not inside(p, u, i * UW) { return 0 } for j in 0 .. i { if race(p, u, i * UW, j * UW) { return 0 } } }
+    return 1
+}
+# Two pools may share a place only if their lives do not touch.
+fn clash(p, i, j) { return meet(at(p, i), at(p, i) + at(p, i + 1), at(p, j), at(p, j) + at(p, j + 1)) and meet(at(p, i + 2), at(p, i + 3), at(p, j + 2), at(p, j + 3)) }
+# A use lies in its pool and in its life.
+fn inside(p, u, i) { k = at(u, i + 2) * PW s = at(u, i) return at(u, i + 3) + at(u, i + 4) <= at(p, k + 1) and s >= at(p, k + 2) and s < at(p, k + 3) }
+# Two workers in the same step: both read, or both use shared cells, or they do not meet.
+fn race(p, u, i, j) {
+    if at(u, i) != at(u, j) or at(u, i + 1) == at(u, j + 1) { return 0 }
+    if at(u, i + 5) == at(u, j + 5) and at(u, i + 5) != 1 { return 0 }
+    a = at(p, at(u, i + 2) * PW) + at(u, i + 3) b = at(p, at(u, j + 2) * PW) + at(u, j + 3)
+    return meet(a, a + at(u, i + 4), b, b + at(u, j + 4))
+}
+# ---- the judge: marks bytes
+fn simulate(p, u, np, nu) {
+    own = bytes(MEM * STEPS)
+    for i in 0 .. np { for s in at(p, i * PW + 2) .. at(p, i * PW + 3) { for b in at(p, i * PW) .. at(p, i * PW) + at(p, i * PW + 1) { if own[s * MEM + b] != 0 { return 0 } own[s * MEM + b] = i + 1 } } }
+    # For each byte and step: who read, who wrote, who used it as a shared cell, a bit for each worker
+    m = bytes(MEM * STEPS * 3)
+    for i in 0 .. nu { if not mark(p, u, i * UW, list2(own, m)) { return 0 } }
+    for c in 0 .. MEM * STEPS {
+        rd = m[c * 3] wr = m[c * 3 + 1] sh = m[c * 3 + 2]
+        all = rd | wr | sh
+        for w in 0 .. LANES { me = 1 << w
+            if wr & me and (all & 7 - me) != 0 { return 0 }
+            if sh & me and ((rd | wr) & 7 - me) != 0 { return 0 } }
+    }
+    return 1
+}
+fn list2(a, b) { l = list(2) l[0] = a l[1] = b return l }
+fn mark(p, u, i, l) {
+    s = at(u, i) if s >= STEPS { return 0 }
+    k = at(u, i + 2) own = l[0] m = l[1]
+    for b in at(u, i + 3) .. at(u, i + 3) + at(u, i + 4) {
+        if b >= at(p, k * PW + 1) { return 0 }
+        c = s * MEM + at(p, k * PW) + b
+        if own[c] != k + 1 { return 0 }
+        j = c * 3 + at(u, i + 5)
+        m[j] = m[j] | 1 << at(u, i + 1)
+    }
+    return 1
+}

@@ -1,0 +1,21 @@
+fn sum8(a: read u8[n], n) -> u64
+    s = 0
+    i = 0
+    zero: u8x16 = 0
+    acc: u64x2 = 0
+  link wide
+    r = n - i
+    if r < 16 -> tail
+    v: u8x16 = a[i]
+    t = total v
+    s += t
+    i += 16
+    -> wide
+  link tail
+    if i >= n -> done
+    c = a[i]
+    s += c
+    i += 1
+    -> tail
+  link done
+    return s

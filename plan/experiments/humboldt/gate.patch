@@ -1,0 +1,176 @@
+--- /home/claude/now/Humboldt/src/gate.s	2026-12-23 03:54:48.962906040 +0000
++++ /home/claude/agents/humboldt-gaps/gate-proto/src/gate.s	2026-12-24 04:57:56.781949417 +0000
+@@ -388,6 +388,11 @@
+     ret
+ fault:
+     cld
++    # A checked function keeps the place of the cell somewhere else.
++    mov   rax, [rip + WITHIN]
++    test  rax, rax
++    cmovnz r15, rax
++    mov   qword ptr [rip + WITHIN], 0
+ .ifdef WINDOWS
+     movabs rdi, PAGE
+     mov   rsp, [r15 + rdi + SAVED]
+@@ -895,12 +900,160 @@
+ 2:  xor   eax, eax
+     ret
+ 
++# 5: for the command one of its arguments, for others a function that Canary has checked: its number, and up to three
++# values. No copy is made: the function works on the bytes of the program.
++fifth:
++    movabs rcx, PAGE
++    cmp   dword ptr [r15 + rcx + DIRS], -100
++    je    argument
++    cmp   byte ptr [rbp + 128], 1
++    jne   refuse
++    mov   rax, [rbp]
++    cmp   rax, OFFSET (CHECKEDEND - CHECKED) / 32
++    jae   refuse
++    shl   eax, 5
++    lea   rbx, [rip + CHECKED]
++    add   rbx, rax
++    sub   rsp, 48
++    mov   r9, rsp                       # where the arguments of the function go
++    lea   r8, [rbx + 8]
++    movzx r12d, byte ptr [rbx + 6]
++    xor   r10d, r10d                    # bytes it is lent
++1:  movzx edi, byte ptr [r8 + 1]
++    movzx r11d, byte ptr [r8 + 2]
++    cmp   byte ptr [r8], 1
++    jne   2f
++    cmp   byte ptr [rbp + rdi + 128], 1
++    jne   refuse
++    mov   rax, [rbp + rdi*8]
++    jmp   8f
++2:  call  bytes                         # rsi, ecx
++    cmp   byte ptr [r8], 4
++    je    5f
++    test  esi, r11d                     # aligned as the contract says
++    jnz   refuse
++    add   r10, rcx
++    cmp   byte ptr [r8], 3
++    jne   4f
++    # Written: an object the program could change itself, and nothing else of the call lies there
++    mov   eax, [rbp + rdi*8]
++    cmp   eax, HEAP
++    jb    7f
++    lea   r11, [rax + rcx]
++    mov   edx, [r15]
++    cmp   r11, rdx
++    ja    refuse
++    mov   edx, 3
++3:  cmp   edx, edi
++    je    6f
++    cmp   byte ptr [rbp + rdx + 128], 2
++    jne   6f
++    push  rcx
++    mov   ecx, [rbp + rdx*8]
++    cmp   rcx, r11
++    jae   9f
++    push  rsi
++    mov   esi, [rbp + rdx*8 + 4]
++    add   rsi, rcx
++    cmp   rax, rsi
++    pop   rsi
++    jb    refuse
++9:  pop   rcx
++6:  dec   edx
++    jnz   3b
++4:  mov   rax, rsi
++    # As long as another one, if the contract says so
++    movzx edx, byte ptr [r8 + 3]
++    test  edx, edx
++    jz    8f
++    cmp   ecx, [rbp + rdx*8 + 4]
++    jne   refuse
++    jmp   8f
++5:  # how many elements it has
++    mov   eax, ecx
++    mov   edx, ecx
++    mov   ecx, r11d
++    shr   rax, cl
++    shl   rax, cl
++    cmp   rax, rdx
++    jne   refuse
++    shr   rax, cl
++8:  mov   [r9], rax
++    add   r9, 8
++    add   r8, 4
++    dec   r12d
++    jnz   1b
++    movzx esi, byte ptr [rbx + 4]
++    imul  rsi, r10
++    call  pay
++    mov   rdi, [rsp]
++    mov   rsi, [rsp + 8]
++    mov   rdx, [rsp + 16]
++    mov   rcx, [rsp + 24]
++    mov   r8, [rsp + 32]
++    mov   r9, [rsp + 40]
++    mov   eax, [rbx]
++    lea   r10, [rip + _start]
++    add   rax, r10
++    mov   [rip + WITHIN], r15
++    mov   r12, rsp
++    and   rsp, -16
++    call  rax
++    mov   rsp, r12
++    mov   qword ptr [rip + WITHIN], 0
++    add   rsp, 48
++    .irp  n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
++    pxor  xmm\n, xmm\n
++    .endr
++    movzx ecx, byte ptr [rbx + 5]
++    test  ecx, ecx
++    jz    nothing
++    cmp   ecx, 32
++    jne   number
++    mov   eax, eax
++    jmp   number
++7:  mov   eax, 41
++    jmp   halt
++# A function: its place, how often its bytes are counted, bits of its result, how many arguments, 0. Then for each argument
++# 4 bytes: 1 a number, 2 read, 3 written, 4 how many elements; which value; what the place is masked with, or the size of an
++# element as a power of 2; the value that has to be as long, or 0.
++.macro checked name factor result n
++    .long CODE_\name - _start
++    .byte \factor, \result, \n, 0
++.endm
++.balign 4
++CHECKED:
++    checked sum_u32 1 64 2
++    .byte 2,1,3,0, 4,1,2,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0
++    checked crc32c 1 32 3
++    .byte 1,1,0,0, 2,2,0,0, 4,2,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0
++    checked sort_u32 4 0 3
++    .byte 3,1,3,0, 4,1,2,0, 3,2,3,1, 0,0,0,0, 0,0,0,0, 0,0,0,0
++    checked find_u8 1 64 3
++    .byte 2,1,0,0, 4,1,0,0, 1,2,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0
++    checked find_text 2 64 4
++    .byte 2,1,0,0, 4,1,0,0, 2,2,0,0, 4,2,0,0, 0,0,0,0, 0,0,0,0
++    checked utf8 1 64 2
++    .byte 2,1,0,0, 4,1,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0
++CHECKEDEND:
++.balign 16
++CODE_sum_u32: .incbin "canary_sum_u32.bin"
++.balign 16
++CODE_crc32c: .incbin "canary_crc32c.bin"
++.balign 16
++CODE_sort_u32: .incbin "canary_sort_u32.bin"
++.balign 16
++CODE_find_u8: .incbin "canary_find_u8.bin"
++.balign 16
++CODE_find_text: .incbin "canary_find_text.bin"
++.balign 16
++CODE_utf8: .incbin "canary_utf8.bin"
+ WRONG:
+     .ascii "humboldt has a mistake: the command itself stopped.\n"
+ WRONGEND:
+ .balign 2
+ TABLE:
+-    .word clock - _start, random - _start, log - _start, read - _start, write - _start, argument - _start, child - _start, start - _start
++    .word clock - _start, random - _start, log - _start, read - _start, write - _start, fifth - _start, child - _start, start - _start
+ CHILD:
+     .rept 5
+     .word childinput - _start

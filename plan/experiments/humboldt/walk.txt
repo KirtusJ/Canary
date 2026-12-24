@@ -1,0 +1,39 @@
+use decode, module
+# Every instruction of every function of a Canary module for x86-64: the name of the function and the lengths.
+# A second input says how many times, to measure.
+fn main(file, times) {
+    if file[0 : 4] != "CN01" or file[4] != 1 { put("not a module for x86-64\n") return 1 }
+    r = reader(file)
+    set8(r[1], 0, 5)
+    n = size(r)
+    all = list(n)
+    for i in 0 .. n { all[i] = function(r) }
+    if get8(r[1], 0) != len(file) - 32 { put("something follows the last function\n") return 1 }
+    x = rows()
+    d = bytes(160)
+    for i in 0 .. n { if kind(all[i][1]) == 2 { put(all[i][0]) lengths(all[i][1], d, x) put("\n") } }
+    if kind(times) == 2 { count_ = 0 for k in 1 .. number(times) { for i in 0 .. n { if kind(all[i][1]) == 2 { count_ += quiet(all[i][1], d, x) } } } }
+    return 0
+}
+fn padded(code) { c = bytes(len(code) + 32) paste(c, 0, code) return c }
+fn lengths(code, d, x) {
+    c = padded(code)
+    at = 0
+    while at < len(code) {
+        # what fills the space between two ways
+        if c[at] == 0xcc { put(" .") at += 1 continue }
+        k = decode(c, at, d, x)
+        if k == 0 or at + k > len(code) { put(" !", decimal(at)) return 0 }
+        digit2(k)
+        at += k
+    }
+    return 0
+}
+fn digit2(k) { put(" ") if k > 9 { put('1') k -= 10 } put(k + 48) return 0 }
+fn quiet(code, d, x) {
+    c = padded(code)
+    at = 0
+    n = 0
+    while at < len(code) { if c[at] == 0xcc { at += 1 continue } at += decode(c, at, d, x) n += 1 }
+    return n
+}

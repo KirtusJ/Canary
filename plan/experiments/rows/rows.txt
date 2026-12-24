@@ -1,0 +1,508 @@
+# Experiment: rows of Canary to machine code, row by row. Input 0: text. Input 1: "1" x86-64, "2" ARM64, "3" contract, "4" listing.
+# Nothing is moved, joined or left out: each row gives its own instructions, in order.
+const T = 0 const P = 1 const K = 2 const W = 3 const V = 4 const O = 5 const N = 6 const NAMES = 7 const NC = 8 const LAB = 9
+const LC = 10 const FIX = 11 const FC = 12 const M = 13 const KEPT = 14 const FREE = 15 const LINE = 16 const VEC = 17 const OUT = 18 const SAVE = 19 const START = 20 const BACK = 21
+# Registers in the order names get them. After those of the inputs: free ones, then kept ones.
+data XIN = 07 06 02 01 08 09
+data XMORE = 0a 03 05 0c 0d 0e 0f
+data AMORE = 08 09 0a 0b 0c 0d 0e 0f 13 14 15 16 17 18 19 1a 1b 1c
+
+fn main(text, how) {
+    s = list(24)
+    mode = how[0] - '0'
+    s[T] = text s[M] = mode
+    if mode > 2 { s[M] = 1 }
+    s[SAVE] = 0
+    s[LINE] = 1
+    if mode == 3 { s[P] = 0 next(s) put("{\"functions\":[") first = 1
+        while s[K] > 0 { if s[K] == 1 and s[W] == "fn" { if not first { put(",\n") } first = 0 contract(s) } else { next(s) } }
+        put("]}\n") return 0 }
+    s[P] = 0
+    next(s)
+    while s[K] > 0 {
+        if s[K] == 4 { next(s) continue }
+        at = s[START] line = s[LINE]
+        need(s, "fn")
+        name = s[W]
+        s[SAVE] = 0
+        function(s)
+        more = s[KEPT]
+        # Again, now that the kept registers are known.
+        s[P] = at s[LINE] = line next(s) next(s) s[SAVE] = more
+        function(s)
+        if mode == 4 { put(name, "\n") l = s[22] for i in 0 .. s[23] { put(decimal(l[i] >> 32), " ", decimal(l[i] & 0xffffffff), "\n") } continue }
+        put(name, "\n") n = s[N] b = bytes(4) set4(b, 0, n) put(b) put(s[O][0 : n])
+    }
+    return 0
+}
+fn fail(s, what) { log("line ") log(decimal(s[LINE])) log(": ") log(what) log(", at: ") log(s[W]) log("\n") return 1 / (len(what) - len(what)) }
+
+# ---- words
+fn next(s) {
+    t = s[T] p = s[P] n = len(t)
+    loop {
+        while p < n { if t[p] != ' ' { break } p += 1 }
+        if p < n { if t[p] == '#' { p = find(t, '\n', p) } }
+        break
+    }
+    if p >= n { s[K] = 0 s[W] = "end" s[P] = p return 0 }
+    c = t[p] a = p s[START] = p
+    if c == '\n' { s[K] = 4 s[W] = "end of line" s[P] = p + 1 s[LINE] = s[LINE] + 1 return 0 }
+    if c >= '0' and c <= '9' { while p < n { if not letter(t[p]) { break } p += 1 } s[K] = 2 s[W] = t[a : p] s[V] = value(t[a : p]) s[P] = p return 0 }
+    if letter(c) { while p < n { if not letter(t[p]) { break } p += 1 } s[K] = 1 s[W] = t[a : p] s[P] = p return 0 }
+    p += 1
+    if p < n { d = t[p]
+        if d == '=' or c == '-' and d == '>' or (c == '<' or c == '>') and d == c { p += 1 } }
+    s[K] = 3 s[W] = t[a : p] s[P] = p
+    return 0
+}
+fn letter(c) { return c >= 'a' and c <= 'z' or c >= 'A' and c <= 'Z' or c >= '0' and c <= '9' or c == '_' }
+fn value(b) {
+    if len(b) < 3 { return number(b) }
+    if b[1] != 'x' { return number(b) }
+    v = 0
+    for i in 2 .. len(b) { c = b[i] d = c - '0' if c >= 'a' { d = c - 'a' + 10 } v = v << 4 | d }
+    return v
+}
+fn is(s, w) { if s[K] == 0 or s[K] == 4 { return 0 } return s[W] == w }
+fn take(s, w) { if is(s, w) { next(s) return 1 } return 0 }
+fn need(s, w) { if not take(s, w) { log("wanted ") log(w) log("; ") fail(s, "something else stands here") } return 0 }
+fn word(s) { if s[K] != 1 { fail(s, "a name is needed") } w = s[W] next(s) return w }
+fn skip(s) { while s[K] != 4 and s[K] != 0 { next(s) } return 0 }
+
+# ---- types: size of an element, 64 signed, 128 vector, 256 memory
+fn type(s) {
+    w = word(s) t = 0
+    if w == "read" or w == "write" or w == "shared" { t = 256 w = word(s) }
+    if w == "size" { return t | 8 }
+    if w[0] == 'i' { t = t | 64 }
+    n = number(w[1 : len(w)]) / 8
+    if n < 1 { fail(s, "no such type") }
+    if find(w, 'x', 0) < len(w) { t = t | 128 }
+    if t >= 256 { need(s, "[") depth = 1 while depth > 0 { if is(s, "[") { depth += 1 } if is(s, "]") { depth -= 1 } next(s) } if take(s, "below") { while not is(s, ",") and not is(s, ")") { next(s) } } }
+    return t | n
+}
+fn contract(s) {
+    next(s) put("{\"name\":\"", word(s), "\",\"in\":[") need(s, "(") first = 1
+    while not take(s, ")") {
+        if first == 0 { put(",") } first = 0
+        put("[\"", word(s), "\",\"")
+        if take(s, ":") { a = s[START] type(s) b = s[START] put(trim(s[T][a : b])) } else { put("size") }
+        put("\"]") take(s, ",")
+    }
+    put("]")
+    if take(s, "->") { a = s[START] type(s) b = s[START] put(",\"out\":\"", trim(s[T][a : b]), "\"") }
+    sums(s, "needs") sums(s, "gives")
+    put("}") skip(s)
+    return 0
+}
+fn trim(b) { n = len(b) while n > 0 { if b[n - 1] != ' ' and b[n - 1] != '\n' { break } n -= 1 } return b[0 : n] }
+fn sums(s, w) {
+    if not take(s, w) { return 0 }
+    put(",\"", w, "\":[") first = 1
+    loop {
+        a = s[START]
+        while s[K] != 4 and s[K] != 0 and not is(s, ",") and not is(s, "gives") { next(s) }
+        if not first { put(",") } first = 0
+        put("\"", trim(s[T][a : s[START]]), "\"")
+        if not take(s, ",") { break }
+    }
+    put("]")
+    return 0
+}
+
+# ---- names
+fn lookup(s, w) { l = s[NAMES] for i in 0 .. s[NC] { if l[i][0] == w { return l[i] } } return nil }
+fn give(s, w, t, r) { x = list(3) x[0] = w x[1] = t x[2] = r l = s[NAMES] l[s[NC]] = x s[NC] = s[NC] + 1 return x }
+fn fresh(s, w, t) {
+    if t & 128 { r = s[VEC] s[VEC] = r + 1 if s[M] == 2 and r > 7 { r += 8 } if s[VEC] > 14 { fail(s, "no vector register is left") } return give(s, w, t, r) }
+    back = s[BACK]
+    if len(back) > 0 { r = back[len(back) - 1] s[BACK] = back[0 : len(back) - 1] return give(s, w, t, r) }
+    k = s[FREE] s[FREE] = k + 1
+    if s[M] == 1 {
+        if k < 6 { return give(s, w, t, XIN[k]) }
+        k -= 6 if k >= len(XMORE) { fail(s, "no register is left") }
+        if k > 0 { s[KEPT] = s[KEPT] | 1 << XMORE[k] }
+        return give(s, w, t, XMORE[k])
+    }
+    if k < 8 { return give(s, w, t, k) }
+    k -= 8 if k >= len(AMORE) { fail(s, "no register is left") }
+    if k > 7 { s[KEPT] = s[KEPT] | 1 << AMORE[k] }
+    return give(s, w, t, AMORE[k])
+}
+fn known(s) { w = s[W] x = lookup(s, w) if kind(x) == 0 { fail(s, "nothing has this name") } next(s) return x }
+
+# ---- a function
+fn function(s) {
+    next(s)
+    s[O] = bytes(65536) s[N] = 0 s[NAMES] = list(64) s[NC] = 0 s[LAB] = list(128) s[LC] = 0 s[FIX] = list(512) s[FC] = 0 s[KEPT] = 0 s[FREE] = 0 s[VEC] = 0 s[BACK] = bytes(0) s[22] = list(4096) s[23] = 0
+    need(s, "(")
+    while not take(s, ")") {
+        w = word(s) t = 8
+        if take(s, ":") { t = type(s) }
+        x = fresh(s, w, t)
+        take(s, ",")
+    }
+    s[OUT] = 0
+    if take(s, "->") { s[OUT] = type(s) }
+    skip(s)
+    save(s, 1)
+    # What stands above a narrow input is not defined.
+    l = s[NAMES]
+    for i in 0 .. s[NC] { x = l[i] if x[1] < 256 and (x[1] & 63) < 8 { widen(s, x[2], x[1]) } }
+    loop {
+        while s[K] == 4 { next(s) }
+        if s[K] == 0 { break }
+        if s[W] == "fn" { break }
+        l = s[22] l[s[23]] = s[N] << 32 | s[LINE] s[23] = s[23] + 1
+        row(s)
+        if s[K] != 4 and s[K] != 0 { fail(s, "the row should end here") }
+    }
+    # Distances
+    f = s[FIX] o = s[O]
+    for i in 0 .. s[FC] {
+        to = label(s, f[i][1])
+        if to < 0 { log(f[i][1]) fail(s, " is no link here") }
+        at = f[i][0]
+        if s[M] == 1 { set4(o, at, to - at - 4 & 0xffffffff) }
+        else { v = get4(o, at) d = (to - at) / 4 if f[i][2] == 26 { v = v | d & 0x3ffffff } else { v = v | (d & 0x7ffff) << 5 } set4(o, at, v) }
+    }
+    return 0
+}
+fn label(s, w) { l = s[LAB] for i in 0 .. s[LC] { if l[i][0] == w { return l[i][1] } } return -1 }
+fn fix(s, at, w, how) { x = list(3) x[0] = at x[1] = w x[2] = how f = s[FIX] f[s[FC]] = x s[FC] = s[FC] + 1 return 0 }
+fn save(s, in) {
+    m = s[SAVE]
+    if s[M] == 1 {
+        if in { for r in 0 .. 16 { if m >> r & 1 { if r > 7 { byte(s, 0x41) } byte(s, 0x50 | r & 7) } } }
+        else { for q in 0 .. 16 { r = 15 - q if m >> r & 1 { if r > 7 { byte(s, 0x41) } byte(s, 0x58 | r & 7) } } }
+        return 0
+    }
+    if in { for r in 19 .. 29 { if m >> r & 1 { code(s, 0xf81f0fe0 | r) } } }
+    else { for q in 19 .. 29 { r = 47 - q if m >> r & 1 { code(s, 0xf84107e0 | r) } } }
+    return 0
+}
+
+# ---- rows
+fn row(s) {
+    if take(s, "link") { x = list(2) x[0] = word(s) x[1] = s[N] l = s[LAB] l[s[LC]] = x s[LC] = s[LC] + 1 skip(s) return 0 }
+    if take(s, "->") { go(s, word(s)) return 0 }
+    if take(s, "if") { return branch(s) }
+    if take(s, "return") {
+        if s[K] != 4 and s[K] != 0 { if s[K] == 2 { v = s[V] next(s) constant(s, 0, v) } else { x = known(s) if s[M] == 1 { move(s, 0, x[2]) } else { move(s, 0, x[2]) } } }
+        save(s, 0)
+        if s[M] == 1 { byte(s, 0xc3) } else { code(s, 0xd65f03c0) }
+        return 0
+    }
+    if take(s, "drop") {
+        while s[K] == 1 { x = known(s) x[0] = "" b = s[BACK] c = bytes(len(b) + 1) paste(c, 0, b) c[len(b)] = x[2] s[BACK] = c take(s, ",") }
+        return 0 }
+    w = word(s)
+    x = lookup(s, w)
+    if take(s, "[") { return store(s, x) }
+    if s[K] == 1 { return pair(s, w) }
+    t = 8
+    if take(s, ":") { t = type(s) }
+    if kind(x) == 0 { x = fresh(s, w, t) }
+    if take(s, "=") { return let(s, x) }
+    op = s[W] next(s)
+    if op[1] != '=' and len(op) < 3 { need(s, "=") }
+    return apply(s, x, x, op[0] | (len(op) > 2) << 8)
+}
+fn go(s, w) {
+    if s[M] == 1 { byte(s, 0xe9) fix(s, s[N], w, 0) long(s, 0) } else { fix(s, s[N], w, 26) code(s, 0x14000000) }
+    return 0
+}
+# Conditions as x86 has them, and their numbers on ARM64
+data COND = 03 02 07 06 0b 0a 0f 0e 04 05
+data ARM = 02 03 08 09 0a 0b 0c 0d 00 01
+fn cond(s, w, signed) {
+    if w == "==" { return 4 } if w == "!=" { return 5 }
+    c = 2 if w == ">=" { c = 3 } if w == "<=" { c = 6 } if w == ">" { c = 7 }
+    if signed { if c == 2 { return 12 } if c == 3 { return 13 } if c == 6 { return 14 } return 15 }
+    return c
+}
+data TOARM = 00 00 03 02 00 01 09 08 00 00 00 00 0b 0a 0d 0c
+fn compare(s) {
+    x = known(s) t = x[1] op = s[W] next(s) wide = (t & 63) == 8 or t >= 256
+    if s[K] == 2 { v = s[V] next(s)
+        if s[M] == 1 { if v == 0 and (op == "==" or op == "!=") { rr(s, wide << 20 | 0x85, x[2], x[2]) } else { ri(s, wide << 3 | 7, x[2], v) } }
+        else { if v < 4096 { code(s, 0x7100001f | wide << 31 | v << 10 | x[2] << 5) } else { constant(s, 16, v) code(s, 0x6b00001f | wide << 31 | 16 << 16 | x[2] << 5) } }
+    } else { y = known(s)
+        if s[M] == 1 { rr(s, wide << 20 | 0x39, y[2], x[2]) } else { code(s, 0x6b00001f | wide << 31 | y[2] << 16 | x[2] << 5) } }
+    return cond(s, op, t & 64)
+}
+fn branch(s) {
+    if is(s, "any") or is(s, "none") {
+        yes = is(s, "any") next(s) x = known(s) need(s, "->") w = word(s)
+        if s[M] == 1 { byte(s, 0x66) rr(s, 0xfd7, 0, x[2]) rr(s, 0x85, 0, 0) byte(s, 0x0f) byte(s, 0x84 | yes) fix(s, s[N], w, 0) long(s, 0) }
+        else { code(s, 0x0f0c8400 | x[2] << 5 | 31) code(s, 0x9e6603f0) fix(s, s[N], w, 19) code(s, 0xb4000010 | yes << 24) }
+        return 0
+    }
+    c = compare(s) need(s, "->") w = word(s)
+    if s[M] == 1 { byte(s, 0x0f) byte(s, 0x80 | c) fix(s, s[N], w, 0) long(s, 0) } else { fix(s, s[N], w, 19) code(s, 0x54000000 | TOARM[c]) }
+    return 0
+}
+# x := something
+fn let(s, x) {
+    d = x[2] wide = (x[1] & 63) == 8
+    if s[K] == 2 { v = s[V] next(s) if x[1] & 128 { if v != 0 { fail(s, "only 0") } if s[M] == 1 { byte(s, 0x66) rr(s, 0xfef, d, d) } else { code(s, 0x4f00e400 | d) } return 0 } return constant(s, d, v) }
+    if take(s, "splat") { return splat(s, x, known(s)) }
+    if take(s, "total") { return total(s, x, known(s)) }
+    if take(s, "low") { return widenlanes(s, x, known(s), 0) }
+    if take(s, "high") { return widenlanes(s, x, known(s), 1) }
+    if take(s, "top") { y = known(s) need(s, "*") z = known(s)
+        if s[M] == 2 { return code(s, 0x9bc07c00 | z[2] << 16 | y[2] << 5 | d) }
+        # rax and r11 belong to the translator, rdx is lent.
+        rr(s, 0x100089, 2, 11) rr(s, 0x100089, y[2], 0) rr(s, 0x1000f7, 4, z[2]) if d != 2 { rr(s, 0x100089, 2, d) rr(s, 0x100089, 11, 2) } return 0 }
+    if take(s, "first") { y = known(s)
+        if y[1] & 128 { if s[M] == 1 { byte(s, 0x66) rr(s, 0xfd7, 0, y[2]) byte(s, 0x0d) long(s, 0x10000) byte(s, 0xf3) rr(s, 0xfbc, d, 0) }
+            else { code(s, 0x0f0c8400 | y[2] << 5 | 31) code(s, 0x9e6603f0) code(s, 0xdac00000 | 16 << 5 | 16) code(s, 0xdac01000 | 16 << 5 | d) code(s, 0xd342fc00 | d << 5 | d) } }
+        else { if s[M] == 1 { byte(s, 0xf3) rr(s, wide << 20 | 0xfbc, d, y[2]) } else { code(s, 0x5ac00000 | wide << 31 | y[2] << 5 | 16) code(s, 0x5ac01000 | wide << 31 | 16 << 5 | d) } }
+        return 0 }
+    y = known(s)
+    if take(s, "[") { return load(s, x, y) }
+    if s[K] == 4 or s[K] == 0 { if x[1] & 128 { return vmove(s, d, y[2]) } return move(s, d, y[2]) }
+    if take(s, "if") { c = compare(s) need(s, "else") z = known(s)
+        if s[M] == 2 { return code(s, 0x9a800000 | z[2] << 16 | TOARM[c] << 12 | y[2] << 5 | d) }
+        if d == y[2] { rr(s, 0x100000 | 0xf40 | c ^ 1, d, z[2]) return 0 }
+        # mov does not touch the flags.
+        move(s, d, z[2]) rr(s, 0x100000 | 0xf40 | c, d, y[2])
+        return 0 }
+    op = s[W] next(s)
+    return apply(s, x, y, op[0] | (len(op) > 1) << 8)
+}
+# x := y op z. In op: the sign, and 256 if it has two letters.
+fn apply(s, x, y, op) {
+    d = x[2] wide = (x[1] & 63) == 8 a = y[2]
+    if x[1] & 128 { return vector(s, x, y, op) }
+    if s[K] == 2 { v = s[V] next(s) return number_(s, x, y, op) }
+    z = known(s) b = z[2]
+    if s[M] == 2 {
+        q = wide << 31 | b << 16 | a << 5 | d
+        if op == '+' { return code(s, 0x0b000000 | q) } if op == '-' { return code(s, 0x4b000000 | q) } if op == '&' { return code(s, 0x0a000000 | q) }
+        if op == '|' { return code(s, 0x2a000000 | q) } if op == '^' { return code(s, 0x4a000000 | q) } if op == '*' { return code(s, 0x1b007c00 | q) }
+        if op == ('<' | 256) { return code(s, 0x1ac02000 | q) } if op == ('>' | 256) { return code(s, 0x1ac02400 | q) }
+        if op == '/' { return code(s, 0x1ac00800 | q) }
+        if op == '%' { code(s, 0x1ac00800 | wide << 31 | b << 16 | a << 5 | 16) return code(s, 0x1b008000 | wide << 31 | b << 16 | a << 10 | 16 << 5 | d) }
+        fail(s, "no such sign")
+    }
+    if op == ('<' | 256) or op == ('>' | 256) { return vexshift(s, x, a | b << 8, op == ('>' | 256)) }
+    if op == '/' or op == '%' { return divide(s, wide << 1 | (op == '%'), d, a | b << 8) }
+    if d == b and d != a { if op == '-' { fail(s, "write it with another name: on x86-64 the result would destroy the second number") } b = a a = d }
+    if op == '+' and d != a { return lea(s, wide << 8 | d, a | b << 8, 0) }
+    move(s, d, a)
+    if op == '+' { return rr(s, wide << 20 | 0x01, b, d) } if op == '-' { return rr(s, wide << 20 | 0x29, b, d) } if op == '&' { return rr(s, wide << 20 | 0x21, b, d) }
+    if op == '|' { return rr(s, wide << 20 | 0x09, b, d) } if op == '^' { return rr(s, wide << 20 | 0x31, b, d) } if op == '*' { return rr(s, wide << 20 | 0xfaf, d, b) }
+    fail(s, "no such sign")
+}
+fn number_(s, x, y, op) {
+    v = s[V] d = x[2] a = y[2] wide = (x[1] & 63) == 8
+    if s[M] == 1 {
+        if op == '+' { if d == a { return ri(s, wide << 3 | 0, d, v) } return lea(s, wide << 8 | d, a | 16 << 8, v) }
+        if op == '*' { rr(s, wide << 20 | 0x69, d, a) return long(s, v) }
+                move(s, d, a)
+        if op == '-' { return ri(s, wide << 3 | 5, d, v) } if op == '&' { return ri(s, wide << 3 | 4, d, v) } if op == '|' { return ri(s, wide << 3 | 1, d, v) } if op == '^' { return ri(s, wide << 3 | 6, d, v) }
+        if op == ('<' | 256) { rr(s, wide << 20 | 0xc1, 4, d) return byte(s, v) } if op == ('>' | 256) { rr(s, wide << 20 | 0xc1, 5, d) return byte(s, v) }
+        if op == '/' or op == '%' { fail(s, "to divide, give the number a name first") }
+        fail(s, "no such sign")
+    }
+    if op == '/' or op == '%' { fail(s, "to divide, give the number a name first") }
+    q = wide << 31 | a << 5 | d
+    if (op == '+' or op == '-') and v < 4096 { return code(s, 0x11000000 | (op == '-') << 30 | v << 10 | q) }
+    n = 31 if wide { n = 63 }
+    if op == ('<' | 256) { return code(s, 0x53000000 | wide << 22 | (0 - v & n) << 16 | n - v << 10 | q) }
+    if op == ('>' | 256) { return code(s, 0x53000000 | wide << 22 | v << 16 | n << 10 | q) }
+    if op == '&' and (v & v + 1) == 0 { k = 0 while v >> k > 0 { k += 1 } return code(s, 0x53000000 | wide << 22 | k - 1 << 10 | q) }
+    constant(s, 16, v)
+    q = q | 16 << 16
+    if op == '+' { return code(s, 0x0b000000 | q) } if op == '-' { return code(s, 0x4b000000 | q) } if op == '&' { return code(s, 0x0a000000 | q) }
+    if op == '|' { return code(s, 0x2a000000 | q) } if op == '^' { return code(s, 0x4a000000 | q) } if op == '*' { return code(s, 0x1b007c00 | q) } if op == '/' { return code(s, 0x1ac00800 | q) }
+    fail(s, "no such sign")
+}
+# ---- memory
+fn index(s) {
+    # gives name's register or 32 for none, and the number, as register << 32 | number + 2^20
+    r = 32 c = 0
+    if s[K] == 2 { c = s[V] next(s) } else { x = known(s) r = x[2] if take(s, "+") { c = s[V] next(s) } else { if take(s, "-") { c = 0 - s[V] next(s) } } }
+    need(s, "]")
+    return r << 32 | c + 0x100000
+}
+fn load(s, x, a) {
+    i = index(s) r = i >> 32 e = a[1] & 63 c = ((i & 0xffffffff) - 0x100000) * e d = x[2]
+    if x[1] & 128 { if s[M] == 1 { byte(s, 0xf3) return mem(s, 0xf6f | d << 32, a[2] | r << 8 | e << 16, c) } return vmem(s, 0x3cc00000 | d, a[2] | r << 8 | e << 16, c) }
+    if s[M] == 1 {
+        if e == 8 { return mem(s, 0x8b | d << 32 | 1 << 40, a[2] | r << 8 | e << 16, c) }
+        if a[1] & 64 { if e == 4 { return mem(s, 0x63 | d << 32 | 1 << 40, a[2] | r << 8 | e << 16, c) } return mem(s, 0xfbe | e >> 1 | d << 32 | 1 << 40, a[2] | r << 8 | e << 16, c) }
+        if e == 4 { return mem(s, 0x8b | d << 32, a[2] | r << 8 | e << 16, c) }
+        return mem(s, 0xfb6 | e >> 1 | d << 32, a[2] | r << 8 | e << 16, c)
+    }
+    o = 0x38400000 if a[1] & 64 { o = 0x38800000 }
+    return amem(s, o | shift(e) << 30 | d, a[2] | r << 8 | e << 16, c)
+}
+fn store(s, a) {
+    i = index(s) r = i >> 32 e = a[1] & 63 c = ((i & 0xffffffff) - 0x100000) * e
+    need(s, "=")
+    if s[K] == 2 { v = s[V] next(s) 
+        if s[M] == 1 { if e == 2 { byte(s, 0x66) } mem(s, 0xc6 | (e > 1) | (e == 8) << 40, a[2] | r << 8 | e << 16, c) if e == 1 { return byte(s, v) } if e == 2 { byte(s, v & 255) return byte(s, v >> 8) } return long(s, v) }
+        x = 31 if v != 0 { constant(s, 17, v) x = 17 } }
+    else { y = known(s) x = y[2] if y[1] & 128 { if s[M] == 1 { byte(s, 0xf3) return mem(s, 0xf7f | x << 32, a[2] | r << 8 | e << 16, c) } return vmem(s, 0x3c800000 | x, a[2] | r << 8 | e << 16, c) } }
+    if s[M] == 1 { if e == 2 { byte(s, 0x66) } return mem(s, 0x88 | (e > 1) | x << 32 | (e == 8) << 40 | (e == 1) << 41, a[2] | r << 8 | e << 16, c) }
+    return amem(s, 0x38000000 | shift(e) << 30 | x, a[2] | r << 8 | e << 16, c)
+}
+fn shift(e) { k = 0 while e > 1 { e = e >> 1 k += 1 } return k }
+# ARM64: [a, i] scaled, or [a + number], or the sum first.
+fn amem(s, o, where, c) {
+    a = where & 255 r = where >> 8 & 255 e = where >> 16 k = shift(e)
+    if r == 32 { if c < 0 { return code(s, o | (c & 511) << 12 | a << 5) } return code(s, o | 0x01000000 | c / e << 10 | a << 5) }
+    if c == 0 { return code(s, o | 0x00206800 | (k > 0) << 12 | r << 16 | a << 5) }
+    code(s, 0x8b000000 | r << 16 | k << 10 | a << 5 | 16)
+    if c > 0 { return code(s, o | 0x01000000 | c / e << 10 | 16 << 5) }
+    return code(s, o | (c & 511) << 12 | 16 << 5)
+}
+fn vmem(s, o, where, c) {
+    a = where & 255 r = where >> 8 & 255 e = where >> 16
+    if r != 32 { code(s, 0x8b000000 | r << 16 | shift(e) << 10 | a << 5 | 16) a = 16 }
+    return code(s, o | (c & 511) << 12 | a << 5)
+}
+# x86-64: [a + i * e + c]. In what: opcode, register << 32, 64 bits << 40, a byte register << 41
+fn mem(s, what, where, c) {
+    e = where >> 16
+    op = what & 0xffff d = what >> 32 & 255 wide = what >> 40 & 1 a = where & 255 i = where >> 8 & 255 none = i == 32
+    if none { i = 4 }
+    rex = wide << 3 | d >> 3 << 2 | i >> 3 << 1 | a >> 3
+    if rex > 0 or what >> 41 & 1 and d > 3 { byte(s, 0x40 | rex) }
+    if op > 255 { byte(s, 0x0f) }
+    byte(s, op & 255)
+    small = c >= -128 and c < 128
+    m = 2 if small { m = 1 } if c == 0 and (a & 7) != 5 { m = 0 }
+    byte(s, m << 6 | (d & 7) << 3 | 4)
+    byte(s, shift(e) << 6 | (i & 7) << 3 | a & 7)
+    if m == 1 { return byte(s, c & 255) }
+    if m == 2 { return long(s, c) }
+    return 0
+}
+# ---- vectors
+fn vmove(s, d, a) { if d == a { return 0 } if s[M] == 1 { byte(s, 0x66) return rr(s, 0xf6f, d, a) } return code(s, 0x4ea01c00 | a << 16 | a << 5 | d) }
+data VADD = fc fd 00 fe 00 00 00 d4
+data VSUB = f8 f9 00 fa 00 00 00 fb
+fn vector(s, x, y, op) {
+    d = x[2] a = y[2] z = known(s) b = z[2] e = x[1] & 15 k = shift(e)
+    if s[M] == 2 {
+        q = b << 16 | a << 5 | d
+        if op == '+' { return code(s, 0x4e208400 | k << 22 | q) } if op == '-' { return code(s, 0x6e208400 | k << 22 | q) } if op == ('=' | 256) { return code(s, 0x6e208c00 | k << 22 | q) }
+        if op == '&' { return code(s, 0x4e201c00 | q) } if op == '|' { return code(s, 0x4ea01c00 | q) } if op == '^' { return code(s, 0x6e201c00 | q) }
+        fail(s, "no such sign for vectors")
+    }
+    if d == b and d != a { if op == '-' { fail(s, "write it with another name") } b = a a = d }
+    vmove(s, d, a)
+    o = 0
+    if op == '+' { o = VADD[e - 1] } if op == '-' { o = VSUB[e - 1] } if op == ('=' | 256) { o = 0x74 + k } if op == '&' { o = 0xdb } if op == '|' { o = 0xeb } if op == '^' { o = 0xef }
+    if o == 0 { fail(s, "no such sign for vectors") }
+    byte(s, 0x66)
+    return rr(s, 0xf00 | o, d, b)
+}
+fn splat(s, x, y) {
+    d = x[2] e = x[1] & 15
+    if s[M] == 2 { return code(s, 0x4e000c00 | e << 16 | y[2] << 5 | d) }
+    byte(s, 0x66) rr(s, 0x100000 | 0xf6e, d, y[2])
+    if e == 1 { byte(s, 0x66) rr(s, 0xf60, d, d) e = 2 }
+    if e == 2 { byte(s, 0x66) rr(s, 0xf61, d, d) e = 4 }
+    byte(s, 0x66) rr(s, 0xf70, d, d) if e == 8 { return byte(s, 0x44) }
+    return byte(s, 0)
+}
+fn widenlanes(s, x, y, high) {
+    d = x[2] a = y[2] e = y[1] & 15
+    if s[M] == 2 { return code(s, 0x2f00a400 | high << 30 | e << 19 | a << 5 | d) }
+    if d == a { fail(s, "write it with another name") }
+    vmove(s, d, a) byte(s, 0x66) rr(s, 0xfef, 15, 15) byte(s, 0x66)
+    return rr(s, 0xf60 | high << 3 | shift(e), d, 15)
+}
+# The sum of all lanes, as a number
+fn total(s, x, y) {
+    d = x[2] a = y[2] e = y[1] & 15
+    if s[M] == 2 {
+        if e == 8 { code(s, 0x5ef1b800 | a << 5 | 31) } else { code(s, 0x6e303800 | shift(e) << 22 | a << 5 | 31) }
+        return code(s, 0x9e660000 | 31 << 5 | d)
+    }
+    if e == 1 { byte(s, 0x66) rr(s, 0xfef, 15, 15) byte(s, 0x66) rr(s, 0xff6, 15, a) a = 15 } else { if e != 8 { fail(s, "only lanes of 1 or 8 bytes") } }
+    byte(s, 0x66) rr(s, 0xf70, 14, a) byte(s, 0xee) byte(s, 0x66) rr(s, 0xfd4, 14, a) byte(s, 0x66)
+    return rr(s, 0x100000 | 0xf7e, 14, d)
+}
+# ---- small things
+fn constant(s, d, v) {
+    if s[M] == 1 {
+        if v == 0 { return rr(s, 0x31, d, d) }
+        if v > 0 and v < 0x100000000 { if d > 7 { byte(s, 0x41) } byte(s, 0xb8 | d & 7) return long(s, v) }
+        byte(s, 0x48 | d >> 3) byte(s, 0xb8 | d & 7) long(s, v & 0xffffffff) return long(s, v >> 32)
+    }
+    code(s, 0xd2800000 | (v & 0xffff) << 5 | d)
+    for k in 1 .. 4 { p = v >> 16 * k & 0xffff if p > 0 { code(s, 0xf2800000 | k << 21 | p << 5 | d) } }
+    return 0
+}
+fn move(s, d, a) { if d == a { return 0 } if s[M] == 1 { return rr(s, 0x100000 | 0x89, a, d) } return code(s, 0xaa0003e0 | a << 16 | d) }
+fn widen(s, d, t) {
+    e = t & 63
+    if s[M] == 1 {
+        if t & 64 { if e == 4 { return rr(s, 0x100000 | 0x63, d, d) } return rr(s, 0x100000 | 0xfbe | e >> 1, d, d) }
+        if e == 4 { return rr(s, 0x89, d, d) }
+        if e == 1 and d > 3 and d < 8 { byte(s, 0x40) }
+        return rr(s, 0xfb6 | e >> 1, d, d)
+    }
+    return code(s, 0x53000000 | (t & 64 > 0) << 31 & 0 | e * 8 - 1 << 10 | d << 5 | d)
+}
+# op with a register and a register or number of an operation, in the usual order of ModRM. 1 << 20: 64 bits
+fn rr(s, op, d, a) {
+    rex = op >> 20 << 3 | d >> 3 << 2 | a >> 3
+    op = op & 0xffff
+    if rex > 0 { byte(s, 0x40 | rex) }
+    if op > 255 { byte(s, 0x0f) }
+    byte(s, op & 255)
+    return byte(s, 0xc0 | (d & 7) << 3 | a & 7)
+}
+fn ri(s, how, a, v) {
+    small = v >= -128 and v < 128
+    if v >= 0x80000000 { fail(s, "this number does not fit into an instruction: give it a name") }
+    rr(s, how >> 3 << 20 | 0x81 + 2 * small, how & 7, a)
+    if small { return byte(s, v & 255) }
+    return long(s, v)
+}
+fn lea(s, d, what, v) { return mem(s, 0x8d | (d & 255) << 32 | d >> 8 << 40, what & 255 | (what >> 8 == 16) << 13 | (what >> 8 & 15) << 8 | 1 << 16, v) }
+fn byte(s, v) { o = s[O] n = s[N] o[n] = v s[N] = n + 1 return 0 }
+fn long(s, v) { set4(s[O], s[N], v & 0xffffffff) s[N] = s[N] + 4 return 0 }
+fn code(s, v) { return long(s, v) }
+# shlx and shrx: d := a shifted by b, no flags (BMI2)
+fn vexshift(s, x, ab, right) {
+    d = x[2] a = ab & 255 b = ab >> 8 wide = (x[1] & 63) == 8
+    byte(s, 0xc4) byte(s, (d < 8) << 7 | 0x40 | (a < 8) << 5 | 2) byte(s, wide << 7 | (15 - b) << 3 | 1 + 2 * right) byte(s, 0xf7)
+    if right == 0 { o = s[O] o[s[N] - 2] = wide << 7 | (15 - b) << 3 | 1 }
+    return byte(s, 0xc0 | (d & 7) << 3 | a & 7)
+}
+# x y = a * b    x y += a b    x y -= a b    pairs, the low half first
+fn pair(s, w) {
+    v = word(s) x = lookup(s, w) if kind(x) == 0 { x = fresh(s, w, 8) }
+    y = lookup(s, v) if kind(y) == 0 { y = fresh(s, v, 8) }
+    d = x[2] e = y[2]
+    if take(s, "=") {
+        a = known(s) need(s, "*") b = known(s) a = a[2] b = b[2]
+        if s[M] == 2 { code(s, 0x9b007c00 | b << 16 | a << 5 | 16) code(s, 0x9bc07c00 | b << 16 | a << 5 | e) return move(s, d, 16) }
+        rr(s, 0x100089, 2, 11) rr(s, 0x100089, a, 0) rr(s, 0x1000f7, 4, b)
+        # rax:rdx. rdx may be one of the two.
+        if d == 2 { if e == 0 { fail(s, "pair") } rr(s, 0x100089, 2, e) rr(s, 0x100089, 0, 2) return 0 }
+        if e == 2 { return rr(s, 0x100089, 0, d) }
+        rr(s, 0x100089, 2, e) rr(s, 0x100089, 0, d) return rr(s, 0x100089, 11, 2)
+    }
+    plus = take(s, "+=") if not plus { need(s, "-=") }
+    a = known(s) b = known(s) a = a[2] b = b[2]
+    if s[M] == 2 { m = (not plus) << 30 code(s, 0xab000000 | m | a << 16 | d << 5 | d) return code(s, 0x9a000000 | m | b << 16 | e << 5 | e) }
+    if plus { rr(s, 0x100001, a, d) return rr(s, 0x100011, b, e) }
+    rr(s, 0x100029, a, d) return rr(s, 0x100019, b, e)
+}
+# x86-64 divides rdx:rax. rdx is lent.
+fn divide(s, how, d, ab) {
+    a = ab & 255 b = ab >> 8 w = how >> 1 << 20 rest = how & 1
+    rr(s, 0x100089, 2, 11) rr(s, 0x100089, a, 0) rr(s, 0x31, 2, 2) if b == 2 { b = 11 } rr(s, w | 0xf7, 6, b)
+    if rest { if d != 2 { rr(s, 0x100089, 2, d) } } else { rr(s, 0x100089, 0, d) }
+    if d != 2 { rr(s, 0x100089, 11, 2) }
+    return 0
+}
