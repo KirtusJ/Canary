@@ -341,6 +341,8 @@ fn guarded(r: &mut Registers) -> Option<String> {
         unsafe extern "C" fn caught(s: i32, info: *const u64, context: *mut u64) {
             let at = AT.get();
             if at.is_null() { if s == 14 { return } abort() }
+            // The clock can ring before the way back is known. Then it is set again, to ring when the function runs.
+            if (*at).sp == 0 { if s == 14 { setitimer(0, &[0, 0, 0, 50], std::ptr::null_mut()); return } abort() }
             SIGNAL.set((s, *info.add(2)));
             *context.add(PLACES.0) = at as u64;
             *context.add(PLACES.1) = canary_leave as *const () as u64;
