@@ -35,6 +35,8 @@ jobs:
           set +e
           uname -a; lscpu | head -20
           chmod +x gate; ./gate < edges > answers-edges; echo "the edges ended with $?"; rm edges
+          # The first mistake is a race that shows itself in one or two thousand cases, or not at all. So it is asked eight times
+          for i in 2 3 4 5 6 7 8; do chmod +x gate.1; timeout 120 ./gate.1 < cases.1 > answers.1.again.$i; done
           for g in gate gate.*; do n=${g#gate}; chmod +x $g; timeout 120 ./$g < cases$n > answers$n; echo "$g ended with $?"; rm $g cases$n; done
       - uses: actions/upload-artifact@v4
         with: { name: answers, path: answers* }
@@ -53,7 +55,12 @@ jobs:
           H=../../../h/humboldt; unseen=0
           for k in $(seq 1 99); do
             [ -f run/gate.$k ] || break
-            $H run test.txt run/gate.$k =real run/answers.$k > out && { unseen=$((unseen+1)); echo "NOT NOTICED: $k"; }; echo "$k: $(tail -1 out)"
+            seen=0
+            for a in run/answers.$k run/answers.$k.again.*; do
+              [ -f $a ] || continue
+              $H run test.txt run/gate.$k =real $a > out || seen=1; echo "$k: $(tail -1 out)"
+            done
+            [ $seen = 1 ] || { unseen=$((unseen+1)); echo "NOT NOTICED: $k"; }
           done
           $H run test.txt run/gate =real run/answers
           exit $unseen
