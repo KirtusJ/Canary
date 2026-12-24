@@ -1,6 +1,7 @@
-# Tests the canary command, in Humboldt:  humboldt run tests/command.txt =./canary --read . --allow commands --steps 10000000000
+# Tests the canary command, in Humboldt:  humboldt run tests/command.txt =./canary =HUMBOLDT --read . --allow commands --steps 10000000000
+# Behind it the humboldt command, if functions shall be built into that too. This leaves with_functions.exe here.
 # Every case has a text, what to do, the exit status, and something that has to be in the answer.
-fn main(canary) {
+fn main(canary, humboldt) {
     s = list(3)
     s[0] = canary s[1] = 0 s[2] = 0
     good(s)
@@ -8,6 +9,8 @@ fn main(canary) {
     broken(s)
     numbers(s)
     files(s)
+    calls(s)
+    if kind(humboldt) == 2 { into(s, humboldt) }
     put(decimal(s[1]), " uses of the command, ", decimal(s[2]), " wrong\n")
     return s[2] > 0
 }
@@ -15,7 +18,8 @@ fn three(a, b, c) { o = bytes(len(a) + len(b) + len(c)) paste(o, 0, a) paste(o, 
 fn has(a, b) { i = 0 while i + len(b) <= len(a) { if a[i : i + len(b)] == b { return 1 } i += 1 } return 0 }
 # The words behind the command (\0 between them), its input, and the status with what has to be there. Returns the output
 fn go(s, w, d, want) {
-    r = command(three(s[0], "\0", three(w, "\0--aloud", "")), d)
+    if has(w, "--aloud") == 0 { w = three(w, "\0--aloud", "") }
+    r = command(three(s[0], "\0", w), d)
     if kind(r) == 0 { stop("the command cannot be started: ", s[0]) }
     n = len(r) - 1
     s[1] = s[1] + 1
@@ -117,4 +121,91 @@ fn files(s) {
     go(s, "fly\0-", "", "2there is no command fly")
     go(s, "help", "", "0canary make FILE.txt")
     go(s, "page", "", "0# Canary in one page")
+}
+# canary call: what is written behind the name of the function, and what comes out
+data CALLED = "fn sum(a: read u32[n], n) -> u64
+  i = 0
+  s = 0
+ link more
+  if i >= n -> out
+  x = a[i]
+  s += x
+  i += 1
+  -> more
+ link out
+  return s
+fn mix(a: write i16[4], x: i8, y: u16) -> i32
+  z: i32 = x
+  w: i32 = y
+  z += w
+  a[1] = z
+  return z
+fn less(a: write u8[n] below k, n, k: u8, b: read u8[2*n + 1]) -> u64 needs n >= 2 gives result < n
+  x = b[4]
+  if x >= k -> out
+  a[1] = x
+ link out
+  return 1
+fn half(x: f64) -> f64
+  return x
+fn same(p: read u64[1]) -> p
+  return p
+"
+fn calls(s) {
+    m = go(s, "make\0-\0-o\0-", CALLED, "0CN02")
+    call(s, m, "sum\x001,2,0xffffffff\0_", "04294967298\n")
+    call(s, m, "sum\x00=abcdefgh\0_", "03435841734\n")
+    call(s, m, "sum\x00=abcdefg\0_", "1a has elements of 4 bytes, and 7 bytes are not a whole number of them")
+    call(s, m, "sum\x001,2,7:1000\x001002", "07003\n")
+    call(s, m, "sum\x001,2\x003", "1a has 2 elements, and the head of sum asks for 3")
+    call(s, m, "sum\x001,,2\0_", "1a list of numbers has to follow")
+    call(s, m, "sum\x001,2,\0_", "1this is no list of numbers")
+    call(s, m, "sum\x004294967296\0_", "1an element has 32 bits, and this does not fit: 4294967296")
+    call(s, m, "sum\0_\0_", "1nothing says how much n is")
+    call(s, m, "sum\0_\x00-1", "1this does not fit: -1")
+    call(s, m, "sum\0_\x0099999999999999999999", "1n is a number, and not")
+    call(s, m, "sum\0_\x0068719476736", "1a would have more than 67108864 elements")
+    call(s, m, "sum\0no such file\0_", "2this file cannot be read: no such file")
+    call(s, m, "sum\x001", "1sum takes 2 values, and not 1: a, n")
+    call(s, m, "som\x001", "1there is no function som")
+    call(s, m, "mix\0_\x00-128\x0065535", "065407\na = 0,-129,0,0\n")
+    call(s, m, "mix\x001:3,-0x8000\x005\x0010", "015\na = 1,15,1,-32768\n")
+    call(s, m, "mix\0_\x00128\x0010", "1x has 8 bits, and this does not fit: 128")
+    call(s, m, "less\x001,2,3\0_\x009\0=abc,\x08ef", "01\na = 1,8,3\n")
+    call(s, m, "less\x001,2,3\0_\x009\x000:4,8,\"x\\x41\\\"\"", "01\na = 1,8,3\n")
+    call(s, m, "less\x001,2,9\0_\x009\0=1234567", "1element 2 of a is not below what the head says")
+    call(s, m, "less\x001\0_\x009\0=1234567", "1these values are not what the head allows for less")
+    call(s, m, "less\0_\x003\x009\0=123456", "1b has 6 elements, and the head of less asks for 7")
+    call(s, m, "half\x001", "1half takes a fraction")
+    call(s, m, "same\x001", "0p\n")
+    n = go(s, "make\0-\0--for\0arm64\0-o\0-", CALLED, "0CN02")
+    call(s, n, "same\x001", "2this module is for ARM64")
+    n[200] = n[200] ^ 1
+    call(s, n, "same\x001", "1its checksum does not fit")
+}
+fn call(s, m, w, want) { return go(s, three("call\0--aloud\0-\0", w, ""), m, want) }
+# A humboldt command that holds the functions, and a program that calls them
+fn into(s, h) {
+    m = go(s, "make\0-\0-o\0-", CALLED, "0CN02")
+    go(s, three("humboldt\0-\0", h, "\0-o\0with_functions.exe"), m, "0mix is left out: it takes memory whose length is not simply its next input\nless is left out: it promises something about elements\nhalf is left out: it takes a fraction\nsame is left out: it takes memory whose length is not simply its next input\n")
+    go(s, "humboldt\0-\0README.md\0-o\0nothing", m, "1this is no humboldt command")
+    go(s, "humboldt\0-\0no such file\0-o\0nothing", m, "2this file cannot be read")
+    go(s, "humboldt\0-", m, "2this needs a humboldt command")
+    w = list(3)
+    w[0] = "./with_functions.exe" w[1] = 0 w[2] = 0
+    ask(w, "functions", "0sum(bytes in 4s) -> u64\n")
+    ask(w, "run\0=fn main() { b = bytes(8) paste(b, 0, \"abcdefgh\") return host(5, \"sum\", b) }\0--allow\0functions", "03435841734\n")
+    ask(w, "run\0=fn main() { return host(5, \"sum\", \"abcdefg\") }\0--allow\0functions", "1a place, size or value outside its limits")
+    ask(w, "run\0=fn main() { return host(5, \"sum\", \"abcdefgh\") }", "1a power that is not allowed")
+    s[1] = s[1] + w[1]
+    s[2] = s[2] + w[2]
+}
+fn ask(s, w, want) {
+    r = command(three(s[0], "\0", w), "")
+    if kind(r) == 0 { stop("this cannot be started: ", s[0]) }
+    n = len(r) - 1
+    s[1] = s[1] + 1
+    if r[n] == want[0] - '0' and (r[n] > 0 or r[0 : n] == want[1 : len(want)]) { return 0 }
+    s[2] = s[2] + 1
+    put("--- ", w, "\n--- status ", decimal(r[n]), " and not ", want, "\n", r[0 : n], "\n")
 }

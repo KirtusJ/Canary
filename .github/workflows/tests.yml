@@ -63,13 +63,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
-        with: { repository: KirtusJ/Humboldt, ref: 3db856a9486816766c6f599fcc8f7f899c24e6ba, path: humboldt }
+        with: { repository: KirtusJ/Humboldt, ref: 240be6a37bbdbdc8b4bf423e3b21f10b35bf5654, path: humboldt }
       - shell: bash
         run: |
           H=humboldt/${{ matrix.humboldt }}
           $H run tools/build.txt --read . --allow programs --allow log --output archive
           $H run humboldt/src/build.hb archive ${{ matrix.system }} --read humboldt/src --allow programs --output ${{ matrix.canary }} --executable
-          $H run tests/command.txt =./${{ matrix.canary }} --read . --allow commands --steps 100000000000
+          $H run tests/command.txt =./${{ matrix.canary }} =$H --read . --allow commands --steps 100000000000
           for f in tests/rows/*.txt; do for m in x86-64 arm64; do ./${{ matrix.canary }} make $f --for $m -o out.canary && sha256sum out.canary; done; done
       - shell: bash
         run: humboldt/${{ matrix.humboldt }} run tests/places.txt --read . --steps 10000000000
@@ -78,6 +78,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -yq gcc-aarch64-linux-gnu qemu-user llvm
           pip install --break-system-packages unicorn capstone
+          python3 attacks/judges/calls.py humboldt/humboldt ./canary 60 ${{ github.run_number }}
           for m in x86-64 arm64; do
             python3 attacks/judges/command.py ./canary attacks/$m.txt
             python3 attacks/judges/meaning.py ./canary $m 90 ${{ github.run_number }}000

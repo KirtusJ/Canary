@@ -83,6 +83,7 @@ Those above ask about rules and bytes. These start from the finished `canary` co
 | | asks | looks at |
 |---|---|---|
 | `command.py CANARY x86-64.txt` | does `canary make` take the good one of each pair and refuse the bad one? | the whole way from a text with bytes |
+| `calls.py HUMBOLDT CANARY SECONDS` | does `canary call` hand over what was written, and read what came back? | random functions and values against the same model. Then memory and results that a wrong function would have left: the tripwire has to notice each |
 | `meaning.py CANARY x86-64 SECONDS` | do rows mean what [the page](../tools/PAGE.md) says? | random functions in rows against a model written from the page, on the processor (`arm64`: in QEMU). It compares results and every byte of memory |
 | `lies.py HUMBOLDT CANARY x86-64 SECONDS` | does the checker believe something false? | changes the claims at links; compares each claim that is accepted with the registers, the stack and the facts of an emulated run |
 | `stale.py HUMBOLDT CANARY x86-64 SECONDS` | do old reasons show new code? | changes bytes of code and notes; runs whatever is accepted |

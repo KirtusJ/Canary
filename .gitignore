@@ -1,3 +1,4 @@
 target/
 *.o
 __pycache__/
+with_functions.exe

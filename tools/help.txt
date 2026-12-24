@@ -4,6 +4,8 @@ canary show FILE.canary         what each function promises, read from the modul
 canary code FILE.canary NAME    the machine code of one function, or with NAME all of it
 canary object FILE.canary       an object file for a linker (ELF)
 canary header FILE.canary       the same functions for C
+canary call FILE.canary NAME VALUES...    run one function, here and now
+canary humboldt FILE.canary HUMBOLDT      a humboldt command whose programs can call these functions
 canary page                     the language, on one page
 
   -o, --output FILE   where the result goes
@@ -12,5 +14,8 @@ canary page                     the language, on one page
   --for arm64         for that one
   --aloud             messages to standard output too, for programs that call this one
   --steps NUMBER      give up after so many
+
+Values for canary call: a number, and for memory =text, a list like 1,2,0:62 (62 zeros) or the name of a file.
+_ is as many as fit into the memory that was given, or for memory as many zeros as the function asks for.
 
 Exit status: 0 done, 1 refused, 2 nothing was tried.

@@ -1,0 +1,435 @@
+# Calls one function of a module that the checker has accepted, with values from the command line. The canary command runs this twice:
+#   call.hb MODULE REQUEST                    what goes into the registers, and the memory the function gets
+#   call.hb MODULE REQUEST MEMORY RESULT      the same again, compared with what came back, as text
+# REQUEST: pieces with 4 bytes for their length before each. What the checker printed, the name of the function, its values.
+# Each piece of memory lies between bytes that nobody may touch, a tripwire for mistakes in the checker or in here.
+use module, number
+const M = 0 const AT = 1 const W = 2 const NAME_ = 3 const WHICH = 4
+const N = 5             # how many inputs
+const KIND = 6          # lists with one place for each input
+const ELEMENT = 7
+const LENGTH = 8        # where in the module its sum stands
+const PROMISE = 9
+const DATA = 10
+const HAVE = 11         # its number is known
+const PLACE = 12        # where it begins in the memory
+const RESULT = 13
+const NEEDS = 14        # where in the module
+const TEXT = 15         # what the user wrote for it
+const O = 16 const FILL = 17    # bytes that grow
+const FIELDS = 18
+# Numbers in w
+const R = 256 const T = 272 const U = 288 const F = 304 const LOW = 320 const HIGH = 336
+const VALUES = 512
+const ALARM = 0xa5
+data MISTAKE = "canary HAS A MISTAKE, please report it: "
+
+fn main(b, r, memory, result) {
+    s = list(FIELDS)
+    s[M] = b
+    s[W] = bytes(1024)
+    number_start(s[W])
+    facts = piece(s, r, 0)
+    s[NAME_] = piece(s, r, 1)
+    i = 0
+    loop {
+        if i == counted(b, 1) { stop("canary: there is no function ", s[NAME_], " in this module. canary show lists them") }
+        if named(b, i) == s[NAME_] { break }
+        i += 1
+    }
+    s[WHICH] = i
+    s[AT] = notes_at(b) + get4(b, functions_at(b) + 16 * i + 4)
+    head_(s)
+    values_(s, r)
+    fulfilled(s)
+    m = memory_(s)
+    if kind(memory) == 2 { return after(s, m, memory, get8(result, 0)) }
+    o = bytes(80)
+    registers(s, o)
+    set8(o, 56, begins(b, i))
+    l = line_of(facts, i + 1)
+    set8(o, 64, number(l[find(l, 'h', 0) + 2 : len(l)]))
+    set8(o, 72, number(l[find(l, 'n', find(l, 'h', 0)) + 6 : len(l)]))
+    put(o, m)
+    return 0
+}
+fn piece(s, r, i) { at = 0 while i > 0 { at += 4 + get4(r, at) i -= 1 } return r[at + 4 : at + 4 + get4(r, at)] }
+fn line_of(t, i) { at = 0 while i > 0 { at = find(t, '\n', at) + 1 i -= 1 } return t[at : find(t, '\n', at)] }
+fn byte_(s) { b = s[M] at = s[AT] s[AT] = at + 1 return b[at] }
+# A number with a sign, to d
+fn whole_(s, d) {
+    l = 0
+    h = 0
+    k = 0
+    loop {
+        c = byte_(s)
+        v = c & 127
+        if k < 64 { l = l | v << k }
+        if k > 57 and k < 64 { h = h | v >> 64 - k }
+        if k > 63 { h = h | v << k - 64 }
+        k += 7
+        if c < 128 { break }
+    }
+    odd = -(l & 1)
+    set8(s[W], d, (l >> 1 | h << 63) ^ odd)
+    set8(s[W], d + 8, h >> 1 ^ odd)
+}
+fn skip_(s) { k = byte_(s) whole_(s, T) for i in 0 .. k { byte_(s) whole_(s, T) } }
+# The sum at a place, to R. The factor of name x to U, without its part in R. 0 if another name has no number yet
+fn sum(s, at, x) {
+    w = s[W]
+    s[AT] = at
+    k = byte_(s)
+    whole_(s, R)
+    small(w, U, 0)
+    known = 1
+    for i in 0 .. k {
+        j = byte_(s)
+        whole_(s, F)
+        if j == x { copy(w, U, F) continue }
+        if s[HAVE][j] == 0 { known = 0 continue }
+        if mul(w, T, F, VALUES + 16 * j) { if add(w, R, R, T) { continue } }
+        stop("canary: with these numbers a sum in the head of ", s[NAME_], " gets too large")
+    }
+    return known
+}
+
+# ---- the head of the function
+fn head_(s) {
+    n = byte_(s)
+    s[N] = n
+    for i in KIND .. RESULT { s[i] = list(n + 1) }
+    s[TEXT] = list(n)
+    for i in 0 .. n {
+        k = byte_(s)
+        s[KIND][i] = k
+        s[HAVE][i] = 0
+        if k == 32 { stop("canary: ", s[NAME_], " takes doors: functions of the program around it. There is none here") }
+        if k == 9 or k == 10 { stop("canary: ", s[NAME_], " takes a fraction, and canary call cannot write one yet") }
+        if k < 16 { continue }
+        s[ELEMENT][i] = byte_(s)
+        s[LENGTH][i] = s[AT]
+        skip_(s)
+        if byte_(s) { s[PROMISE][i] = s[AT] skip_(s) }
+    }
+    s[HAVE][n] = 0
+    s[RESULT] = byte_(s)
+    if s[RESULT] == 9 or s[RESULT] == 10 { stop("canary: the result of ", s[NAME_], " is a fraction, and canary call cannot read one yet") }
+    s[NEEDS] = s[AT]
+}
+fn called_(s, i) {
+    w = input_named(s[M], s[WHICH], i)
+    if kind(w) == 0 { return "abcdef"[i : i + 1] }
+    return w
+}
+fn size(e) { if e > 11 { return 16 << 2 * (e - 12) } if e == 11 { return 1 } if e > 8 { return 4 << e - 9 } return 1 << (e - 1 & 3) }
+# One number of a list has so many bytes: blocks are given byte by byte
+fn unit(e) { if e > 10 { return 1 } return size(e) }
+
+# ---- the values
+fn values_(s, r) {
+    n = 0
+    at = 0
+    while at < len(r) { at += 4 + get4(r, at) n += 1 }
+    if n - 2 != s[N] { wrong_count(s, n - 2) }
+    w = s[W]
+    for i in 0 .. s[N] {
+        t = piece(s, r, i + 2)
+        s[TEXT][i] = t
+        if t == "_" { continue }
+        if s[KIND][i] < 16 {
+            if not whole(s, t) { stop("canary: ", called_(s, i), " is a number, and not: ", t) }
+            ranged(s, s[KIND][i], called_(s, i), t)
+            copy(w, VALUES + 16 * i, R)
+            s[HAVE][i] = 1
+        } else { s[DATA][i] = given(s, i, t) }
+    }
+    for i in 0 .. s[N] { if s[KIND][i] < 16 and s[HAVE][i] == 0 { as_many(s, i) } }
+    # Memory that nobody described: zeros, as many as the head says
+    for i in 0 .. s[N] {
+        if s[KIND][i] < 16 or kind(s[DATA][i]) == 2 { continue }
+        length_(s, i)
+        small(w, T, 1 << 26)
+        if less(w, T, R) { stop("canary: ", called_(s, i), " would have more than 67108864 elements") }
+        z = get8(w, R) * size(s[ELEMENT][i])
+        if z > 1 << 26 { stop("canary: ", called_(s, i), " would have more than 67108864 bytes") }
+        s[DATA][i] = bytes(z)
+    }
+}
+fn wrong_count(s, n) {
+    s[O] = bytes(400)
+    s[FILL] = 0
+    for i in 0 .. s[N] { if i { grow(s, ", ") } grow(s, called_(s, i)) }
+    stop("canary: ", s[NAME_], " takes ", decimal(s[N]), " values, and not ", decimal(n), ": ", s[O][0 : s[FILL]])
+}
+# How many elements input i needs, to R
+fn length_(s, i) {
+    sum(s, s[LENGTH][i], -1)
+    if negative(s[W], R) { stop("canary: with these numbers ", called_(s, i), " would have a negative length") }
+}
+# `_` for a number: as many as fit into memory whose length it is
+fn as_many(s, x) {
+    w = s[W]
+    for i in 0 .. s[N] {
+        if kind(s[DATA][i]) != 2 { continue }
+        if sum(s, s[LENGTH][i], x) == 0 { continue }
+        if get8(w, U + 8) != 0 or get8(w, U) <= 0 { continue }
+        small(w, T, len(s[DATA][i]) / size(s[ELEMENT][i]))
+        sub(w, R, T, R)
+        if negative(w, R) { small(w, R, 0) }
+        if get8(w, R + 8) != 0 or get8(w, R) < 0 { continue }
+        small(w, R, get8(w, R) / get8(w, U))
+        ranged(s, s[KIND][x], called_(s, x), "this many")
+        copy(w, VALUES + 16 * x, R)
+        s[HAVE][x] = 1
+        return 0
+    }
+    stop("canary: nothing says how much ", called_(s, x), " is. _ takes it from the memory that is given, if that has this length")
+}
+# A number as text, to R
+fn whole(s, t) {
+    sign = 0
+    if len(t) > 0 { if t[0] == '-' { sign = 1 t = t[1 : len(t)] } }
+    base = 10
+    if len(t) > 2 { if t[0] == '0' and t[1] == 'x' { base = 16 t = t[2 : len(t)] } }
+    if len(t) == 0 { return 0 }
+    v = 0
+    for i in 0 .. len(t) {
+        c = t[i]
+        d = c - '0'
+        if c >= 'a' { d = c - 'a' + 10 } else { if c >= 'A' { d = c - 'A' + 10 } else { if d > 9 { return 0 } } }
+        if d < 0 or d >= base { return 0 }
+        if high64(v, base) != 0 { return 0 }
+        v = mul64(v, base)
+        if below64(add64(v, d), v) { return 0 }
+        v = add64(v, d)
+    }
+    plain(s[W], R, v)
+    if sign { minus(s[W], R, R) }
+    return 1
+}
+# Does R fit into a kind?
+fn ranged(s, k, name, t) {
+    w = s[W]
+    b = 8 << (k - 1 & 3)
+    if k > 4 { power(w, HIGH, b - 1) minus(w, LOW, HIGH) } else { power(w, HIGH, b) small(w, LOW, 0) }
+    if less(w, R, LOW) or not less(w, R, HIGH) { stop("canary: ", name, " has ", decimal(b), " bits, and this does not fit: ", t) }
+}
+fn grow(s, d) {
+    if s[FILL] + len(d) > len(s[O]) { o = bytes(2 * (s[FILL] + len(d))) paste(o, 0, s[O][0 : s[FILL]]) s[O] = o }
+    paste(s[O], s[FILL], d)
+    s[FILL] = s[FILL] + len(d)
+}
+# Memory: =text as it stands, or a list like 1,2,0:62,"text"
+fn given(s, i, t) {
+    e = s[ELEMENT][i]
+    if len(t) > 0 { if t[0] == '=' { return blocks(s, i, t[1 : len(t)]) } }
+    s[O] = bytes(len(t) + 16)
+    s[FILL] = 0
+    u = unit(e)
+    at = 0
+    while at < len(t) {
+        if t[at] == '"' {
+            if u > 1 { stop("canary: ", called_(s, i), " has elements of ", decimal(u), " bytes, so a text does not fit") }
+            at = text_(s, t, at + 1)
+        } else {
+            z = least_(find(t, ',', at), find(t, ':', at))
+            if not whole(s, t[at : z]) { stop("canary: a list of numbers has to follow for ", called_(s, i), ", and not: ", t[at : len(t)]) }
+            k = e
+            if e > 10 { k = 1 }
+            if e == 9 or e == 10 { if get8(s[W], R) != 0 { stop("canary: ", called_(s, i), " holds fractions, and canary call cannot write one yet") } k = 1 }
+            ranged(s, k, "an element", t[at : z])
+            d = bytes(8)
+            set8(d, 0, get8(s[W], R))
+            at = z
+            n = 1
+            if at < len(t) { if t[at] == ':' {
+                z = find(t, ',', at)
+                if not whole(s, t[at + 1 : z]) { stop("canary: how many has to follow the : in ", t) }
+                n = get8(s[W], R)
+                if get8(s[W], R + 8) != 0 or n < 0 or n > 1 << 26 { stop("canary: this is too many: ", t[at + 1 : z]) }
+                at = z
+            } }
+            many(s, d[0 : u], n)
+        }
+        if at < len(t) {
+            if t[at] != ',' or at + 1 == len(t) { stop("canary: this is no list of numbers: ", t) }
+            at += 1
+        }
+    }
+    return blocks(s, i, s[O][0 : s[FILL]])
+}
+fn many(s, d, n) {
+    if n == 0 { return 0 }
+    z = s[FILL]
+    if z + n * len(d) > 1 << 26 { stop("canary: this is more than 67108864 bytes") }
+    grow(s, d)
+    # twice as many each time
+    have_ = 1
+    while have_ < n {
+        k = least_(have_, n - have_)
+        grow(s, copied_(s[O][z : z + k * len(d)]))
+        have_ += k
+    }
+}
+fn copied_(b) { c = bytes(len(b)) paste(c, 0, b) return c }
+fn least_(a, b) { if a < b { return a } return b }
+fn text_(s, t, at) {
+    d = bytes(1)
+    loop {
+        if at >= len(t) { stop("canary: the text does not end: ", t) }
+        c = t[at]
+        at += 1
+        if c == '"' { return at }
+        if c == 92 {
+            if at + 1 >= len(t) { stop("canary: the text does not end: ", t) }
+            c = t[at]
+            at += 1
+            if c == 'n' { c = '\n' } else { if c == 't' { c = '\t' } else { if c == 'x' {
+                if at + 2 > len(t) { stop("canary: two digits have to follow \\x: ", t) }
+                h = bytes(4) h[0] = '0' h[1] = 'x' paste(h, 2, t[at : at + 2])
+                if not whole(s, h) { stop("canary: two digits have to follow \\x: ", t) }
+                c = get8(s[W], R)
+                at += 2
+            } else { if c != 92 and c != '"' { stop("canary: a \\ stands only before \\ \" n t and x with two digits: ", t) } } } }
+        }
+        d[0] = c
+        grow(s, d)
+    }
+}
+fn blocks(s, i, d) {
+    z = size(s[ELEMENT][i])
+    if len(d) % z != 0 { stop("canary: ", called_(s, i), " has elements of ", decimal(z), " bytes, and ", decimal(len(d)), " bytes are not a whole number of them") }
+    return d
+}
+
+# ---- what the head asks for
+fn fulfilled(s) {
+    w = s[W]
+    for i in 0 .. s[N] {
+        if s[KIND][i] < 16 { continue }
+        length_(s, i)
+        z = size(s[ELEMENT][i])
+        small(w, T, len(s[DATA][i]) / z)
+        if less(w, T, R) { stop("canary: ", called_(s, i), " has ", decimal(len(s[DATA][i]) / z), " elements, and the head of ", s[NAME_], " asks for ", large(s)) }
+        if kind(s[PROMISE][i]) == 1 { below_(s, i, s[DATA][i], "canary: ") }
+    }
+    s[AT] = s[NEEDS]
+    k = byte_(s)
+    for i in 0 .. k { holds(s, "canary: these values are not what the head allows for ", ". canary show says what that is") }
+}
+fn large(s) { if get8(s[W], R + 8) != 0 or get8(s[W], R) < 0 { return "more than there can be" } return decimal(get8(s[W], R)) }
+fn holds(s, a, z) {
+    at = s[AT]
+    sum(s, at, -1)
+    if negative(s[W], R) { stop(a, s[NAME_], z) }
+}
+fn below_(s, i, d, a) {
+    w = s[W]
+    length_(s, i)
+    n = get8(w, R)
+    u = size(s[ELEMENT][i])
+    sum(s, s[PROMISE][i], -1)
+    for j in 0 .. n {
+        plain(w, T, element(d, j, u))
+        if not less(w, T, R) { stop(a, "element ", decimal(j), " of ", called_(s, i), " is not below what the head says") }
+    }
+}
+fn element(d, j, u) {
+    if u == 1 { return d[j] }
+    if u == 2 { return get2(d, 2 * j) }
+    if u == 4 { return get4(d, 4 * j) }
+    return get8(d, 8 * j)
+}
+
+# ---- registers and memory
+fn memory_(s) {
+    at = 64
+    for i in 0 .. s[N] { if s[KIND][i] > 15 { s[PLACE][i] = at at = (at + len(s[DATA][i]) + 63) / 64 * 64 + 64 } }
+    m = bytes(at)
+    fill_(m, ALARM)
+    for i in 0 .. s[N] { if s[KIND][i] > 15 { paste(m, s[PLACE][i], s[DATA][i]) } }
+    return m
+}
+fn fill_(m, x) {
+    for i in 0 .. 64 { m[i] = x }
+    k = 64
+    while k < len(m) { n = least_(k, len(m) - k) paste(m, k, m[0 : n]) k += n }
+}
+fn registers(s, o) {
+    places = 0
+    for i in 0 .. s[N] {
+        if s[KIND][i] > 15 { set8(o, 8 * i, s[PLACE][i]) places = places | 1 << i }
+        else { set8(o, 8 * i, get8(s[W], VALUES + 16 * i)) }
+    }
+    set8(o, 48, places)
+}
+
+# ---- afterwards. Everything the head and the checker promise is looked at once more
+fn after(s, m, memory, x) {
+    at = 0
+    for i in 0 .. s[N] {
+        if s[KIND][i] < 16 { continue }
+        b = s[PLACE][i]
+        e = b + len(s[DATA][i])
+        alarm(s, m[at : b] != memory[at : b])
+        if s[KIND][i] == 16 { alarm(s, m[b : e] != memory[b : e]) }
+        else { if kind(s[PROMISE][i]) == 1 { below_(s, i, memory[b : e], MISTAKE) } }
+        at = e
+    }
+    alarm(s, m[at : len(m)] != memory[at : len(m)])
+    w = s[W]
+    k = s[RESULT]
+    if k > 0 and k < 9 {
+        b = 64 - (8 << (k - 1 & 3))
+        if k < 5 { plain(w, R, x << b >> b) } else { small(w, R, sar(x << b, b)) }
+        copy(w, VALUES + 16 * s[N], R)
+        s[HAVE][s[N]] = 1
+        put(shown_(s, R), "\n")
+        s[AT] = s[NEEDS]
+        n = byte_(s)
+        for i in 0 .. n { skip_(s) }
+        n = byte_(s)
+        for i in 0 .. n { holds(s, MISTAKE, " gave a result that its head excludes") }
+    }
+    if k > 47 { put(called_(s, k - 48), "\n") }
+    for i in 0 .. s[N] {
+        if s[KIND][i] < 17 { continue }
+        put(called_(s, i), " = ")
+        listed(s, s[ELEMENT][i], memory[s[PLACE][i] : s[PLACE][i] + len(s[DATA][i])])
+        put("\n")
+    }
+    return 0
+}
+fn alarm(s, x) { if x { stop(MISTAKE, s[NAME_], " changed memory that is not its own to change") } }
+fn shown_(s, d) { v = get8(s[W], d) if get8(s[W], d + 8) == 0 and v < 0 { return unsigned(v) } return decimal(v) }
+fn unsigned(v) {
+    q = (v >> 1) / 5
+    return join_(decimal(q), decimal(add64(v, -mul64(q, 10))))
+}
+fn join_(a, b) { c = bytes(len(a) + len(b)) paste(c, 0, a) paste(c, len(a), b) return c }
+# As it could be given again: 1,2,0:62,"text"
+fn listed(s, e, d) {
+    u = unit(e)
+    n = len(d) / u
+    i = 0
+    while i < n {
+        if i { put(",") }
+        v = element(d, i, u)
+        r = i + 1
+        while r < n { if element(d, r, u) != v { break } r += 1 }
+        if u == 1 and r - i < 16 {
+            z = i
+            while z < n { if d[z] < ' ' or d[z] > '~' { break } z += 1 }
+            if z - i > 2 or z == n and i == 0 { quoted(d[i : z]) i = z continue }
+        }
+        if e > 4 and e < 9 { b = 64 - 8 * u v = sar(v << b, b) put(decimal(v)) }
+        else { if v < 0 { put(unsigned(v)) } else { put(decimal(v)) } }
+        if r - i > 3 { put(":", decimal(r - i)) i = r } else { i += 1 }
+    }
+}
+fn quoted(d) {
+    put("\"")
+    for i in 0 .. len(d) { if d[i] == '"' or d[i] == 92 { put("\\") } put(d[i : i + 1]) }
+    put("\"")
+}
