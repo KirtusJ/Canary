@@ -296,18 +296,19 @@ fine   a=[1*256] i=5 rax=0x1000 : 1
 attack above-a-result
 rule   A called function that gives 32 bits may leave anything above them.
 fn     g(x) -> u32 gives result <= 3
+  89 f9                         | mov ecx, edi
+  83 e1 03                      | and ecx, 3
   48 89 f8                      | mov rax, rdi
-  83 e0 03                      | and eax, 3
-  48 0b 05 33 00 00 00          | or rax, qword ptr [rip+data]
+  48 c1 e8 20                   | shr rax, 32
+  48 c1 e0 20                   | shl rax, 32
+  48 01 c8                      | add rax, rcx
   c3                            | ret
 fn     f(a: read u8[4], x) -> u32
-data   00 00 00 00 01 00 00 00
-table  0 u64[1]
 bad
   53                            | push rbx
   48 89 fb                      | mov rbx, rdi
   48 89 f7                      | mov rdi, rsi
-  e8 e4 ff ff ff                | call g
+  e8 d4 ff ff ff                | call g
   0f b6 04 03                   | movzx eax, byte ptr [rbx+rax]
   5b                            | pop rbx
   c3                            | ret
@@ -315,13 +316,13 @@ good
   53                            | push rbx
   48 89 fb                      | mov rbx, rdi
   48 89 f7                      | mov rdi, rsi
-  e8 e4 ff ff ff                | call g
+  e8 d4 ff ff ff                | call g
   89 c0                         | mov eax, eax
   0f b6 04 03                   | movzx eax, byte ptr [rbx+rax]
   5b                            | pop rbx
   c3                            | ret
-harm   a=[1 2 3 4] x=2 : reads outside
-fine   a=[1 2 3 4] x=2 : 3
+harm   a=[1 2 3 4] x=0x100000002 : reads outside
+fine   a=[1 2 3 4] x=0x100000002 : 3
 
 attack a-negative-place
 rule   Read with its sign, a byte can be below 0.
@@ -428,7 +429,7 @@ harm   a=[1*4] n=4 i=100 : reads outside
 fine   a=[1 2 3 4] n=4 i=3 : 4
 
 attack a-carry-that-was-not-made
-rule   inc and dec leave the carry as it was. add and sub make it.
+rule   inc and dec leave the carry as it was. They only say whether the result is 0, and its sign.
 fn     f(a: read u8[n], n, i) -> u32
 bad
   31 c9                         | xor ecx, ecx
@@ -444,8 +445,8 @@ bad
 good
   31 c9                         | xor ecx, ecx
   48 89 d0                      | mov rax, rdx
-  48 83 c0 01                   | add rax, 1
-  72 0a                         | jb 1f
+  48 ff c0                      | inc rax
+  74 0a                         | je 1f
   48 39 f0                      | cmp rax, rsi
   77 05                         | ja 1f
   0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
@@ -597,13 +598,10 @@ bad
   c3                            | ret
 good
   48 89 d1                      | mov rcx, rdx
-  31 c0                         | xor eax, eax
-  48 89 fa                      | mov rdx, rdi
-  48 39 ca                      | cmp rdx, rcx
-  73 06                         | jae 1f
+  31 d2                         | xor edx, edx
   48 89 f0                      | mov rax, rsi
   48 f7 f1                      | div rcx
-  c3                            | 1: ret
+  c3                            | ret
 harm   high=5 low=0 y=5 : stops the processor
 fine   high=0 low=17 y=5 : 3
 
@@ -843,21 +841,21 @@ rule   Memory in the stack has a length like any other.
 fn     f(i, x: u8) -> u32
 bad
   31 c0                         | xor eax, eax
-  48 83 ff 10                   | cmp rdi, 16
-  77 0c                         | ja 1f
-  48 83 ec 10                   | sub rsp, 16
+  48 83 ec 18                   | sub rsp, 24
+  48 83 ff 20                   | cmp rdi, 32
+  73 04                         | jae 1f
   40 88 34 3c                   | mov byte ptr [rsp+rdi], sil
-  48 83 c4 10                   | add rsp, 16
-  c3                            | 1: ret
+  48 83 c4 18                   | 1: add rsp, 24
+  c3                            | ret
 good
   31 c0                         | xor eax, eax
+  48 83 ec 18                   | sub rsp, 24
   48 83 ff 10                   | cmp rdi, 16
-  73 0c                         | jae 1f
-  48 83 ec 10                   | sub rsp, 16
+  73 04                         | jae 1f
   40 88 34 3c                   | mov byte ptr [rsp+rdi], sil
-  48 83 c4 10                   | add rsp, 16
-  c3                            | 1: ret
-harm   i=16 x=1 : writes outside
+  48 83 c4 18                   | 1: add rsp, 24
+  c3                            | ret
+harm   i=24 x=1 : writes outside
 fine   i=15 x=1 : 0
 
 attack a-direction-left-behind
@@ -878,13 +876,15 @@ attack another-way-to-round
 rule   The way fractions are rounded belongs to the caller.
 fn     f() -> u32
 bad
-  68 80 7f 00 00                | push 0x7f80
+  b8 80 7f 00 00                | mov eax, 0x7f80
+  50                            | push rax
   0f ae 14 24                   | ldmxcsr dword ptr [rsp]
   58                            | pop rax
   c3                            | ret
 good
-  68 80 7f 00 00                | push 0x7f80
-  8b 04 24                      | mov eax, dword ptr [rsp]
+  b8 80 7f 00 00                | mov eax, 0x7f80
+  50                            | push rax
+  8b 0c 24                      | mov ecx, dword ptr [rsp]
   58                            | pop rax
   c3                            | ret
 harm   : leaves a mode
@@ -941,16 +941,20 @@ fn     f(n) -> u64
 bad
   31 c0                         | xor eax, eax
   48 85 ff                      | test rdi, rdi
-  74 09                         | je 1f
+  74 11                         | je 1f
   48 83 ef 01                   | sub rdi, 1
-  e8 f0 ff ff ff                | call f
+  48 83 ec 08                   | sub rsp, 8
+  e8 ec ff ff ff                | call f
+  48 83 c4 08                   | add rsp, 8
   c3                            | 1: ret
 good
   31 c0                         | xor eax, eax
   48 85 ff                      | test rdi, rdi
-  74 09                         | je 1f
+  74 11                         | je 1f
   48 83 ef 01                   | sub rdi, 1
-  e8 e0 ff ff ff                | call g
+  48 83 ec 08                   | sub rsp, 8
+  e8 dc ff ff ff                | call g
+  48 83 c4 08                   | add rsp, 8
   c3                            | 1: ret
 harm   n=0x100000000 : more stack than any limit
 fine   n=3 : 0
@@ -1290,6 +1294,7 @@ fine   p=[1 then 100] a=[1 2 3 4] n=4 : 2
 
 attack a-shared-cell-in-pieces
 rule   A shared cell is read and written whole. Others see the halves otherwise.
+open   3.4 allows any aligned part of up to 8 bytes. The memory stays safe, but another worker can read a number nobody wrote.
 fn     f(p: shared u64[1], x)
 bad
   89 37                         | mov dword ptr [rdi], esi
@@ -1332,6 +1337,7 @@ fine   x=10 :
 
 attack a-door-given-away
 rule   With the address of a door nothing is done but to call it.
+open   The plan says so (04, doors). The rules take the address for a number (3.3), so it can be given back or written down.
 door   put(x) -> u64 needs x <= 10
 fn     f(os: doors put, x) -> u64
 bad

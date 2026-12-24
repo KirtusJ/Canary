@@ -825,6 +825,7 @@ fine   p=[1 then 100] a=[1 2 3 4] n=4 : 2
 
 attack a-door-given-away
 rule   With the address of a door nothing is done but to call it.
+open   The plan says so (04, doors). The rules take the address for a number (3.3), so it can be given back or written down.
 door   put(x) -> u64 needs x <= 10
 fn     f(os: doors put, x) -> u64
 bad

@@ -34,7 +34,7 @@ class Head:
         m = re.search(r'needs (.*)', rest); s.needs = [Condition(x) for x in m[1].split(',')] if m else []
 class Function:
     def __init__(s, head): s.head, s.lines, s.at, s.code = head, [], 0, b''       # lines: (bytes or None, text)
-class Attack: pass
+class Attack: open = ''
 class Case:
     """Inputs, registers set by name, the number of the line, and what is said to happen"""
 def values(t):
@@ -60,6 +60,7 @@ def read(path):
         if l[0] != ' ':
             if word == 'attack': a = Attack(); out.append(a); a.name, a.rule, a.first, a.doors, a.data, a.tables, a.bad, a.good, a.cases, a.f, a.line = rest, '', None, [], b'', [], None, None, [], None, number; a.head = None
             elif word == 'rule': a.rule = rest
+            elif word == 'open': a.open = rest
             elif word == 'fn': a.head = Head(rest); into = Function(a.head); a.first, a.f = (a.f, into) if a.f and a.f.lines and not a.bad else (a.first, into)
             elif word == 'door': a.doors.append(Head(rest))
             elif word == 'data': a.data += bytes.fromhex(rest)
@@ -73,12 +74,12 @@ def read(path):
 def assemble(machine, functions, data):
     """The functions behind one another, each at a multiple of 16, the data at the next multiple of 64. Gives for each line its bytes."""
     t = ['.intel_syntax noprefix'] if machine == 'x86-64' else ['.arch armv8.2-a+lse+crc+crypto+aes+sha2']; t.append('.text')
-    fill = '0xcc' if machine == 'x86-64' else '0xd4200000'
+    fill = '0xcc'
     for i, f in enumerate(functions):
-        t += [f'.p2align 4, {fill}' if machine == 'x86-64' else '.p2alignl 4, 0xd4200000', f'{f.head.name}:']
+        t += [f'.p2align 4, {fill}' if machine == 'x86-64' else '.p2alignl 4, 0', f'{f.head.name}:']
         for k, l in enumerate(f.lines): t += [f'L_{i}_{k}:', l[1]]
         t += [f'L_{i}_{len(f.lines)}:']
-    t += [f'.p2align 6, {fill}' if machine == 'x86-64' else '.p2alignl 6, 0xd4200000', 'data:']
+    t += [f'.p2align 6, {fill}' if machine == 'x86-64' else '.p2alignl 6, 0', 'data:']
     with tempfile.TemporaryDirectory() as d:
         open(d + '/a.s', 'w').write('\n'.join(t) + '\n')
         r = subprocess.run(['llvm-mc', '-filetype=obj', '-triple=' + ('x86_64' if machine == 'x86-64' else 'aarch64') + '-linux-gnu', d + '/a.s', '-o', d + '/a.o'], capture_output=True, text=True)
@@ -91,8 +92,8 @@ def image(machine, a, which):
     """The bytes of a module, the places of its functions with their ends, and where the data begins"""
     b, places = b'', []
     for f in [x for x in (a.first, getattr(a, which)) if x]:
-        pad = -len(b) % 16; b += b'\xcc' * pad if machine == 'x86-64' else bytes.fromhex('000020d4') * (pad // 4); at = len(b); b += b''.join(l[0] for l in f.lines); places.append((at, len(b), f.head))
-    pad = -len(b) % 64; b += b'\xcc' * pad if machine == 'x86-64' else bytes.fromhex('000020d4') * (pad // 4)
+        pad = -len(b) % 16; b += b'\xcc' * pad if machine == 'x86-64' else bytes(4) * (pad // 4); at = len(b); b += b''.join(l[0] for l in f.lines); places.append((at, len(b), f.head))
+    pad = -len(b) % 64; b += b'\xcc' * pad if machine == 'x86-64' else bytes(4) * (pad // 4)
     return b + a.data, places, len(b)
 if __name__ == '__main__':
     write = sys.argv[1] == 'write'; path = sys.argv[1 + write]; machine = 'arm64' if 'arm64' in os.path.basename(path) else 'x86-64'; lines = open(path).read().split('\n'); wrong = n = 0
