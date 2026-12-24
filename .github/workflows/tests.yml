@@ -63,7 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
-        with: { repository: KirtusJ/Humboldt, ref: 98cb92d237887ec0f780f8c82b02f7ef470f34c9, path: humboldt }
+        with: { repository: KirtusJ/Humboldt, ref: 3db856a9486816766c6f599fcc8f7f899c24e6ba, path: humboldt }
       - shell: bash
         run: |
           H=humboldt/${{ matrix.humboldt }}
