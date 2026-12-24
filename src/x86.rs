@@ -700,7 +700,12 @@ fn vector(mut c: Code, map: u8, o: u8, p66: i32, rep: u8, e: Vex, out: &mut Vec<
         if e.legacy && f & VX != 0 || !e.legacy && f & LG != 0 { return None }
         if f & Y1 != 0 && e.l == 0 || f & X1 != 0 && e.l != 0 { return None }
         let (_, m) = c.operands(e.r, e.x, e.b)?;
-        if f & I != 0 { let v = c.byte()?; if f & OP != 0 && v & 15 != 0 { return None } }
+        if f & I != 0 {
+            let v = c.byte()?;
+            // Bits the manuals reserve: in the operand that names a register, in the kind of comparison, in the way of rounding.
+            let most = match (map, o) { (1, 0xc2) if e.legacy => 7, (1, 0xc2) => 31, (3, 0x08..=0x0b) => 15, _ => 255 };
+            if f & OP != 0 && v & 15 != 0 || v > most { return None }
+        }
         let mem = matches!(m, Place::Mem(_));
         if f & R != 0 && mem || f & M != 0 && !mem { return None }
         let third = f & N != 0 || f & S1 != 0 && !mem;

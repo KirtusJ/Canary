@@ -51,6 +51,7 @@ for cc in gcc clang; do have $cc || continue
   size=$(size -A "$d/one" | awk '$1 ~ /^\.text/ { print $2 }'); names=$(nm "$d/one" | grep -c canary_)
   say "$cc, no runtime, no C library" "$size bytes of code, $names function of the library"
   [ "$names" = 1 ]
+  $cc -O2 -I"$here/include" -I"$d" "$here/tests/workers.c" "$d/std.o" -o "$d/workers" -lpthread; say "$cc, threads against each other" "$("$d/workers" 5 | tail -1)"
 done
 if have rustc; then
   cat > "$d/use.rs" <<'R'
