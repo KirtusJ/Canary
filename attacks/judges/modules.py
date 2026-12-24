@@ -4,7 +4,7 @@ usage: modules.py BOOK [NAME...]     with names it says more. Needs z3-solver. S
 import os, random, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import book, walk, emulate; from rules import *
-MARKS = 7
+MARKS = 3
 def example(head):
     r = random.Random(3)
     for _ in range(4000):

@@ -157,10 +157,10 @@ class X86Meaning:
             else: Y = loaded(b, bits); X = s.x(a)
             if e == 'TEST':
                 if same: return st.compare(X, num(0), w)
-                st.and_(T, X, Y, w); return st.result(T, w, True)
+                st.and_(T, X, Y, w); return st.result(T, w, 'full')
             k = s.k
             if k == 7: return st.compare(X, Y, w)
-            if k in (1, 4, 6): [None, st.or_, None, None, st.and_, None, st.xor][k](D, X, Y, w); st.result(D, w, True); return put()
+            if k in (1, 4, 6): [None, st.or_, None, None, st.and_, None, st.xor][k](D, X, Y, w); st.result(D, w, 'full'); return put()
             plus = lambda q: (X[0] + q * Y[0], X[1] + tuple((q * kk, r) for kk, r in Y[1]))
             if k == 0: st.set(D, plus(1), w); st.result(D, w); return put()
             if k == 5: st.compare(X, Y, w); st.set(D, plus(-1), w); return put()
@@ -335,7 +335,7 @@ class Arm:
             if n == 31 and op in (1, 2): return st.set(to, y, w)
             if not (is_num(y) or is_reg(y)): st.set(T, y, w); y = reg(T)
             [st.and_, st.or_, st.xor, st.and_][op](to, R(n), y, w)
-            return st.result(to, w, True) if op == 3 else None
+            return st.result(to, w, 'signed') if op == 3 else None
         if e == 'MOVE':
             v, k, op = f(x, 5, 16), 16 * f(x, 21, 2), f(x, 29, 2)
             if k >= w or op == 1: no('no such move')

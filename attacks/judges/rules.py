@@ -266,8 +266,8 @@ class State:
     def turn(s, d, x, w): v = s.nonzero(x, w); s.write(d, upto((1 << w) - 1) if v is None else summed(s.new(1, (1 << w) - 1)))
     # ---- 3.5, 4.7
     def compare(s, x, y, w):
-        a, b = s.full(x, w), s.full(y, w); s.choices = []; s.flags = None if a is None or b is None else ('compare', a, b, w, True, {})
-    def result(s, d, w, full=False, half=False): s.choices = []; s.flags = ('result', d, w, full)
+        a, b = s.full(x, w), s.full(y, w); s.choices = []; s.flags = None if a is None or b is None else ('compare', a, b, w, 'full', {})
+    def result(s, d, w, full='plain'): s.choices = []; s.flags = ('result', d, w, full)
     def lost(s): s.flags = None; s.choices = []
     OPPOSITE = {'equal': 'not equal', 'below': 'above or equal', 'above': 'below or equal', 'less': 'greater or equal', 'greater': 'less or equal', 'minus': 'plus'}; OPPOSITE.update({v: k for k, v in list(OPPOSITE.items())}); OPPOSITE['unknown'] = 'unknown'
     def ask(s, c):
@@ -277,7 +277,7 @@ class State:
         f = s.flags
         if f is None or c == 'unknown': return False
         _, x, y, w, full, nums = f
-        if not full and c not in ('equal', 'not equal', 'minus', 'plus') or c in ('minus', 'plus') and y != Sum(0): return False
+        if full == 'plain' and c not in ('equal', 'not equal', 'minus', 'plus') or full == 'signed' and c in ('below', 'below or equal', 'above', 'above or equal') or c in ('minus', 'plus') and y != Sum(0): return False
         way = 'e' if 'qual' in c and c in ('equal', 'not equal') else 's' if c in ('less', 'less or equal', 'greater', 'greater or equal', 'minus', 'plus') else 'u'
         if way in nums: return True
         p = 1 << w

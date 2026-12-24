@@ -299,7 +299,6 @@ class Walk:
             if not 16 <= k[0] <= 18: continue
             area, o = st.base(given[i]); size = ELEMENT[k[1]]; b = put(k[2]).times(size); B = put(k[3]) if k[3] is not None else None
             if area['kind'] == 'doors' or area['mode'] not in {16: ('read', 'write'), 17: ('write',), 18: ('shared',)}[k[0]]: refuse('5.6', 'memory lent on for more than it was lent')
-            if door and area['kind'] == 'block' and not door.marks & 4: refuse('5.6', 'a door that may keep the address of the block')
             rest = area['bytes'].plus(o, -1).plus(b, -1)
             if not (st.above(o) and st.above(b) and st.above(rest)):
                 t = s.ans.around(st, [lambda o: o, lambda o: b, lambda o: area['bytes'].plus(o, -1).plus(b, -1)], o)
@@ -388,7 +387,7 @@ def check(file):
     for p in doors_at:
         expect(p, 'a door table'); t = []; k = r.byte(64); k or refuse('2.4', 'no door')
         for _ in range(k):
-            d = Door(); d.name = word(r); d.contract = Contract.read(r, D, True); d.depth = r.n(); d.marks = r.byte(7); d.depth <= 1 << 20 and d.depth % 16 == 0 or refuse('2.4', 'the stack of a door'); t.append(d)
+            d = Door(); d.name = word(r); d.contract = Contract.read(r, D, True); d.depth = r.n(); d.marks = r.byte(3); d.depth <= 1 << 20 and d.depth % 16 == 0 or refuse('2.4', 'the stack of a door'); t.append(d)
         doors.append(t)
     contracts = []
     for row in rows: expect(row[1], 'a contract'); contracts.append(Contract.read(r, D))
