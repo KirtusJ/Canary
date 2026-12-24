@@ -13,7 +13,7 @@ cargo build --release
 ./target/release/canary call std canary_sum_u32 '[[1,2,3],3]'
 ```
 
-Canary is a language without source text. A program is machine code with contracts. The writer can be gcc, clang, an assembler, a language model or you, and none of them has to be trusted.
+Canary today is an analyzer for machine code and a language for contracts. A program is machine code with contracts, and has no other source text. The writer can be gcc, clang, an assembler, a language model or you, and none of them has to be trusted.
 
 ```c
 #include <stddef.h>

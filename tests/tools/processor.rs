@@ -1,9 +1,12 @@
 //! The processor as judge of the reader: runs single instructions and compares what they did with what the reader says.
 //! usage: processor NUMBER [SEED]        x86-64 Linux with AVX2
 //! Memory is placed so that one byte more, before or behind, would be a fault. If the reader says "reads", it is read-only.
-use canary::{check::*, x86::decode};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod model;
-use model::{Val::*, *};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod here {
+use canary::{check::*, x86::decode};
+use super::model::{Val::*, *};
 use std::{arch::global_asm, collections::BTreeMap, ffi::c_void};
 extern "C" {
     fn mmap(a: *mut c_void, n: usize, p: i32, f: i32, d: i32, o: i64) -> *mut c_void;
@@ -74,7 +77,7 @@ fn sample(r: &mut Rng) -> Vec<u8> {
     for _ in 0..12 { b.push(if r.below(3) == 0 { [0, 1, 4, 0x80, 0xff][r.below(5) as usize] } else { r.next() as u8 }) }
     b
 }
-fn main() {
+pub fn main() {
     let a: Vec<String> = std::env::args().collect();
     let n: usize = a[1].parse().unwrap();
     let mut r = Rng(a.get(2).map_or(1, |s| s.parse().unwrap()) * 0x9E3779B97F4A7C15 | 1);
@@ -209,3 +212,9 @@ fn main() {
         if count.contains_key("WRONG") { std::process::exit(1) }
     }
 }
+}
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn main() { here::main() }
+/// So that everything can be built everywhere: `cargo test` builds all examples.
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+fn main() { eprintln!("processor: this test needs Linux on x86-64"); std::process::exit(2) }
