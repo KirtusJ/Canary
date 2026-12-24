@@ -44,7 +44,7 @@ fn value(b: &[u8], at: &mut usize, deep: u32) -> Option<Json> {
             let s = std::str::from_utf8(&b[from..*at]).ok()?;
             let d = s.strip_prefix('-').unwrap_or(s).as_bytes();
             if !d.first()?.is_ascii_digit() || d.len() > 1 && d[0] == b'0' && d[1].is_ascii_digit() || s.ends_with('.') || s.contains(".e") { return None }
-            s.parse().ok().map(Number)
+            s.parse().ok().filter(|n: &f64| n.is_finite()).map(Number)
         }
     }
 }

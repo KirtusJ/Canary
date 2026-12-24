@@ -242,7 +242,7 @@ pub fn call(m: &Module, name: &str, arguments: &str) -> Result<String, String> {
     // The tripwire: is the code still what was checked?
     if !l.intact() { return Err("ALARM: the code was changed while it ran".into()) }
     let mut out = vec![];
-    match c.output { Some(Kind::Number(64, false)) => out.push(format!("\"result\":{}", big(r.number))), Some(Kind::Number(w, s)) => out.push(format!("\"result\":{}", if s { let k = 64 - w; big_signed((r.number << k) as i64 >> k) } else { big(r.number) })), Some(Kind::Fraction(_)) => out.push(format!("\"result\":{}", r.fraction)), _ => {} }
+    match c.output { Some(Kind::Number(64, false)) => out.push(format!("\"result\":{}", big(r.number))), Some(Kind::Number(w, s)) => out.push(format!("\"result\":{}", if s { let k = 64 - w; big_signed((r.number << k) as i64 >> k) } else { big(r.number) })), Some(Kind::Fraction(_)) => out.push(format!("\"result\":{}", fraction(r.fraction))), _ => {} }
     let mut k = 0;
     for (j, x) in c.inputs.iter().enumerate() {
         if let Kind::Memory { element, mode, .. } = x {
@@ -254,7 +254,9 @@ pub fn call(m: &Module, name: &str, arguments: &str) -> Result<String, String> {
 }
 /// Numbers above 2^53 as texts, because many who read JSON would round them.
 fn big(v: u64) -> String { if v < 1 << 53 { v.to_string() } else { format!("\"{v}\"") } }
-fn big_signed(v: i64) -> String { if v.abs() < 1 << 53 { v.to_string() } else { format!("\"{v}\"") } }
+fn big_signed(v: i64) -> String { if v.unsigned_abs() < 1 << 53 { v.to_string() } else { format!("\"{v}\"") } }
+/// JSON has no infinity or not-a-number, so a result that is neither is null.
+fn fraction(v: f64) -> String { if v.is_finite() { v.to_string() } else { "null".into() } }
 fn filter(m: &Module, name: &str, input: Vec<u8>) -> Result<Vec<u8>, String> {
     let i = m.names.iter().position(|n| n == name).ok_or(format!("there is no function {name}"))?;
     let c = &m.functions[i].contract;
