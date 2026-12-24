@@ -175,7 +175,8 @@ fn main() {
                     if !(bytes.is_number() && bytes.c == element as i128) && !(m.names[i] == "canary_queue_put" && k == 0) { twist(i, format!("input {k} one element shorter"), &|f| if let Kind::Memory { bytes, .. } = &mut f.contract.inputs[k] { bytes.c -= element as i128 }); }
                 }
             }
-            for k in 0..f.contract.needs.len() { twist(i, format!("need {k} left out"), &|f| f.contract.needs[k] = Sum::number(0)); }
+            // One need is about the right answer alone: a text of 2^61 bytes is longer than SHA-256 can say.
+            for k in (0..f.contract.needs.len()).filter(|k| !(m.names[i] == "canary_sha256_end" && *k == 1)) { twist(i, format!("need {k} left out"), &|f| f.contract.needs[k] = Sum::number(0)); }
             for k in 0..f.contract.gives.len() { twist(i, format!("promise {k} about the result one too strong"), &|f| f.contract.gives[k].c -= 1); }
             if b.stack > 0 { twist(i, "8 bytes of stack less".into(), &|f| f.body.as_mut().unwrap().stack -= 8); }
             if b.features != 0 { twist(i, "no features".into(), &|f| f.body.as_mut().unwrap().features = 0); }
