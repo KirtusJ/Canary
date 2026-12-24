@@ -68,7 +68,7 @@ fn broken(s) {
 }
 fn files(s) {
     t = "fn five(a) -> u64 gives result == 5\n return 5\n"
-    m = go(s, "make\0-\0-o\0/dev/stdout", t, "0CN02")
+    m = go(s, "make\0-\0-o\0-", t, "0CN02")
     go(s, "check\0-", m, "0accepted")
     go(s, "show\0-", m, "0fn five(a) -> u64\n  gives result")
     go(s, "header\0-", m, "0uint64_t CANARY five(uint64_t a);")
@@ -83,7 +83,7 @@ fn files(s) {
     go(s, "code\0-\0five", c, "1its checksum does not fit")
     go(s, "check\0-", m[0 : 100], "1")
     go(s, "check\0-", "", "1this is no module")
-    go(s, "check\0/no/such/file", "", "2cannot be read")
+    go(s, "check\0no such file", "", "2cannot be read")
     go(s, "fly\0-", "", "2there is no command fly")
     go(s, "help", "", "0canary make FILE.txt")
     go(s, "page", "", "0# Canary in one page")

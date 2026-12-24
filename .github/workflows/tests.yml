@@ -52,6 +52,25 @@ jobs:
           ./target/release/canary header std/std.json > canary.h
           gcc -O2 -Iinclude -I. tests/workers.c std.obj -o workers.exe
           ./workers.exe 2
+  # Version 0.2: the canary command out of the texts in tools/, made by Humboldt, and tested by a Humboldt program
+  tools:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04, humboldt: humboldt, system: "", canary: canary }
+          - { os: windows-2025, humboldt: humboldt.exe, system: "=windows", canary: canary.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: { repository: KirtusJ/Humboldt, ref: 3db856a9486816766c6f599fcc8f7f899c24e6ba, path: humboldt }
+      - shell: bash
+        run: |
+          H=humboldt/${{ matrix.humboldt }}
+          $H run tools/build.txt --read . --allow programs --allow log --output archive
+          $H run humboldt/src/build.hb archive ${{ matrix.system }} --read humboldt/src --allow programs --output ${{ matrix.canary }} --executable
+          $H run tests/command.txt =./${{ matrix.canary }} --read . --allow commands --steps 100000000000
+          for f in tests/rows/*.txt; do for m in x86-64 arm64; do ./${{ matrix.canary }} make $f --for $m -o out.canary && sha256sum out.canary; done; done
   proof:
     runs-on: ubuntu-24.04
     steps:

@@ -74,6 +74,7 @@ fn options(o, w) {
 fn tell(o, d) {
     name = o[INTO]
     if kind(name) == 0 { put(d) return 0 }
+    if name == "-" { put(d) return 0 }
     r = write(name, d)
     if kind(r) == 0 { return wrong(o, "this file cannot be written: ", name) }
     if r == 0 { return wrong(o, "this file cannot be written: ", name) }
@@ -169,7 +170,7 @@ fn why_not(o, d, t) {
     f = after(t, "function ")
     p = after(t, " at ")
     r = after(t, "rule ")
-    if f < 0 { say(o, "canary: ") say(o, t) return in_file(o) }
+    if f < 0 or p < 0 { say(o, "canary: ") say(o, t) return in_file(o) }
     how = "L1"
     if o[FOR] == 2 { how = "L2" }
     if part(ROWS, d, how, o) { return 1 }

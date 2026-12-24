@@ -1,7 +1,7 @@
 # What a module says about its functions, as text. It reads the module and nothing else, so this is what holds, whatever the file it was made from said.
 #   humboldt run show.hb module.canary FACTS      FACTS: what the checker printed, or the word header
 use module
-const M = 0 const AT = 1 const NUM = 2
+const M = 0 const AT = 1 const NUM = 2 const WHICH = 3
 
 fn main(b, how) {
     s = list(4)
@@ -34,7 +34,13 @@ fn whole_(s) {
     return n >> 1
 }
 data LETTERS = "abcdefghijklmnop"
-fn name_(x, n) { if x == n { return "result" } return LETTERS[x : x + 1] }
+# How input x of the function is called: as in its text, or by a letter
+fn name_(s, x, n) {
+    if x == n { return "result" }
+    w = input_named(s[M], s[WHICH], x)
+    if kind(w) == 0 { return LETTERS[x : x + 1] }
+    return w
+}
 # A sum as text. n: how many inputs. As a condition the terms below 0 stand on the other side
 fn sum_(s, n, condition) {
     k = byte_(s)
@@ -45,26 +51,28 @@ fn sum_(s, n, condition) {
     for i in 0 .. k { x[i] = byte_(s) v[i] = whole_(s) huge = huge or s[NUM] }
     if huge { put("(numbers of more than 64 bits)") return 0 }
     v[7] = c
-    side(x, v, k, n << 1 | condition)
+    v[6] = k
+    side(s, x, v, n << 1 | condition)
 }
-# v[7]: the number alone
-fn side(x, v, k, how) {
+# v[6]: how many, v[7]: the number alone
+fn side(s, x, v, how) {
     n = how >> 1
+    k = v[6]
     c = v[7]
     if how & 1 == 0 {
         first = 1
-        for i in 0 .. k { term(v[i], name_(x[i], n), first) first = 0 }
+        for i in 0 .. k { term(v[i], name_(s, x[i], n), first) first = 0 }
         if c != 0 or first { term(c, "", first) }
         return 0
     }
     first = 1
-    for i in 0 .. k { if v[i] > 0 { term(v[i], name_(x[i], n), first) first = 0 } }
+    for i in 0 .. k { if v[i] > 0 { term(v[i], name_(s, x[i], n), first) first = 0 } }
     # only names below 0: they stand in front
-    if first { for i in 0 .. k { term(-v[i], name_(x[i], n), first) first = 0 } put(" <= ") term(c, "", 1) return 0 }
+    if first { for i in 0 .. k { term(-v[i], name_(s, x[i], n), first) first = 0 } put(" <= ") term(c, "", 1) return 0 }
     if c > 0 { term(c, "", 0) }
     put(" >= ")
     first = 1
-    for i in 0 .. k { if v[i] < 0 { term(-v[i], name_(x[i], n), first) first = 0 } }
+    for i in 0 .. k { if v[i] < 0 { term(-v[i], name_(s, x[i], n), first) first = 0 } }
     if c < 0 { term(-c, "", first) first = 0 }
     if first { put("0") }
 }
@@ -77,14 +85,14 @@ fn term(v, w, first) {
 }
 data KINDS = "\0u8\0u16\0u32\0u64\0i8\0i16\0i32\0i64\0f32\0f64\0bytes\0b16\0b64\0"
 fn nth_(t, i) { at = 0 while i > 0 { at = find(t, 0, at) + 1 i -= 1 } return t[at : find(t, 0, at)] }
-fn seek(s, i) { b = s[M] s[AT] = notes_at(b) + get4(b, functions_at(b) + 16 * i + 4) return byte_(s) }
+fn seek(s, i) { s[WHICH] = i b = s[M] s[AT] = notes_at(b) + get4(b, functions_at(b) + 16 * i + 4) return byte_(s) }
 fn contract(s, i) {
     b = s[M]
     n = seek(s, i)
     put("fn ", named(b, i), "(")
     for j in 0 .. n {
         if j > 0 { put(", ") }
-        put(name_(j, n))
+        put(name_(s, j, n))
         k = byte_(s)
         if k < 16 { if k != 4 { put(": ", nth_(KINDS, k)) } continue }
         if k == 32 { put(": doors ", decimal(natural_(s))) continue }
@@ -96,7 +104,7 @@ fn contract(s, i) {
     }
     put(")")
     k = byte_(s)
-    if k > 47 { put(" -> ", name_(k - 48, n)) } else { if k > 0 { put(" -> ", nth_(KINDS, k)) } }
+    if k > 47 { put(" -> ", name_(s, k - 48, n)) } else { if k > 0 { put(" -> ", nth_(KINDS, k)) } }
     put("\n")
     conditions(s, n, "  needs ")
     conditions(s, n, "  gives ")
@@ -168,9 +176,9 @@ fn one_input(s, n, j) {
     if k == 32 { natural_(s) }
     if k > 15 and k < 32 { e = byte_(s) skip_sum(s) if byte_(s) { skip_sum(s) } }
     if j < 0 { return 0 }
-    if k < 16 { put(nth_(CKINDS, k), " ", name_(j, n)) return 0 }
-    if k == 32 { put("void *const *", name_(j, n)) return 0 }
+    if k < 16 { put(nth_(CKINDS, k), " ", name_(s, j, n)) return 0 }
+    if k == 32 { put("void *const *", name_(s, j, n)) return 0 }
     if k == 16 { put("const ") } if k == 18 { put("volatile ") }
-    put(nth_(CKINDS, e), " *", name_(j, n))
+    put(nth_(CKINDS, e), " *", name_(s, j, n))
 }
 fn skip_sum(s) { k = byte_(s) whole_(s) for i in 0 .. k { byte_(s) whole_(s) } }

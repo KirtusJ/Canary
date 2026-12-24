@@ -23,6 +23,18 @@ Every step ends with something that can fail. Nothing of 0.1 leaves `main` befor
 
 Side by side: 2a and 2b, then 2c with 3a and 3b. The witness and the checker are written by different hands, and neither looks at the other's code before both pass 2a. Neither may read `check.rs` of 0.1 while writing.
 
+## Where it stands (24 December 2026)
+
+| Step | |
+|---|---|
+| 1 | Written, and followed by a checker. Claude 2's reading and his 121 attacks led to nine changes. Still open: everything about whole programs (manifest) |
+| 2a | Done by Claude 2. All 121 bad ones are refused |
+| 2b | Humboldt 0.5 is on its `main`: an assembler of its own that makes the gate's bytes without GNU tools, `stop`, numbers of 64 bits without a sign, larger programs. Open: functions of Canary as a power, commands by name with a time limit, a child that stays open, folders |
+| 2c, 3a | Claude 2 |
+| 3b | Whole numbers, memory, calls, local memory, vectors, fractions, constant tables, shared memory, doors, and bodies as machine code, for both processors. Open: what `emperor` bodies need beyond bytes, and more vectors |
+| 4 | Explains all rows so far, 37 of 42 functions of the corpus, all of Foldsmith's scanners, and [22 of 44](experiments/library/README.md) functions of the published library from bytes alone |
+| 8 | [`canary`](../tools/README.md): make, check, show, code, object, header, in one file made by Humboldt. Built and tested by GitHub on Linux and Windows, with the same modules on both. Open: running functions, the tool server, object files for Windows |
+
 ## Cheap tests to do first
 
 They can show early that a step will fail.

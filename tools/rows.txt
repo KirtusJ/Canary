@@ -168,7 +168,7 @@ fn draft(s, out) {
     n = s[FN]
     l = s[FUNS]
     notes = bytes(65536 + n * 8192)
-    names = bytes(n * 64)
+    names = bytes(n * 15 * 64 + 64)
     z = s[DOORS]
     r = 64 + 4 * z[0]
     h = r + 16 * n
@@ -181,7 +181,13 @@ fn draft(s, out) {
     for i in 0 .. s[TN] { f = z[i] set4(head_, h + 24 * i, f[2]) set4(head_, h + 4 + 24 * i, f[3]) set8(head_, h + 8 + 24 * i, f[4]) set4(head_, h + 16 + 24 * i, f[1] & 63) }
     places_of_tables(s, out)
     k = 0
-    for i in 0 .. n { f = l[i] names[k] = len(f[0]) paste(names, k + 1, f[0]) k += len(f[0]) + 1 }
+    for i in 0 .. n {
+        f = l[i]
+        k = put_name(names, k, f[0])
+        names[k] = f[4]
+        k += 1
+        for j in 0 .. f[4] { k = put_name(names, k, f[3][j][0]) }
+    }
     paste(head_, 0, "CN02")
     head_[4] = s[M]
     set4(head_, 8, s[DOORS][0])
@@ -193,6 +199,7 @@ fn draft(s, out) {
     set4(head_, 36, k)
     put(head_, out[0 : s[PLACE]], bytes(up(s[PLACE]) - s[PLACE]), s[DATA][0 : up(s[DN])], notes[0 : up(at)], names[0 : k], bytes(32))
 }
+fn put_name(b, k, w) { b[k] = len(w) paste(b, k + 1, w) return k + 1 + len(w) }
 # The tables stand behind the code, at the next multiple of 64
 fn places_of_tables(s, out) {
     l = s[TFIX]

@@ -196,6 +196,7 @@ fn tables(s, t) {
 fn largest(b, p, n, z) {
     m = 0
     for j in 0 .. n {
+        v = -1      # above everything, if there were another size
         if z == 1 { v = b[p + j] }
         if z == 2 { v = get2(b, p + j * 2) }
         if z == 4 { v = get4(b, p + j * 4) }
@@ -206,7 +207,7 @@ fn largest(b, p, n, z) {
 }
 fn letters(s, at, n) {
     b = s[1]
-    for i in at .. at + n { c = b[i] if not (c >= 'a' and c <= 'z' or c >= '0' and c <= '9' or c == '_') { return no(s, 5) } }
+    for i in at .. at + n { c = b[i] if not (c >= 'a' and c <= 'z' or c >= 'A' and c <= 'Z' or c >= '0' and c <= '9' or c == '_') { return no(s, 5) } }
     return 1
 }
 fn names(s, f) {
@@ -215,14 +216,38 @@ fn names(s, f) {
     p = get8(w, PART + 48)
     e = p + get8(w, PART + 56)
     for i in 0 .. f {
+        p = one_name(s, p, e)
+        if p == 0 { return 0 }
         if p >= e { return no(s, 5) }
-        n = b[p]
-        if n < 1 or n > 63 or p + 1 + n > e { return no(s, 5) }
-        if not letters(s, p + 1, n) { return 0 }
-        p += n + 1
+        m = b[p]
+        if m > 14 { return no(s, 5) }
+        set4(s[4], i * 16 + 12, m)      # compared with the contract later
+        p = input_names(s, p + 1, e, m)
+        if p == 0 { return 0 }
     }
     if p != e { return no(s, 5) }
     return 1
+}
+# m names, no two the same. The place behind them, or 0
+fn input_names(s, p, e, m) {
+    b = s[1]
+    first = p
+    for j in 0 .. m {
+        a = p
+        p = one_name(s, p, e)
+        if p == 0 { return 0 }
+        k = first
+        while k < a { n = k + 1 + b[k] if b[k : n] == b[a : p] { return no(s, 5) } k = n }
+    }
+    return p
+}
+# The place behind the name at p, or 0
+fn one_name(s, p, e) {
+    if p >= e { return no(s, 5) }
+    n = s[1][p]
+    if n < 1 or n > 63 or p + 1 + n > e { return no(s, 5) }
+    if not letters(s, p + 1, n) { return 0 }
+    return p + 1 + n
 }
 fn place_is(s, at) { w = s[0] if get4(s[1], at) != get8(w, POS) - get8(w, NOTES) { return no(s, 6) } return 1 }
 fn notes_start(s, d, f) {
@@ -251,6 +276,8 @@ fn notes_start(s, d, f) {
     for i in 0 .. f {
         if not place_is(s, get8(w, FUNS) + i * 16 + 4) { return 0 }
         if not contract(s, OTHER, d) { return 0 }
+        n = get4(s[4], i * 16 + 12)
+        if n != 0 and n != get8(w, OTHER + COUNT) { return no(s, 5) }
         if not example(s, OTHER) { return 0 }
     }
     return 1
@@ -610,25 +637,28 @@ fn names_given(s, n) {
     }
     return 1
 }
+const LISTEND = 256     # no byte. (A number that is also an entry stood here once, and let everything behind that entry pass)
 fn registers_match(s) {
     w = s[0]
     turn(s)
     m = byte(s)
-    h = 32
+    h = LISTEND
     if m > 0 { h = byte(s) m -= 1 }
     turn(s)
     for r in 0 .. 32 {
         g = 0
-        if h & 31 == r and h != 32 {
+        if h & 31 == r and h != LISTEND {
             g = -1
             if h >> 5 != 4 { turn(s) read_sum(s, S0, 256) turn(s) g = width_byte(h) }
-            h = 32
+            h = LISTEND
             if m > 0 { turn(s) h = byte(s) turn(s) m -= 1 }
         } else { if is_kept(w, r) { name_sum(w, S0, kept_name(w, r)) g = 64 } }
         if g < 1 { continue }
         register_x(w, EX, r)
         if not matches(s, g) { return 0 }
     }
+    # Every entry has had its turn
+    if h != LISTEND or m != 0 { return no(s, 60) }
     return 1
 }
 fn stack_matches(s) {

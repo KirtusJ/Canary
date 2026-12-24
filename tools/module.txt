@@ -8,9 +8,25 @@ fn notes_at(b) { return round64(data_at(b) + counted(b, 5)) }
 fn names_at(b) { return round64(notes_at(b) + counted(b, 6)) }
 fn begins(b, i) { return get4(b, functions_at(b) + 16 * i) }
 fn ends_at(b, i) { if i + 1 < counted(b, 1) { return begins(b, i + 1) } return counted(b, 4) }
-fn named(b, i) {
+fn named(b, i) { at = name_at(b, i) return b[at + 1 : at + 1 + b[at]] }
+fn name_at(b, i) {
     at = names_at(b)
-    while i > 0 { at += 1 + b[at] i -= 1 }
+    while i > 0 {
+        at += 1 + b[at]
+        n = b[at]
+        at += 1
+        for j in 0 .. n { at += 1 + b[at] }
+        i -= 1
+    }
+    return at
+}
+# The name of input j of function i, or nil if the module has none
+fn input_named(b, i, j) {
+    at = name_at(b, i)
+    at += 1 + b[at]
+    if j >= b[at] { return nil }
+    at += 1
+    while j > 0 { at += 1 + b[at] j -= 1 }
     return b[at + 1 : at + 1 + b[at]]
 }
 # Without what fills the gap up to the next function: int3 on x86-64, zeros on ARM64

@@ -133,6 +133,7 @@ fn x86_address(s) {
     base_ = m & 7 | (rex & 1) << 3
     n = 0
     index_ = -1
+    c = 0
     if m & 7 == 4 {
         c = b[p]
         p += 1
