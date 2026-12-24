@@ -39,7 +39,7 @@ Whenever a sum is put into a register, it is first reduced to w bits. And if in 
 
 Instructions calculate with **expressions**: `c + k₁·r₁ + k₂·r₂`, two registers or fewer, all numbers from −2^63 to 2^63 − 1. To read one *at w bits* (1 to 64) gives either a sum with a width W ≤ w, or *up to m*.
 
-1. A register that holds a door counts as *up to 2^64 − 1*.
+1. A register in it that holds a door is refused, and so it is wherever a step reads a register or asks for its size. With a door nothing can be done but to call it.
 2. If a register in it holds *up to*, none holds a sum, and `c < 0`, or some `k < 0`, or `c + k₁·m₁ + k₂·m₂ > 2^w − 1`: the result is *up to 2^w − 1*. Nothing else happens.
 3. Otherwise each register in it that holds *up to m* gets a new name with the range 0 to m, and from now on holds that name (64). First r₁, then r₂.
 4. W is the smallest of w and the widths of the registers in it that are not clear.
@@ -64,7 +64,7 @@ An expression without registers is a number, with W = w.
 2. If `a = S + f` with a number f, and the bytes f to f + n do not touch the block: this is a **place on the stack**. f must not be below the stack pointer. f + n must not be above 0, or when reading on x86-64 above 8, where the address to return to stands. On x86-64 f + 8, on ARM64 f must be a multiple of z. Done.
 3. Otherwise a needs exactly one *base*: a term with `a = 1` whose name is S, an input that is memory or doors, or a constant table. (Terms of such names with other factors do not count.) The memory belonging to it is meant; S means the block. If there is no block, or the stack pointer is above its beginning, that is refused.
 4. The *offset* is a without the base, and for the block without the distance of its beginning from S.
-5. To write needs memory to write, shared memory, or the block. In shared memory n is at most 8, and z is at least n; if it is less, it is raised to n.
+5. To write needs memory to write, shared memory, or the block. Shared memory is read and written in whole elements only: n has to be the size of the element, and z is raised to n if it is less.
 6. If `offset` and `bytes − offset − n` both have a lower end of at least 0, nothing is read. Otherwise one byte: 0 to go on, or 1, and then a sum t follows, and `offset − 2^64·t` is the offset from here on. Then `offset` and `bytes − offset − n` are shown.
 7. If z > 1: the memory has to begin at a multiple of z, and all numbers of the offset have to be multiples of z. Memory of the contract begins at a multiple of the size of its element, the block at a multiple of 16, constant tables at a multiple of 64, doors at a multiple of 8.
 

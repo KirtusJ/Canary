@@ -348,6 +348,7 @@ fn walk_loosely(s, f, mode) {
         if get8(w, OPEN) == 0 { if mode == 3 { close(s, at, next) } at = next continue }
         set8(w, NEXT, next)
         if get8(w, ARM) { k = arm_instruction(s, at) } else { k = x86_instruction(s, at) }
+        set8(w, DOORREAD, 0)
         if k == 0 { missed(s) at = next continue }
         if get8(w, OPEN) == 0 { remember_way(s, -1) }
         at = k
@@ -944,7 +945,7 @@ fn pairs(s, i, round_) {
     if round_ == 0 { for j in 0 .. n { name_sum(w, S3, get8(w, FNAMES) + j) load_sum(w, A, S3) add(w, A, A, LESS) guess(s, i) } }
     if round_ & 1 { for j in 1 .. n { for k in 0 .. j { two_together(s, i, j, k) } } }
     for j in 0 .. n {
-        if round_ & 1 == 0 { against_names(s, i, j * 256 + n, 0) against_frame(s, i, j, 0) against_names(s, i, j * 256 + n, 3) }
+        if round_ & 1 == 0 { against_names(s, i, j * 256 + n, 0) against_frame(s, i, j, 0) against_frame(s, i, j, 3) against_names(s, i, j * 256 + n, 3) }
         if round_ & 1 { against_frame(s, i, j, 1) against_names(s, i, j * 256 + n, 1) against_frame(s, i, j, 2) }
     }
 }
@@ -1020,7 +1021,8 @@ fn versus(s, i, step) {
     w = s[0]
     if step == 2 { gap(w, A, S3, S4) } else { gap(w, A, S4, S3) }
     if step == 1 { add(w, A, A, LESS) }
-    if step == 3 { add(w, A, A, ONE) }
+    # a step may go past the end by less than itself
+    if step == 3 { x = get8(w, S3 + 32) - 1 if x < 1 { x = 1 } small(w, N7, x) add(w, A, A, N7) }
     guess(s, i)
 }
 # Mode 3: what does not follow here is dropped

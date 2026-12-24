@@ -77,7 +77,7 @@ A register of 8 bits with the number 4 to 7 without REX is one of `ah ch dh bh`:
 | MOV | b a register or number, a in memory: `store [a], w/8 = b`. b in memory: w ≥ 32: `load a = [b], w/8`; w < 32: `load t = [b], w/8` · `merge a = t`. Otherwise w ≥ 32: `set a = b, w`, w < 32: `merge a = b` |
 | MOVZX, MOVSX | n the bytes of b. In memory: `load a = [b], n`, with zeros or the sign to w bits. Otherwise `set a = b, 8n` or `sign a = b, 8n (w)` |
 | LEA | `set a =` the address `, w` |
-| PUSH | `set rsp = rsp − 8, 64` · `store [rsp], 8 = a`. a may not be rsp |
+| PUSH | `set rsp = rsp − 8, 64` · `store [rsp], 8 = a`, or the number (of 4 bytes). a may not be rsp |
 | POP | `load a = [rsp], 8` · `set rsp = rsp + 8, 64`. a may not be rsp |
 | LEAVE | `set rsp = rbp, 64` · then POP of rbp |
 | XCHGA | a register with rax: `set u = a, 64` · `set a = b, w` · `set b = u, w` |

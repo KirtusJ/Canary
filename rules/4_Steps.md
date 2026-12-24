@@ -40,7 +40,7 @@ w is 8 to 64. Machine: d becomes x mod 2^w and, or, exclusive or, y mod 2^w. If 
 
 1. x and y the same register: `set d = x, w`.
 2. y a number: b = 0: d holds 0 (64). All ones: as in 1. b = 2^k − 1: `set d = x, k`. b = 2^w − 2^k: `align d = x, k (w)`. Otherwise *up to* the smaller of b and the size of x.
-3. Both hold *up to* or a door: *up to* the smaller of the sizes.
+3. Both hold *up to*: *up to* the smaller of the sizes.
 4. Otherwise: m is the smaller of the sizes. x and y are read at w bits. v is a new name, 0 to m. Then for x, and then for y: if the reading gave a sum with W = w, it is made exact without a sign, and unless that fails, `that − v` is noted. d holds v (64).
 
 **`or d = x, y (w)`** State:
@@ -93,7 +93,7 @@ In 3 of `or` and of `xor`, if the last condition is not met, the reading stays d
 
 **`pick d = c ? x : y (w)`** (w ≥ 32) Machine: d becomes x mod 2^w if the condition holds, and y mod 2^w if not. State:
 
-1. If both are registers that hold *up to* or doors: d holds *up to* the larger of the sizes. The step is over.
+1. If both are registers that hold *up to*: d holds *up to* the larger of the sizes. The step is over.
 2. x is read at w bits, then y. If one gives no sum with W = w, d holds *up to 2^w − 1*, and the step is over. X and Y are the sums. If they are the same, d holds X as (w, clear) or (64), and the step is over.
 3. If X or Y lacks an end, d holds *up to 2^w − 1*, and the step is over.
 4. c is asked for (3.5).
@@ -120,7 +120,7 @@ n is 1, 2, 4 or 8 for `load`, `store` and `shared`, and up to 64 for `touch`.
 
 **`store [x], n = y`** Machine: the n bytes at x become the lowest of y. State: n bytes are reached to write. Then:
 
-- A place on the stack: all values that share a byte with it are forgotten. If n = 8 and y is a register that does not hold a door, or a number, the place holds what y holds. If n = 4, y is read at 32 bits; *up to m*, or a sum with W = 32, as (32, clear), is what the place holds.
+- A place on the stack: all values that share a byte with it are forgotten. If n = 8 and y is a register or a number, the place holds what y holds. If n = 4, y is read at 32 bits; *up to m*, or a sum with W = 32, as (32, clear), is what the place holds.
 - Memory with a promise: it has to be a whole element. y is read at 8n bits, has to be a sum with W = 8n, and is made exact without a sign; if that fails, refused. `B − 1 −` that is shown.
 - Doors: refused.
 - Otherwise nothing.

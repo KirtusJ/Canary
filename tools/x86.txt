@@ -396,7 +396,7 @@ fn x86_push(s, r) {
     more_x(w, EX, 1, RSP)
     if not st_set(s, RSP, 64) { return 0 }
     register_x(w, EX, RSP)
-    register_x(w, EY, r)
+    if r >= 0 { register_x(w, EY, r) } else { number_x(w, EY, get8(w, XI)) }
     return st_store(s, 8, 1)
 }
 fn x86_pop(s, r) {
