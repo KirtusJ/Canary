@@ -39,6 +39,10 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v5
+      - name: The files are the same bytes here, also with the usual settings of git on Windows
+        shell: bash
+        run: cd design && sha256sum -c SHA256SUMS
+      - run: cargo test
       - run: cargo build --release
       - run: ./target/release/canary check std-x86-64 std-x86-64-v3 std-arm64
       - run: ./target/release/canary call std canary_sum_u32 "[[1,2,3],3]"
