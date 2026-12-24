@@ -44,6 +44,8 @@ fn good(s) {
     accepted(s, "fn min(a, b) -> u64 gives result <= a, result <= b\n if a < b -> l\n return b\n link l\n return a")
     accepted(s, "fn set(p: write u32[n], n, x: u32)\n i = 0\n link more\n if i >= n -> out\n p[i] = x\n i += 1\n -> more\n link out\n return")
     accepted(s, "table t: u16 = 1 2 700\nfn at(i) -> u16 needs i < 3 gives result <= 700\n a = t\n x = a[i]\n return x")
+    # A body given as machine code, with inputs. The rows of a function before it must not matter
+    accepted(s, "fn less(a, b) -> u64\n x = a - b\n return x\nfn fits(d: u32) -> u32 gives result <= 1\n on x86-64 81ff95357700 19c0 f7d8 c3\n on arm64 ff030071 e0179f1a c0035fd6")
     accepted(s, "fn half(n) -> f64\n x: f64 = n\n x = x * 0.5\n return x")
     accepted(s, "fn next(c: shared u64[1]) -> u64\n old = add c[0] 1\n return old")
     accepted(s, "doors d\n door f(n) -> u64 needs n >= 1 gives result < n\nfn g(h: d, p: read u8[n], n) -> u8 needs n >= 1\n keep q = p\n i = h.f(n)\n x = q[i]\n return x")
