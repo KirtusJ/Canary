@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - run: git init -q ../h && git -C ../h fetch -q --depth 1 https://github.com/KirtusJ/Humboldt 49ba669d679ab07f833fc0d90c04c61dfee1e4f2 && git -C ../h checkout -q FETCH_HEAD
+      - run: git init -q ../h && git -C ../h fetch -q --depth 1 https://github.com/KirtusJ/Humboldt 3db856a9486816766c6f599fcc8f7f899c24e6ba && git -C ../h checkout -q FETCH_HEAD
       - name: The gate, what to ask, and gates with one mistake each
         working-directory: gate/arm64
         run: |
@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - run: git init -q ../h && git -C ../h fetch -q --depth 1 https://github.com/KirtusJ/Humboldt 49ba669d679ab07f833fc0d90c04c61dfee1e4f2 && git -C ../h checkout -q FETCH_HEAD
+      - run: git init -q ../h && git -C ../h fetch -q --depth 1 https://github.com/KirtusJ/Humboldt 3db856a9486816766c6f599fcc8f7f899c24e6ba && git -C ../h checkout -q FETCH_HEAD
       - uses: actions/download-artifact@v4
         with: { name: questions, path: gate/arm64/run }
       - uses: actions/download-artifact@v4
