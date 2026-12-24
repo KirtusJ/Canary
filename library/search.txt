@@ -40,8 +40,6 @@ fn canary_find_u8(a: read u8[n], n, x: u8) -> size gives result <= n
   link here
     j = first p
     i += j
-    # What j is only the processor knows. This comparison never fails.
-    if i > n -> none
     return i
   link words
     # Eight bytes as one number, and the last eight. A byte that is x becomes 0, and the lowest 0 borrows first.
@@ -68,7 +66,7 @@ fn canary_find_u8(a: read u8[n], n, x: u8) -> size gives result <= n
     j = first z
     j = j >> 3
     i += j
-    # What is said about 16 holds here, too: never.
+    # Never so, but the checker does not know that z is not 0.
     if i > n -> none
     return i
   link bytes
@@ -175,9 +173,8 @@ fn canary_find_text(a: read u8[n], n, b: read u8[m], m) -> size gives result <= 
     -> blocks
   link maybe
     j = first v
-    # It is below 16, but only the processor knows. This comparison and the next never say none.
-    if j > 15 -> none
     i += j
+    # Never so, but the checker only knows that j is at most 16.
     if i >= e -> none
     q = a + i
     j = 1
