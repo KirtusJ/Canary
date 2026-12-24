@@ -289,6 +289,16 @@ static void alone(void) {
         if (queue) { CHECK(canary_queue_put(turns, cells, c, 1, UP(0, 32)) == -1); CHECK(canary_queue_take(turns, cells, c, out, UP(0, 32)) == -1); }
     }
 }
+/* Counts and turns that nobody would write, and a c that is no power of two: nothing but the memory of the contract, an end, and the result it promises */
+static void alone_garbage(void) {
+    size_t c = 1 + below(40); TO_WRITE(u64, at, 0, 9); TO_WRITE(u64, cells, 1, 2 * (c + 1)); TO_WRITE(u64, out, 2, 1); for (int i = 0; i < 9; i++) at[i] = hard64();
+    for (int k = 0; k < 20; k++) {
+        if (below(2)) at[0] = at[8] + below(3) - 1; for (size_t i = 0; i < 2 * c + 2; i++) cells[i] = below(2) ? at[below(2) * 8] + below(3) - 1 : hard64();
+        i32 r = canary_ring_put(at, cells + 2 + c, c, any()); CHECK(r == 0 || r == 1); r = canary_ring_take(at, cells + 2 + c, c, out); CHECK(r == 0 || r == 1);
+        r = canary_queue_put(at, cells, c + 1, any(), UP(below(5), 32)); CHECK(r >= -1 && r <= 1); r = canary_queue_take(at, cells, c + 1, out, UP(below(5), 32)); CHECK(r >= -1 && r <= 1);
+    }
+    canary_queue_start(at, cells, c + 1); CHECK(at[0] == 0 && at[8] == 0); for (size_t i = 0; i <= c; i++) CHECK(cells[2 * i] == i);
+}
 /* ---- given as bytes. What the processor does not have is not tried. */
 #if defined(__x86_64__)
 #include <cpuid.h>
@@ -313,5 +323,5 @@ static void given_sha256(void) { if (!has(1)) return; size_t n = length() / 8; T
 static const struct test tests[] = {T(move), T(move_apart), T(set), T(compare), T(same), T(find_u8), T(count_u8), T(find_text), T_(below_u32, 2), T_(below_u64, 2),
     T(sum_u32), T(sum_f64), T(dot_f64), T(dot_f32), T(add_f32), T(range_i32), T(random_),
     T(utf8), T(hex_write), T(hex_read), T(base64_write), T(base64_read), T(number_read), T(number_write), T(json), T(sha256), T_(sha256_known, 1000), T(crc32c), T(hash), T_(sort_u32, 4), T_(sort_u64, 4), T_(order_u32, 4),
-    T_(map, 20), T(where_u32), T(take_u32), T(sum_by_u32), T(join_u32), T(alive), T(within), T_(graph, 10), T(graph_garbage), T_(place, 8), T_(alone, 4), T(given_sums), T(given_lanes), T(given_crc32c), T(given_sha256)};
+    T_(map, 20), T(where_u32), T(take_u32), T(sum_by_u32), T(join_u32), T(alive), T(within), T_(graph, 10), T(graph_garbage), T_(place, 8), T_(alone, 4), T_(alone_garbage, 4), T(given_sums), T(given_lanes), T(given_crc32c), T(given_sha256)};
 int main(int argc, char **argv) { return judge(tests, sizeof tests / sizeof *tests, argc, argv); }

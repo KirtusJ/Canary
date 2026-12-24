@@ -99,17 +99,20 @@ fn canary_map_drop(keep keys: write u64[c], keep values: write u64[c], keep c, a
 fn canary_where_u32(a: read u32[n], n, low: u32, high: u32, out: write u32[n]) -> size gives result <= n
     i = 0
     k = 0
+    # The same as a - low < high - low, counted around 2^32. If high is not above low: nothing.
+    wide: u32 = high - low
+    wide = wide if high > low else 0
+    if n == 0 -> done
   link more
-    if i >= n -> done
-    x: u32 = a[i]
     # k never stands behind i.
     if k > i -> done
+    x: u32 = a[i]
     out[k] = i
-    y = 1 if x >= low else 0
-    y = y if x < high else 0
-    k += y
+    x -= low
+    y = k + 1
+    k = y if x < wide else k
     i += 1
-    -> more
+    if i < n -> more
   link done
     k = k if k <= n else n
     return k
@@ -117,22 +120,22 @@ fn canary_where_u32(a: read u32[n], n, low: u32, high: u32, out: write u32[n]) -
 # out[i] = a[which[i]]. Gives how many: fewer than m if a place is not in a.
 fn canary_take_u32(a: read u32[n], n, which: read u32[m], m, out: write u32[m]) -> size gives result <= m
     i = 0
+    if m == 0 -> done
   link more
-    if i >= m -> done
     j = which[i]
     if j >= n -> done
     x: u32 = a[j]
     out[i] = x
     i += 1
-    -> more
+    if i < m -> more
   link done
     return i
 
 # sums[group[i]] += values[i]. Gives how many: fewer than n if a group is not below groups.
 fn canary_sum_by_u32(values: read u32[n], group: read u32[n], n, sums: write u64[groups], groups) -> size gives result <= n
     i = 0
+    if n == 0 -> done
   link more
-    if i >= n -> done
     j = group[i]
     if j >= groups -> done
     x = values[i]
@@ -140,7 +143,7 @@ fn canary_sum_by_u32(values: read u32[n], group: read u32[n], n, sums: write u64
     y += x
     sums[j] = y
     i += 1
-    -> more
+    if i < n -> more
   link done
     return i
 

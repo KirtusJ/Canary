@@ -168,28 +168,52 @@ fn canary_set(d: write u8[n], v: i32, n) -> d
 # Below, at or above 0, as the first byte that differs says.
 fn canary_compare(a: read u8[n], b: read u8[n], n) -> i32 gives result >= -255, result <= 255
     i = 0
-    if n < 16 -> bytes
-    e = n - 16
-  link blocks
-    if i >= e -> last
-    v: u8x16 = a[i]
+    if n < 8 -> bytes
+    if n < 16 -> short
+    v: u8x16 = a[0]
+    ones: u8x16 = v == v
+    d = n - 16
+    if n < 64 -> one
+    e = n - 64
+  link four
+    v = a[i]
     w: u8x16 = b[i]
-    same: u8x16 = v == w
-    all: u8x16 = v == v
-    same = same ^ all
-    if any same -> here
-    i += 16
-    -> blocks
-  link last
-    i = e
+    p: u8x16 = v == w
+    v = a[i + 16]
+    w = b[i + 16]
+    v = v == w
+    p = p & v
+    v = a[i + 32]
+    w = b[i + 32]
+    v = v == w
+    p = p & v
+    v = a[i + 48]
+    w = b[i + 48]
+    v = v == w
+    p = p & v
+    p = p ^ ones
+    if any p -> one
+    i += 64
+    if i <= e -> four
+  link one
+    if i >= d -> last
     v = a[i]
     w = b[i]
-    same = v == w
-    all = v == v
-    same = same ^ all
-    if none same -> equal
+    p = v == w
+    p = p ^ ones
+    if any p -> here
+    i += 16
+    -> one
+  link last
+    # The last 16, some of them for the second time
+    i = d
+    v = a[i]
+    w = b[i]
+    p = v == w
+    p = p ^ ones
+    if none p -> equal
   link here
-    j = first same
+    j = first p
     i += j
   link bytes
     if i >= n -> equal
@@ -201,40 +225,81 @@ fn canary_compare(a: read u8[n], b: read u8[n], n) -> i32 gives result >= -255, 
   link on
     i += 1
     -> bytes
+  link short
+    # As two numbers of eight bytes, the first byte the highest
+    p8: u64[] = a + 0
+    q8: u64[] = b + 0
+    s = p8[0]
+    t = q8[0]
+    if s != t -> numbers
+    e = n - 8
+    p8 = a + e
+    q8 = b + e
+    s = p8[0]
+    t = q8[0]
+    if s == t -> equal
+  link numbers
+    s = swap s
+    t = swap t
+    if s > t -> above
+    return -1
+  link above
+    return 1
   link equal
     return 0
 
 # 1 if all bytes are the same, else 0. Which way it goes depends on n and never on the bytes: for secrets.
 fn canary_same(a: read u8[n], b: read u8[n], n) -> i32 gives result >= 0, result <= 1
     t = 0
+    i = 0
     if n < 16 -> bytes
     d: u8x16 = 0
-    i = 0
-    e = n - 16
-  link blocks
+    f = n - 16
+    if n < 64 -> blocks
+    e = n - 64
+  link four
     v: u8x16 = a[i]
     w: u8x16 = b[i]
     v = v ^ w
     d = d | v
+    v = a[i + 16]
+    w = b[i + 16]
+    v = v ^ w
+    d = d | v
+    v = a[i + 32]
+    w = b[i + 32]
+    v = v ^ w
+    d = d | v
+    v = a[i + 48]
+    w = b[i + 48]
+    v = v ^ w
+    d = d | v
+    i += 64
+    if i <= e -> four
+  link blocks
+    if i >= f -> last
+    v = a[i]
+    w = b[i]
+    v = v ^ w
+    d = d | v
     i += 16
-    if i < e -> blocks
-    v = a[e]
-    w = b[e]
+    -> blocks
+  link last
+    v = a[f]
+    w = b[f]
     v = v ^ w
     d = d | v
     # The sum of 16 bytes is 0 if all of them are.
     t = total d
     -> end
   link bytes
-    i = 0
-  link more
     if i >= n -> end
     x = a[i]
     y = b[i]
     x = x ^ y
     t = t | x
     i += 1
-    -> more
+    -> bytes
   link end
     r: i32 = 1 if t == 0 else 0
     return r

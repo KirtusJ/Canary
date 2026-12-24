@@ -340,6 +340,13 @@ fn canary_sha256_end(a: read u8[n], n, all, out: write u8[128]) -> size needs n 
     i += 16
     if i < 128 -> clear
     i = 0
+  link blocks
+    left = n - i
+    if left < 16 -> copy
+    z = a[i]
+    out[i] = z
+    i += 16
+    -> blocks
   link copy
     if i >= n -> close
     x = a[i]

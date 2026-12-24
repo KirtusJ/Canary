@@ -243,62 +243,37 @@ canary_add_f32_v:               # a, b, n, k
 canary_range_i32_v:             # a, n, out
         movd xmm0, dword ptr [rdi]
         pshufd xmm0, xmm0, 0
-        movdqa xmm1, xmm0       # the smallest and the largest
+        movdqa xmm1, xmm0       # the smallest and the largest, twice
+        movdqa xmm2, xmm0
+        movdqa xmm3, xmm0
         xor eax, eax
-        cmp rsi, 4
-        jb 3f
-        lea rcx, [rsi - 4]
-1:      movdqu xmm2, [rdi + 4*rax]
-        movdqa xmm3, xmm2       # smaller than the smallest?
-        movdqa xmm4, xmm0
-        pcmpgtd xmm4, xmm2
-        pand xmm3, xmm4
-        pandn xmm4, xmm0
-        por xmm4, xmm3
-        movdqa xmm0, xmm4
-        movdqa xmm4, xmm2       # larger than the largest?
-        pcmpgtd xmm4, xmm1
-        pand xmm2, xmm4
-        pandn xmm4, xmm1
-        por xmm4, xmm2
-        movdqa xmm1, xmm4
-        add rax, 4
+        cmp rsi, 8
+        jb 2f
+        lea rcx, [rsi - 8]
+1:      movdqu xmm4, [rdi + 4*rax]
+        movdqu xmm5, [rdi + 4*rax + 16]
+        pminsd xmm0, xmm4
+        pmaxsd xmm1, xmm4
+        pminsd xmm2, xmm5
+        pmaxsd xmm3, xmm5
+        add rax, 8
         cmp rax, rcx
         jbe 1b
-3:      cmp rax, rsi            # what is left, one after the other, against all lanes
-        jae 5f
-        movd xmm2, dword ptr [rdi + 4*rax]
-        pshufd xmm2, xmm2, 0
-        movdqa xmm3, xmm2
-        movdqa xmm4, xmm0
-        pcmpgtd xmm4, xmm2
-        pand xmm3, xmm4
-        pandn xmm4, xmm0
-        por xmm4, xmm3
-        movdqa xmm0, xmm4
-        movdqa xmm4, xmm2
-        pcmpgtd xmm4, xmm1
-        pand xmm2, xmm4
-        pandn xmm4, xmm1
-        por xmm4, xmm2
-        movdqa xmm1, xmm4
+        pminsd xmm0, xmm2
+        pmaxsd xmm1, xmm3
+2:      cmp rax, rsi            # what is left, one after the other
+        jae 3f
+        movd xmm4, dword ptr [rdi + 4*rax]
+        pshufd xmm4, xmm4, 0
+        pminsd xmm0, xmm4
+        pmaxsd xmm1, xmm4
         add rax, 1
-        jmp 3b
-5:      .irp turn, 0x4e, 0xb1   # the lanes of each against one another
-        pshufd xmm2, xmm0, \turn
-        movdqa xmm4, xmm0
-        pcmpgtd xmm4, xmm2
-        pand xmm2, xmm4
-        pandn xmm4, xmm0
-        por xmm4, xmm2
-        movdqa xmm0, xmm4
-        pshufd xmm2, xmm1, \turn
-        movdqa xmm4, xmm2
-        pcmpgtd xmm4, xmm1
-        pand xmm2, xmm4
-        pandn xmm4, xmm1
-        por xmm4, xmm2
-        movdqa xmm1, xmm4
+        jmp 2b
+3:      .irp turn, 0x4e, 0xb1   # the lanes of each against one another
+        pshufd xmm4, xmm0, \turn
+        pminsd xmm0, xmm4
+        pshufd xmm4, xmm1, \turn
+        pmaxsd xmm1, xmm4
         .endr
         movd dword ptr [rdx], xmm0
         movd dword ptr [rdx + 4], xmm1

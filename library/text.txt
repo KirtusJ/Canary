@@ -3,25 +3,39 @@
 # How many bytes from the start are valid UTF-8: n if all are. After RFC 3629: no overlong forms, no surrogates, nothing above 10ffff.
 fn canary_utf8(a: read u8[n], n) -> size gives result <= n
     i = 0
+  link plain
+    # Bytes below 128 stand for themselves. There are often many.
+    left = n - i
+    if left < 64 -> next
+    v: u8x16 = a[i]
+    w: u8x16 = a[i + 16]
+    v = v | w
+    w = a[i + 32]
+    v = v | w
+    w = a[i + 48]
+    v = v | w
+    if any v -> next
+    i += 64
+    -> plain
   link next
     if i >= n -> all
     c = a[i]
     if c >= 0x80 -> more
-    # Bytes below 128 stand for themselves. After one there are often others.
+    # And the eight behind it?
     left = n - i
-    if left < 33 -> one
-    v: u8x16 = a[i + 1]
-    if any v -> here
-    i += 16
-    v = a[i + 1]
-    if any v -> here
-    i += 17
-    -> next
+    if left < 9 -> one
+    q: u64[] = a + i
+    q = q + 1
+    x = q[0]
+    x = x & 0x8080808080808080
+    if x != 0 -> here
+    i += 9
+    -> plain
   link here
-    # Up to the first other byte. The comparison never says all, but only the processor knows.
-    j = first v
-    if j > 15 -> all
-    i += j
+    # Up to the first other byte
+    x = first x
+    x = x >> 3
+    i += x
   link one
     i += 1
     -> next
@@ -59,7 +73,8 @@ fn canary_utf8(a: read u8[n], n) -> size gives result <= n
     d = d & 0xc0
     if d != 0x80 -> stop
     i += 4
-    -> next
+    # Here and not to next, so that the one loop lies inside the other.
+    -> plain
   link stop
     return i
   link all

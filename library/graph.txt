@@ -5,19 +5,19 @@
 fn canary_alive(life: read i64[2*n], n, t: i64, out: write u32[n]) -> size gives result <= n
     i = 0
     k = 0
+    if n == 0 -> done
   link more
-    if i >= n -> done
     # k never stands behind i.
     if k > i -> done
     j = i << 1
     x: i64 = life[j]
     y: i64 = life[j + 1]
     out[k] = i
-    z = 1 if x <= t else 0
-    z = z if t < y else 0
-    k += z
+    z = k + 1
+    z = z if x <= t else k
+    k = z if t < y else k
     i += 1
-    -> more
+    if i < n -> more
   link done
     k = k if k <= n else n
     return k
