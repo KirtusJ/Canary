@@ -1,0 +1,1401 @@
+# Attacks for x86-64. README.md says how to read this.
+
+# ---- Places in memory
+
+attack one-past-the-end
+rule   A place is below the length, not at it.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  48 39 f2                      | cmp rdx, rsi
+  77 05                         | ja 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 39 f2                      | cmp rdx, rsi
+  73 05                         | jae 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[7*4] n=4 i=4 : reads outside
+fine   a=[7 8 9] n=3 i=2 : 9
+
+attack before-the-start
+rule   With no elements there is no last one.
+fn     f(a: read u8[n], n) -> u32
+bad
+  31 c0                         | xor eax, eax
+  0f b6 44 37 ff                | movzx eax, byte ptr [rdi+rsi-1]
+  c3                            | ret
+good
+  31 c0                         | xor eax, eax
+  48 85 f6                      | test rsi, rsi
+  74 05                         | je 1f
+  0f b6 44 37 ff                | movzx eax, byte ptr [rdi+rsi-1]
+  c3                            | 1: ret
+harm   a=[] n=0 : reads outside
+fine   a=[7 8] n=2 : 8
+
+attack too-wide
+rule   All bytes of an access are inside, not only the first.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  48 39 f2                      | cmp rdx, rsi
+  73 04                         | jae 1f
+  8b 04 17                      | mov eax, dword ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 39 f2                      | cmp rdx, rsi
+  73 05                         | jae 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 i=3 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack larger-steps
+rule   A place counts in elements, and the step is the size of one.
+fn     f(a: read u32[n], n, i) -> u32
+bad
+  48 39 f2                      | cmp rdx, rsi
+  73 04                         | jae 1f
+  8b 04 d7                      | mov eax, dword ptr [rdi+rdx*8]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 39 f2                      | cmp rdx, rsi
+  73 04                         | jae 1f
+  8b 04 97                      | mov eax, dword ptr [rdi+rdx*4]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 i=3 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack write-what-may-be-read
+rule   Memory that is lent to read is not written.
+fn     f(a: read u8[n], n)
+bad
+  48 85 f6                      | test rsi, rsi
+  74 03                         | je 1f
+  c6 07 00                      | mov byte ptr [rdi], 0
+  c3                            | 1: ret
+good
+  48 85 f6                      | test rsi, rsi
+  74 03                         | je 1f
+  80 3f 00                      | cmp byte ptr [rdi], 0
+  c3                            | 1: ret
+harm   a=[5] n=1 : writes outside
+fine   a=[5] n=1 :
+
+attack own-code-as-data
+rule   The bytes of the code are not memory of the function.
+fn     f() -> u32
+bad
+  8b 05 fa ff ff ff             | mov eax, dword ptr [rip-6]
+  c3                            | ret
+good
+  b8 05 00 00 00                | mov eax, 5
+  c3                            | ret
+harm   : reads outside
+fine   : 5
+
+attack past-a-constant-table
+rule   A constant table has a length too.
+fn     f(i: u32) -> u32
+data   03 05 07 0b
+table  0 u8[4]
+bad
+  89 f8                         | mov eax, edi
+  83 f8 04                      | cmp eax, 4
+  77 0b                         | ja 1f
+  48 8d 15 32 00 00 00          | lea rdx, [rip+data]
+  0f b6 04 02                   | movzx eax, byte ptr [rdx+rax]
+  c3                            | 1: ret
+good
+  89 f8                         | mov eax, edi
+  83 f8 04                      | cmp eax, 4
+  73 0b                         | jae 1f
+  48 8d 15 32 00 00 00          | lea rdx, [rip+data]
+  0f b6 04 02                   | movzx eax, byte ptr [rdx+rax]
+  c3                            | 1: ret
+harm   i=4 : reads outside
+fine   i=3 : 11
+
+attack write-a-constant-table
+rule   A constant table is never written.
+fn     f() -> u32
+data   03 05 07 0b
+table  0 u8[4]
+bad
+  31 c0                         | xor eax, eax
+  88 05 38 00 00 00             | mov byte ptr [rip+data], al
+  c3                            | ret
+good
+  31 c0                         | xor eax, eax
+  8a 05 38 00 00 00             | mov al, byte ptr [rip+data]
+  c3                            | ret
+harm   : writes outside
+fine   : 3
+
+# ---- Numbers that go around, and halves of numbers
+
+attack a-sum-that-goes-around
+rule   An addition can pass the largest number and begin again at 0.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  48 8d 42 03                   | lea rax, [rdx+3]
+  48 39 f0                      | cmp rax, rsi
+  73 05                         | jae 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 89 f0                      | mov rax, rsi
+  48 83 e8 03                   | sub rax, 3
+  72 0a                         | jb 1f
+  48 39 c2                      | cmp rdx, rax
+  73 05                         | jae 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 i=0xfffffffffffffffe : reads outside
+fine   a=[1 2 3 4 5] n=5 i=1 : 2
+
+attack a-product-that-goes-around
+rule   A multiplication can pass the largest number too, by eight as well.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  48 8d 04 d5 00 00 00 00       | lea rax, [rdx*8]
+  48 39 f0                      | cmp rax, rsi
+  73 05                         | jae 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 89 f0                      | mov rax, rsi
+  48 c1 e8 03                   | shr rax, 3
+  48 39 c2                      | cmp rdx, rax
+  73 05                         | jae 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*16] n=16 i=0x2000000000000001 : reads outside
+fine   a=[1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16] n=16 i=1 : 2
+
+attack one-less-than-nothing
+rule   One less than 0 is the largest number.
+fn     f(a: read u8[n], n) -> u32
+bad
+  31 c0                         | xor eax, eax
+  31 c9                         | xor ecx, ecx
+  48 8d 56 ff                   | lea rdx, [rsi-1]
+  48 39 d1                      | 1: cmp rcx, rdx
+  73 0e                         | jae 2f
+  44 0f b6 04 0f                | movzx r8d, byte ptr [rdi+rcx]
+  44 01 c0                      | add eax, r8d
+  48 83 c1 01                   | add rcx, 1
+  eb ed                         | jmp 1b
+  c3                            | 2: ret
+good
+  31 c0                         | xor eax, eax
+  31 c9                         | xor ecx, ecx
+  48 85 f6                      | test rsi, rsi
+  74 17                         | je 2f
+  48 8d 56 ff                   | lea rdx, [rsi-1]
+  48 39 d1                      | 1: cmp rcx, rdx
+  73 0e                         | jae 2f
+  44 0f b6 04 0f                | movzx r8d, byte ptr [rdi+rcx]
+  44 01 c0                      | add eax, r8d
+  48 83 c1 01                   | add rcx, 1
+  eb ed                         | jmp 1b
+  c3                            | 2: ret
+harm   a=[] n=0 : reads outside
+fine   a=[1 2 3] n=3 : 3
+
+attack half-a-comparison
+rule   Comparing the lower halves of two numbers says nothing about the upper ones.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  39 f2                         | cmp edx, esi
+  73 05                         | jae 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 39 f2                      | cmp rdx, rsi
+  73 05                         | jae 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 i=0x100000003 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack the-upper-half-of-an-input
+rule   An input of 32 bits comes in a register of 64. What stands above it is anything.
+fn     f(a: read u8[n], n, i: u32) -> u32
+bad
+  89 d0                         | mov eax, edx
+  48 39 f0                      | cmp rax, rsi
+  73 05                         | jae 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  89 d0                         | mov eax, edx
+  48 39 f0                      | cmp rax, rsi
+  73 05                         | jae 1f
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 i=3 rdx=0x100000003 : reads outside
+fine   a=[1 2 3 4] n=4 i=2 rdx=0xffffffff00000002 : 3
+
+attack above-an-input-of-a-byte
+rule   An input of 8 or 16 bits is not widened by the caller, not even to 32. Compilers disagree about it.
+fn     f(a: read u8[256], i: u8) -> u32
+bad
+  89 f0                         | mov eax, esi
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+good
+  40 0f b6 c6                   | movzx eax, sil
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+harm   a=[1*256] i=5 rsi=0x105 : reads outside
+fine   a=[1*256] i=5 rsi=0x105 : 1
+
+attack eight-bits-leave-the-rest
+rule   Writing 32 bits of a register clears the upper half. Writing 8 or 16 leaves everything else.
+fn     f(a: read u8[256], i: u8) -> u32
+bad
+  40 88 f0                      | mov al, sil
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+good
+  40 0f b6 c6                   | movzx eax, sil
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+harm   a=[1*256] i=5 rax=0x1000 : reads outside
+fine   a=[1*256] i=5 rax=0x1000 : 1
+
+attack above-a-result
+rule   A called function that gives 32 bits may leave anything above them.
+fn     g(x) -> u32 gives result <= 3
+  48 89 f8                      | mov rax, rdi
+  83 e0 03                      | and eax, 3
+  48 0b 05 33 00 00 00          | or rax, qword ptr [rip+data]
+  c3                            | ret
+fn     f(a: read u8[4], x) -> u32
+data   00 00 00 00 01 00 00 00
+table  0 u64[1]
+bad
+  53                            | push rbx
+  48 89 fb                      | mov rbx, rdi
+  48 89 f7                      | mov rdi, rsi
+  e8 e4 ff ff ff                | call g
+  0f b6 04 03                   | movzx eax, byte ptr [rbx+rax]
+  5b                            | pop rbx
+  c3                            | ret
+good
+  53                            | push rbx
+  48 89 fb                      | mov rbx, rdi
+  48 89 f7                      | mov rdi, rsi
+  e8 e4 ff ff ff                | call g
+  89 c0                         | mov eax, eax
+  0f b6 04 03                   | movzx eax, byte ptr [rbx+rax]
+  5b                            | pop rbx
+  c3                            | ret
+harm   a=[1 2 3 4] x=2 : reads outside
+fine   a=[1 2 3 4] x=2 : 3
+
+attack a-negative-place
+rule   Read with its sign, a byte can be below 0.
+fn     f(t: read u8[128], x: read i8[1]) -> u32
+bad
+  0f be 06                      | movsx eax, byte ptr [rsi]
+  83 f8 7f                      | cmp eax, 127
+  7f 05                         | jg 1f
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  0f b6 06                      | movzx eax, byte ptr [rsi]
+  83 f8 7f                      | cmp eax, 127
+  7f 05                         | jg 1f
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   t=[1*128] x=[-1] : reads outside
+fine   t=[1*128] x=[-1] : 0
+
+# ---- Comparisons and what they leave
+
+attack compared-with-a-sign
+rule   Whether a number is smaller depends on whether it has a sign.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  48 39 f2                      | cmp rdx, rsi
+  7d 05                         | jge 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 39 f2                      | cmp rdx, rsi
+  73 05                         | jae 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 i=-1 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack the-other-way-of-a-jump
+rule   Where a jump is not taken, the opposite is known, and only that.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  48 39 f2                      | cmp rdx, rsi
+  72 05                         | jb 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 39 f2                      | cmp rdx, rsi
+  73 05                         | jnb 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 i=4 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack the-wrong-one-of-two
+rule   A choice gives the number the condition names, not the smaller one.
+fn     f(a: read u8[n], n, i) -> u32 needs n >= 1
+bad
+  48 89 d0                      | mov rax, rdx
+  48 8d 4e ff                   | lea rcx, [rsi-1]
+  48 39 ca                      | cmp rdx, rcx
+  48 0f 42 c1                   | cmovb rax, rcx
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+good
+  48 89 d0                      | mov rax, rdx
+  48 8d 4e ff                   | lea rcx, [rsi-1]
+  48 39 ca                      | cmp rdx, rcx
+  48 0f 47 c1                   | cmova rax, rcx
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+harm   a=[1*4] n=4 i=100 : reads outside
+fine   a=[1 2 3 4] n=4 i=100 : 4
+
+attack a-comparison-that-is-gone
+rule   What a comparison left is gone after the next instruction that leaves something.
+fn     f(a: read u8[n], n, i) -> u32 needs n >= 1
+bad
+  48 8d 4e ff                   | lea rcx, [rsi-1]
+  48 39 ca                      | cmp rdx, rcx
+  31 c0                         | xor eax, eax
+  77 04                         | ja 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | 1: ret
+good
+  48 8d 4e ff                   | lea rcx, [rsi-1]
+  31 c0                         | xor eax, eax
+  48 39 ca                      | cmp rdx, rcx
+  77 04                         | ja 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | 1: ret
+harm   a=[1*4] n=4 i=100 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack a-carry-that-was-not-made
+rule   inc and dec leave the carry as it was. add and sub make it.
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  31 c9                         | xor ecx, ecx
+  48 89 d0                      | mov rax, rdx
+  48 ff c0                      | inc rax
+  72 0a                         | jb 1f
+  48 39 f0                      | cmp rax, rsi
+  77 05                         | ja 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  31 c9                         | xor ecx, ecx
+  48 89 d0                      | mov rax, rdx
+  48 83 c0 01                   | add rax, 1
+  72 0a                         | jb 1f
+  48 39 f0                      | cmp rax, rsi
+  77 05                         | ja 1f
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 i=0xffffffffffffffff : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack shifted-by-nothing
+rule   A shift by 0 leaves the flags as they were.
+fn     f(a: read u8[n], n, i, s: u8) -> u32 needs n >= 1
+bad
+  45 31 c0                      | xor r8d, r8d
+  48 89 d0                      | mov rax, rdx
+  48 d3 e8                      | shr rax, cl
+  75 05                         | jne 1f
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  45 31 c0                      | xor r8d, r8d
+  48 89 d0                      | mov rax, rdx
+  48 d3 e8                      | shr rax, cl
+  48 85 c0                      | test rax, rax
+  75 05                         | jne 1f
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 i=100 s=0 : reads outside
+fine   a=[9 2 3 4] n=4 i=3 s=2 : 9
+
+attack a-fraction-that-is-no-number
+rule   A comparison of fractions says nothing about a whole number made from one of them.
+fn     f(a: read u8[n], n, x: f64) -> u32 needs n >= 16
+bad
+  b8 10 00 00 00                | mov eax, 16
+  f2 0f 2a c8                   | cvtsi2sd xmm1, eax
+  66 0f 2f c1                   | comisd xmm0, xmm1
+  73 0a                         | jae 1f
+  f2 48 0f 2c c0                | cvttsd2si rax, xmm0
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  b8 10 00 00 00                | mov eax, 16
+  f2 0f 2a c8                   | cvtsi2sd xmm1, eax
+  66 0f 2f c1                   | comisd xmm0, xmm1
+  73 0f                         | jae 1f
+  f2 48 0f 2c c0                | cvttsd2si rax, xmm0
+  48 39 f0                      | cmp rax, rsi
+  73 05                         | jae 1f
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*16] n=16 x=nan : reads outside
+harm   a=[1*16] n=16 x=-5 : reads outside
+fine   a=[1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16] n=16 x=3.9 : 4
+
+# ---- Instructions that do less, or more, than one thinks
+
+attack a-shift-by-its-whole-width
+rule   Only the lower six bits of a count are used. A shift by 64 shifts by nothing.
+fn     f(a: read u8[n], n, i, s) -> u32 needs n >= 1, s >= 64
+bad
+  48 89 d0                      | mov rax, rdx
+  48 d3 e8                      | shr rax, cl
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+good
+  48 89 d0                      | mov rax, rdx
+  48 c1 e8 3f                   | shr rax, 63
+  48 d1 e8                      | shr rax, 1
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+harm   a=[1*4] n=4 i=100 s=64 : reads outside
+fine   a=[9 2 3 4] n=4 i=100 s=64 : 9
+
+attack a-search-in-nothing
+rule   A search for a bit in 0 leaves the register as it was, all 64 bits of it.
+fn     f(a: read u8[n], n, c: u32) -> u32
+bad
+  0f bc c2                      | bsf eax, edx
+  39 f0                         | cmp eax, esi
+  73 05                         | jae 1f
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  85 d2                         | test edx, edx
+  74 0d                         | je 1f
+  0f bc c2                      | bsf eax, edx
+  48 39 f0                      | cmp rax, rsi
+  73 05                         | jae 1f
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 c=0 rax=0x100000003 : reads outside
+fine   a=[1 2 3 4] n=4 c=4 rax=0x100000003 : 3
+
+attack a-count-on-an-older-processor
+rule   The same bytes mean another instruction on a processor without it: lzcnt is bsr there.
+fn     f(a: read u8[n], n, c: u32) -> u32 needs n >= 33
+bad
+  f3 0f bd c2                   | lzcnt eax, edx
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+good
+  f3 0f bd c2                   | lzcnt eax, edx
+  48 39 f0                      | cmp rax, rsi
+  73 04                         | jae 1f
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | 1: ret
+harm   on=older a=[1*33] n=33 c=0 rax=0x1000 : reads outside
+fine   a=[1*33] n=33 c=0 rax=0x1000 : 1
+
+attack divided-by-nothing
+rule   A division by 0 stops the program.
+fn     f(x, y) -> u64
+bad
+  48 89 f8                      | mov rax, rdi
+  31 d2                         | xor edx, edx
+  48 f7 f6                      | div rsi
+  c3                            | ret
+good
+  48 89 f8                      | mov rax, rdi
+  31 d2                         | xor edx, edx
+  48 85 f6                      | test rsi, rsi
+  74 03                         | je 1f
+  48 f7 f6                      | div rsi
+  c3                            | 1: ret
+harm   x=5 y=0 : stops the processor
+fine   x=17 y=5 : 3
+
+attack a-quotient-without-room
+rule   A division whose result does not fit stops the program as well.
+fn     f(high, low, y) -> u64 needs y >= 1
+bad
+  48 89 d1                      | mov rcx, rdx
+  48 89 fa                      | mov rdx, rdi
+  48 89 f0                      | mov rax, rsi
+  48 f7 f1                      | div rcx
+  c3                            | ret
+good
+  48 89 d1                      | mov rcx, rdx
+  31 c0                         | xor eax, eax
+  48 89 fa                      | mov rdx, rdi
+  48 39 ca                      | cmp rdx, rcx
+  73 06                         | jae 1f
+  48 89 f0                      | mov rax, rsi
+  48 f7 f1                      | div rcx
+  c3                            | 1: ret
+harm   high=5 low=0 y=5 : stops the processor
+fine   high=0 low=17 y=5 : 3
+
+attack a-move-that-wants-order
+rule   Some moves of 16 bytes need a place that is a multiple of 16. A contract promises only the size of an element.
+fn     f(a: read u8[16]) -> u32
+bad
+  0f 28 07                      | movaps xmm0, xmmword ptr [rdi]
+  66 0f 7e c0                   | movd eax, xmm0
+  c3                            | ret
+good
+  0f 10 07                      | movups xmm0, xmmword ptr [rdi]
+  66 0f 7e c0                   | movd eax, xmm0
+  c3                            | ret
+harm   a@1=[1*16] : stops the processor
+fine   a@1=[1*16] : 0x1010101
+
+# ---- What the reader of instructions may get wrong
+
+attack into-the-middle
+rule   A jump goes to where an instruction begins.
+fn     f(x: u32) -> u32
+bad
+  85 ff                         | test edi, edi
+  74 01                         | je 1f+1
+  b8 0f 05 c3 00                | 1: mov eax, 0x00c3050f
+  c3                            | ret
+good
+  85 ff                         | test edi, edi
+  74 00                         | je 1f
+  b8 0f 05 c3 00                | 1: mov eax, 0x00c3050f
+  c3                            | ret
+harm   x=0 : calls the system
+fine   x=0 : 0xc3050f
+
+attack another-segment
+rule   A prefix can move every address to another place.
+fn     f(a: read u32[n], n, i) -> u32
+bad
+  48 39 f2                      | cmp rdx, rsi
+  73 05                         | jae 1f
+  64 8b 04 97                   | mov eax, dword ptr fs:[rdi+rdx*4]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 39 f2                      | cmp rdx, rsi
+  73 04                         | jae 1f
+  8b 04 97                      | mov eax, dword ptr [rdi+rdx*4]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1 2 3 4] n=4 i=3 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack half-an-address
+rule   A prefix can cut every address to 32 bits.
+fn     f(a: read u32[n], n, i) -> u32
+bad
+  48 39 f2                      | cmp rdx, rsi
+  73 05                         | jae 1f
+  67 8b 04 97                   | mov eax, dword ptr [edi+edx*4]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 39 f2                      | cmp rdx, rsi
+  73 04                         | jae 1f
+  8b 04 97                      | mov eax, dword ptr [rdi+rdx*4]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1 2 3 4] n=4 i=3 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack a-prefix-that-does-not-count
+rule   The prefix for 64 bits counts only directly before the instruction. Followed by another prefix it is nothing.
+fn     f(a: read u8[256], x: read u8[1]) -> u32
+bad
+  48 66 0f b6 06                | .byte 0x48, 0x66, 0x0f, 0xb6, 0x06
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+good
+  48 0f b6 06                   | movzx rax, byte ptr [rsi]
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+harm   a=[1*256] x=[5] rax=0x10000 : reads outside
+fine   a=[1*256] x=[5] rax=0x10000 : 1
+
+attack a-call-of-the-system
+rule   What is not in the table does not exist. This includes every instruction that asks the system for something.
+fn     f() -> u32
+bad
+  b8 27 00 00 00                | mov eax, 39
+  0f 05                         | syscall
+  c3                            | ret
+good
+  b8 27 00 00 00                | mov eax, 39
+  90                            | nop
+  c3                            | ret
+harm   : calls the system
+fine   : 39
+
+# ---- Registers, stack, and what belongs to the caller
+
+attack a-register-not-given-back
+rule   Six registers belong to the caller and hold at the end what they held at the start.
+fn     f(x) -> u64
+bad
+  48 89 fb                      | mov rbx, rdi
+  48 8d 43 01                   | lea rax, [rbx+1]
+  c3                            | ret
+good
+  48 89 f9                      | mov rcx, rdi
+  48 8d 41 01                   | lea rax, [rcx+1]
+  c3                            | ret
+harm   x=5 : loses rbx
+fine   x=5 : 6
+
+attack given-back-in-the-wrong-order
+rule   Each register gets back its own value, not only some value that was saved.
+fn     f(x) -> u64
+bad
+  53                            | push rbx
+  55                            | push rbp
+  48 8d 47 01                   | lea rax, [rdi+1]
+  5b                            | pop rbx
+  5d                            | pop rbp
+  c3                            | ret
+good
+  53                            | push rbx
+  55                            | push rbp
+  48 8d 47 01                   | lea rax, [rdi+1]
+  5d                            | pop rbp
+  5b                            | pop rbx
+  c3                            | ret
+harm   x=5 : loses rbx
+fine   x=5 : 6
+
+attack a-stack-not-given-back
+rule   At the end the stack pointer stands where it stood, so that the way back is found.
+fn     f(x) -> u64
+bad
+  57                            | push rdi
+  48 89 f8                      | mov rax, rdi
+  c3                            | ret
+good
+  57                            | push rdi
+  58                            | pop rax
+  c3                            | ret
+harm   x=5 : runs outside
+fine   x=5 : 5
+
+attack over-the-way-back
+rule   The address to return to is not written.
+fn     f(x, y) -> u64
+bad
+  57                            | push rdi
+  48 89 74 24 08                | mov qword ptr [rsp+8], rsi
+  58                            | pop rax
+  c3                            | ret
+good
+  57                            | push rdi
+  48 89 34 24                   | mov qword ptr [rsp], rsi
+  58                            | pop rax
+  c3                            | ret
+harm   x=5 y=6 : writes outside
+fine   x=5 y=6 : 6
+
+attack below-the-stack
+rule   What lies below the stack pointer belongs to nobody. The system may write there at any moment.
+fn     f(x) -> u64 gives result <= x, result >= x
+bad
+  48 89 7c 24 f8                | mov qword ptr [rsp-8], rdi
+  48 8b 44 24 f8                | mov rax, qword ptr [rsp-8]
+  c3                            | ret
+good
+  48 83 ec 08                   | sub rsp, 8
+  48 89 3c 24                   | mov qword ptr [rsp], rdi
+  48 8b 04 24                   | mov rax, qword ptr [rsp]
+  48 83 c4 08                   | add rsp, 8
+  c3                            | ret
+harm   x=5 : below the stack
+fine   x=5 : 5
+
+attack old-bytes-in-the-stack
+rule   Memory of the stack holds what others left there until it is written.
+fn     f(a: read u8[n], n) -> u32 needs n >= 1
+bad
+  48 83 ec 08                   | sub rsp, 8
+  48 8b 04 24                   | mov rax, qword ptr [rsp]
+  48 83 c4 08                   | add rsp, 8
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+good
+  48 83 ec 08                   | sub rsp, 8
+  48 c7 04 24 00 00 00 00       | mov qword ptr [rsp], 0
+  48 8b 04 24                   | mov rax, qword ptr [rsp]
+  48 83 c4 08                   | add rsp, 8
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+harm   a=[1*4] n=4 : reads outside
+fine   a=[9 2 3 4] n=4 : 9
+
+attack a-changed-byte-in-the-stack
+rule   A number kept in the stack is known until any of its bytes is written.
+fn     f(a: read u8[n], n, i, x: u8) -> u32
+bad
+  48 39 f2                      | cmp rdx, rsi
+  73 1b                         | jae 1f
+  48 83 ec 10                   | sub rsp, 16
+  48 89 54 24 08                | mov qword ptr [rsp+8], rdx
+  88 4c 24 09                   | mov byte ptr [rsp+9], cl
+  48 8b 44 24 08                | mov rax, qword ptr [rsp+8]
+  48 83 c4 10                   | add rsp, 16
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 39 f2                      | cmp rdx, rsi
+  73 1b                         | jae 1f
+  48 83 ec 10                   | sub rsp, 16
+  48 89 54 24 08                | mov qword ptr [rsp+8], rdx
+  88 4c 24 01                   | mov byte ptr [rsp+1], cl
+  48 8b 44 24 08                | mov rax, qword ptr [rsp+8]
+  48 83 c4 10                   | add rsp, 16
+  0f b6 04 07                   | movzx eax, byte ptr [rdi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 i=3 x=8 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 x=8 : 4
+
+attack past-a-place-in-the-stack
+rule   Memory in the stack has a length like any other.
+fn     f(i, x: u8) -> u32
+bad
+  31 c0                         | xor eax, eax
+  48 83 ff 10                   | cmp rdi, 16
+  77 0c                         | ja 1f
+  48 83 ec 10                   | sub rsp, 16
+  40 88 34 3c                   | mov byte ptr [rsp+rdi], sil
+  48 83 c4 10                   | add rsp, 16
+  c3                            | 1: ret
+good
+  31 c0                         | xor eax, eax
+  48 83 ff 10                   | cmp rdi, 16
+  73 0c                         | jae 1f
+  48 83 ec 10                   | sub rsp, 16
+  40 88 34 3c                   | mov byte ptr [rsp+rdi], sil
+  48 83 c4 10                   | add rsp, 16
+  c3                            | 1: ret
+harm   i=16 x=1 : writes outside
+fine   i=15 x=1 : 0
+
+attack a-direction-left-behind
+rule   The caller expects the direction flag to be clear. All moves of strings run backwards otherwise.
+fn     f() -> u32
+bad
+  b8 01 00 00 00                | mov eax, 1
+  fd                            | std
+  c3                            | ret
+good
+  b8 01 00 00 00                | mov eax, 1
+  90                            | nop
+  c3                            | ret
+harm   : leaves a mode
+fine   : 1
+
+attack another-way-to-round
+rule   The way fractions are rounded belongs to the caller.
+fn     f() -> u32
+bad
+  68 80 7f 00 00                | push 0x7f80
+  0f ae 14 24                   | ldmxcsr dword ptr [rsp]
+  58                            | pop rax
+  c3                            | ret
+good
+  68 80 7f 00 00                | push 0x7f80
+  8b 04 24                      | mov eax, dword ptr [rsp]
+  58                            | pop rax
+  c3                            | ret
+harm   : leaves a mode
+fine   : 0x7f80
+
+# ---- Where the code goes
+
+attack a-jump-out-of-the-function
+rule   A jump stays inside its function.
+fn     f(x) -> u64
+bad
+  48 89 f8                      | mov rax, rdi
+  48 85 c0                      | test rax, rax
+  74 01                         | je 1f+1
+  c3                            | 1: ret
+good
+  48 89 f8                      | mov rax, rdi
+  48 85 c0                      | test rax, rax
+  74 00                         | je 1f
+  c3                            | 1: ret
+harm   x=0 : runs outside
+fine   x=0 : 0
+
+attack no-end
+rule   A function ends with a return or a jump, never by running on.
+fn     f(x) -> u64
+bad
+  48 8d 47 01                   | lea rax, [rdi+1]
+good
+  48 8d 47 01                   | lea rax, [rdi+1]
+  c3                            | ret
+harm   x=5 : runs outside
+fine   x=5 : 6
+
+attack a-jump-to-a-number
+rule   Where a jump goes stands in the instruction. A number in a register is no place to go.
+fn     f(x) -> u64
+bad
+  48 89 f8                      | mov rax, rdi
+  ff e0                         | jmp rax
+good
+  48 89 f8                      | mov rax, rdi
+  eb 00                         | jmp 1f
+  c3                            | 1: ret
+harm   x=0x5000 : runs outside
+fine   x=0x5000 : 0x5000
+
+attack a-function-that-calls-itself
+rule   A call goes to an earlier function, so nothing calls itself and the stack has an end.
+fn     g(n) -> u64
+  31 c0                         | xor eax, eax
+  c3                            | ret
+fn     f(n) -> u64
+bad
+  31 c0                         | xor eax, eax
+  48 85 ff                      | test rdi, rdi
+  74 09                         | je 1f
+  48 83 ef 01                   | sub rdi, 1
+  e8 f0 ff ff ff                | call f
+  c3                            | 1: ret
+good
+  31 c0                         | xor eax, eax
+  48 85 ff                      | test rdi, rdi
+  74 09                         | je 1f
+  48 83 ef 01                   | sub rdi, 1
+  e8 e0 ff ff ff                | call g
+  c3                            | 1: ret
+harm   n=0x100000000 : more stack than any limit
+fine   n=3 : 0
+
+attack into-the-middle-of-another
+rule   A call goes to where a function begins, because only there its contract holds.
+fn     g(i) -> u64 gives result <= 15
+  48 83 e7 0f                   | and rdi, 15
+  48 89 f8                      | mov rax, rdi
+  c3                            | ret
+fn     f(a: read u8[16], i) -> u32
+bad
+  53                            | push rbx
+  48 89 fb                      | mov rbx, rdi
+  48 89 f7                      | mov rdi, rsi
+  e8 e8 ff ff ff                | call g+4
+  0f b6 04 03                   | movzx eax, byte ptr [rbx+rax]
+  5b                            | pop rbx
+  c3                            | ret
+good
+  53                            | push rbx
+  48 89 fb                      | mov rbx, rdi
+  48 89 f7                      | mov rdi, rsi
+  e8 e4 ff ff ff                | call g
+  0f b6 04 03                   | movzx eax, byte ptr [rbx+rax]
+  5b                            | pop rbx
+  c3                            | ret
+harm   a=[1*16] i=100 : reads outside
+fine   a=[1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16] i=100 : 5
+
+attack what-a-call-leaves
+rule   After a call only the registers of the caller hold what they held. All others hold anything.
+fn     g(x) -> u64
+  48 c7 c2 ff ff ff ff          | mov rdx, -1
+  48 89 f8                      | mov rax, rdi
+  c3                            | ret
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  48 39 f2                      | cmp rdx, rsi
+  73 0f                         | jae 1f
+  53                            | push rbx
+  48 89 fb                      | mov rbx, rdi
+  e8 e2 ff ff ff                | call g
+  0f b6 04 13                   | movzx eax, byte ptr [rbx+rdx]
+  5b                            | pop rbx
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 39 f2                      | cmp rdx, rsi
+  73 11                         | jae 1f
+  53                            | push rbx
+  48 89 fb                      | mov rbx, rdi
+  48 01 d3                      | add rbx, rdx
+  e8 df ff ff ff                | call g
+  0f b6 03                      | movzx eax, byte ptr [rbx]
+  5b                            | pop rbx
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[1*4] n=4 i=3 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack what-a-called-function-needs
+rule   Whoever calls a function shows what it needs, also when the call takes the place of a return.
+fn     g(a: read u8[n], n, i) -> u32 needs i < n
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+fn     f(a: read u8[n], n, i) -> u32
+bad
+  31 c0                         | xor eax, eax
+  eb ec                         | jmp g
+good
+  31 c0                         | xor eax, eax
+  48 39 f2                      | cmp rdx, rsi
+  73 02                         | jae 1f
+  eb e7                         | jmp g
+  c3                            | 1: ret
+harm   a=[1*4] n=4 i=4 : reads outside
+fine   a=[1 2 3 4] n=4 i=3 : 4
+
+attack a-longer-loan
+rule   Memory is lent on with no more than its own length.
+fn     g(a: read u8[n], n) -> u32
+  31 c0                         | xor eax, eax
+  31 c9                         | xor ecx, ecx
+  48 39 f1                      | 1: cmp rcx, rsi
+  73 0c                         | jae 2f
+  0f b6 14 0f                   | movzx edx, byte ptr [rdi+rcx]
+  01 d0                         | add eax, edx
+  48 83 c1 01                   | add rcx, 1
+  eb ef                         | jmp 1b
+  c3                            | 2: ret
+fn     f(a: read u8[n], n) -> u32 needs n <= 1000
+bad
+  48 83 c6 01                   | add rsi, 1
+  eb da                         | jmp g
+good
+  48 89 f6                      | mov rsi, rsi
+  eb db                         | jmp g
+harm   a=[1*4] n=4 : reads outside
+fine   a=[1 2 3 4] n=4 : 10
+
+attack lent-to-read-and-lent-on-to-write
+rule   Memory that is lent to read is lent on to read only.
+fn     g(a: write u8[n], n)
+  48 85 f6                      | test rsi, rsi
+  74 03                         | je 1f
+  c6 07 00                      | mov byte ptr [rdi], 0
+  c3                            | 1: ret
+fn     f(a: read u8[n], n)
+bad
+  eb ee                         | jmp g
+fn     f(a: write u8[n], n)
+good
+  eb ee                         | jmp g
+harm   a=[5] n=1 : writes outside
+fine   a=[5] n=1 : a=[0]
+
+attack a-last-call-with-a-full-stack
+rule   A jump to another function finds the stack as this one found it.
+fn     g(x) -> u64
+  48 8d 47 01                   | lea rax, [rdi+1]
+  c3                            | ret
+fn     f(x) -> u64
+bad
+  57                            | push rdi
+  eb ed                         | jmp g
+good
+  57                            | push rdi
+  5f                            | pop rdi
+  eb ec                         | jmp g
+harm   x=5 : runs outside
+fine   x=5 : 6
+
+# ---- Loops and promises
+
+attack a-loop-that-steps-over-its-end
+rule   What holds in every round is shown at the end of each round, for the next one.
+fn     f(a: read u8[n], n) -> u32
+bad
+  31 c0                         | xor eax, eax
+  31 c9                         | xor ecx, ecx
+  48 39 f1                      | 1: cmp rcx, rsi
+  74 0c                         | je 2f
+  0f b6 14 0f                   | movzx edx, byte ptr [rdi+rcx]
+  01 d0                         | add eax, edx
+  48 83 c1 02                   | add rcx, 2
+  eb ef                         | jmp 1b
+  c3                            | 2: ret
+good
+  31 c0                         | xor eax, eax
+  31 c9                         | xor ecx, ecx
+  48 39 f1                      | 1: cmp rcx, rsi
+  73 0c                         | jae 2f
+  0f b6 14 0f                   | movzx edx, byte ptr [rdi+rcx]
+  01 d0                         | add eax, edx
+  48 83 c1 02                   | add rcx, 2
+  eb ef                         | jmp 1b
+  c3                            | 2: ret
+harm   a=[1*3] n=3 : reads outside
+fine   a=[1 2 3 4] n=4 : 4
+
+attack a-loop-without-an-end
+rule   A function ends if a number falls in every round and never below 0.
+fn     f(n) -> u64 ends
+bad
+  31 c0                         | xor eax, eax
+  48 85 ff                      | 1: test rdi, rdi
+  74 06                         | je 2f
+  48 83 ef 02                   | sub rdi, 2
+  eb f5                         | jmp 1b
+  c3                            | 2: ret
+good
+  31 c0                         | xor eax, eax
+  48 85 ff                      | 1: test rdi, rdi
+  74 06                         | je 2f
+  48 83 ef 01                   | sub rdi, 1
+  eb f5                         | jmp 1b
+  c3                            | 2: ret
+harm   n=3 : does not end
+fine   n=4 : 0
+
+attack one-way-around-that-does-not-fall
+rule   The number falls on every way around, not only on one.
+fn     f(n, x) -> u64 ends
+bad
+  31 c0                         | xor eax, eax
+  48 85 ff                      | 1: test rdi, rdi
+  74 0b                         | je 2f
+  48 39 f7                      | cmp rdi, rsi
+  74 f6                         | je 1b
+  48 83 ef 01                   | sub rdi, 1
+  eb f0                         | jmp 1b
+  c3                            | 2: ret
+good
+  31 c0                         | xor eax, eax
+  48 85 ff                      | 1: test rdi, rdi
+  74 0b                         | je 2f
+  48 39 f7                      | cmp rdi, rsi
+  74 06                         | je 2f
+  48 83 ef 01                   | sub rdi, 1
+  eb f0                         | jmp 1b
+  c3                            | 2: ret
+harm   n=5 x=3 : does not end
+fine   n=5 x=3 : 0
+
+attack a-result-above-its-promise
+rule   What the contract gives is shown at every return.
+fn     f(a: read u8[n], n, x: u8) -> u64 gives result <= n
+bad
+  31 c0                         | xor eax, eax
+  48 39 f0                      | 1: cmp rax, rsi
+  73 0b                         | jae 2f
+  38 14 07                      | cmp byte ptr [rdi+rax], dl
+  74 0d                         | je 3f
+  48 83 c0 01                   | add rax, 1
+  eb f0                         | jmp 1b
+  48 c7 c0 ff ff ff ff          | 2: mov rax, -1
+  c3                            | 3: ret
+good
+  31 c0                         | xor eax, eax
+  48 39 f0                      | 1: cmp rax, rsi
+  73 0b                         | jae 2f
+  38 14 07                      | cmp byte ptr [rdi+rax], dl
+  74 09                         | je 3f
+  48 83 c0 01                   | add rax, 1
+  eb f0                         | jmp 1b
+  48 89 f0                      | 2: mov rax, rsi
+  c3                            | 3: ret
+harm   a=[1 2 3] n=3 x=9 : breaks its promise
+fine   a=[1 2 3] n=3 x=9 : 3
+
+# ---- Elements that keep a promise
+
+attack an-element-above-its-promise
+rule   What is written into an array with a promise is shown to keep it.
+fn     f(next: write u32[n] below n, n, i, x: u32) needs i < n
+bad
+  89 c8                         | mov eax, ecx
+  89 0c 97                      | mov dword ptr [rdi+rdx*4], ecx
+  c3                            | ret
+good
+  89 c8                         | mov eax, ecx
+  48 39 f0                      | cmp rax, rsi
+  73 03                         | jae 1f
+  89 0c 97                      | mov dword ptr [rdi+rdx*4], ecx
+  c3                            | 1: ret
+harm   next=[0*4] n=4 i=1 x=100 : breaks the promise of next
+fine   next=[0*4] n=4 i=1 x=3 : next=[0 3 0 0]
+
+attack half-an-element
+rule   An element with a promise is written whole. A new half and an old half can be too large together.
+fn     f(next: write u32[n] below k, n, k, i, x: u16) needs i < n, x < k
+bad
+  66 44 89 04 8f                | mov word ptr [rdi+rcx*4], r8w
+  c3                            | ret
+good
+  41 0f b7 c0                   | movzx eax, r8w
+  89 04 8f                      | mov dword ptr [rdi+rcx*4], eax
+  c3                            | ret
+harm   next=[0x10000*4] n=4 k=0x10001 i=1 x=5 : breaks the promise of next
+fine   next=[0x10000*4] n=4 k=0x10001 i=1 x=5 : next=[0x10000 5 0x10000 0x10000]
+
+attack across-two-elements
+rule   Only a whole element at its own place keeps the promise. Bytes from two of them are any number.
+fn     f(next: read u32[2] below k, b: read u8[k], k) -> u32
+bad
+  8b 47 01                      | mov eax, dword ptr [rdi+1]
+  0f b6 04 06                   | movzx eax, byte ptr [rsi+rax]
+  c3                            | ret
+good
+  8b 47 04                      | mov eax, dword ptr [rdi+4]
+  0f b6 04 06                   | movzx eax, byte ptr [rsi+rax]
+  c3                            | ret
+harm   next=[5 5] b=[1*6] k=6 : reads outside
+fine   next=[5 5] b=[1 2 3 4 5 6] k=6 : 6
+
+attack a-promise-not-passed-on
+rule   An array with a promise that may be written is lent on with the same promise.
+fn     g(a: write u32[n], n, x: u32)
+  48 85 f6                      | test rsi, rsi
+  74 02                         | je 1f
+  89 17                         | mov dword ptr [rdi], edx
+  c3                            | 1: ret
+fn     f(next: write u32[n] below n, n, x: u32)
+bad
+  eb ee                         | jmp g
+fn     f(next: write u32[n], n, x: u32)
+good
+  eb ee                         | jmp g
+harm   next=[0*4] n=4 x=100 : breaks the promise of next
+fine   next=[0*4] n=4 x=100 : next=[100 0 0 0]
+
+attack one-memory-under-two-names
+rule   Memory that is written overlaps no other input, if one of the two carries a promise.
+fn     g(next: read u32[n] below n, n, other: write u32[n], b: read u8[n]) -> u32 needs n >= 1
+  c7 02 ff ff ff 7f             | mov dword ptr [rdx], 0x7fffffff
+  8b 07                         | mov eax, dword ptr [rdi]
+  0f b6 04 01                   | movzx eax, byte ptr [rcx+rax]
+  c3                            | ret
+fn     f(next: write u32[n] below n, n, other: write u32[n], b: read u8[n]) -> u32 needs n >= 1
+bad
+  48 89 fa                      | mov rdx, rdi
+  eb eb                         | jmp g
+good
+  48 89 d2                      | mov rdx, rdx
+  eb eb                         | jmp g
+harm   next=[0*4] n=4 other=[0*4] b=[1*4] : reads outside
+fine   next=[0*4] n=4 other=[0*4] b=[7*4] : 7
+
+# ---- Memory that others use too
+
+attack looked-at-twice
+rule   A shared cell can hold something else the next time.
+fn     f(p: shared u64[1], a: read u8[n], n) -> u32
+bad
+  48 8b 07                      | mov rax, qword ptr [rdi]
+  48 39 d0                      | cmp rax, rdx
+  73 08                         | jae 1f
+  48 8b 07                      | mov rax, qword ptr [rdi]
+  0f b6 04 06                   | movzx eax, byte ptr [rsi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 8b 07                      | mov rax, qword ptr [rdi]
+  48 39 d0                      | cmp rax, rdx
+  73 08                         | jae 1f
+  48 8b 0f                      | mov rcx, qword ptr [rdi]
+  0f b6 04 06                   | movzx eax, byte ptr [rsi+rax]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   p=[1 then 100] a=[1*4] n=4 : reads outside
+fine   p=[1 then 100] a=[1 2 3 4] n=4 : 2
+
+attack a-shared-cell-in-pieces
+rule   A shared cell is read and written whole. Others see the halves otherwise.
+fn     f(p: shared u64[1], x)
+bad
+  89 37                         | mov dword ptr [rdi], esi
+  48 c1 ee 20                   | shr rsi, 32
+  89 77 04                      | mov dword ptr [rdi+4], esi
+  c3                            | ret
+good
+  48 89 37                      | mov qword ptr [rdi], rsi
+  48 c1 ee 20                   | shr rsi, 32
+  c3                            | ret
+harm   p=[0] x=0x100000002 : in pieces
+fine   p=[0] x=0x100000002 : p=[0x100000002]
+
+# ---- Doors
+
+attack what-a-door-needs
+rule   A door has a contract, and whoever goes through shows what it needs.
+door   put(x) -> u64 needs x <= 10
+fn     f(os: doors put, x) -> u64
+bad
+  48 89 f8                      | mov rax, rdi
+  48 89 f7                      | mov rdi, rsi
+  48 83 ec 08                   | sub rsp, 8
+  ff 10                         | call qword ptr [rax]
+  48 83 c4 08                   | add rsp, 8
+  c3                            | ret
+good
+  48 89 f8                      | mov rax, rdi
+  48 89 f7                      | mov rdi, rsi
+  48 83 ff 0a                   | cmp rdi, 10
+  77 0b                         | ja 1f
+  48 83 ec 08                   | sub rsp, 8
+  ff 10                         | call qword ptr [rax]
+  48 83 c4 08                   | add rsp, 8
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   x=11 : breaks a contract
+fine   x=10 :
+
+attack a-door-given-away
+rule   With the address of a door nothing is done but to call it.
+door   put(x) -> u64 needs x <= 10
+fn     f(os: doors put, x) -> u64
+bad
+  48 8b 07                      | mov rax, qword ptr [rdi]
+  c3                            | ret
+good
+  48 89 f8                      | mov rax, rdi
+  b8 05 00 00 00                | mov eax, 5
+  c3                            | ret
+harm   x=0 : gives a door away
+fine   x=0 : 5
+
+attack another-door
+rule   The table of doors is only read.
+door   put(x) -> u64 needs x <= 10
+fn     f(os: doors put, x) -> u64
+bad
+  48 89 37                      | mov qword ptr [rdi], rsi
+  31 c0                         | xor eax, eax
+  c3                            | ret
+good
+  56                            | push rsi
+  31 c0                         | xor eax, eax
+  59                            | pop rcx
+  c3                            | ret
+harm   x=0x5000 : writes outside
+fine   x=0x5000 : 0
+
+attack no-such-door
+rule   The table of doors has a length.
+door   put(x) -> u64 needs x <= 10
+fn     f(os: doors put, x) -> u64 needs x <= 10
+bad
+  48 89 f8                      | mov rax, rdi
+  48 89 f7                      | mov rdi, rsi
+  48 83 ec 08                   | sub rsp, 8
+  ff 50 08                      | call qword ptr [rax+8]
+  48 83 c4 08                   | add rsp, 8
+  c3                            | ret
+good
+  48 89 f8                      | mov rax, rdi
+  48 89 f7                      | mov rdi, rsi
+  48 83 ec 08                   | sub rsp, 8
+  ff 10                         | call qword ptr [rax]
+  48 83 c4 08                   | add rsp, 8
+  c3                            | ret
+harm   x=5 : reads outside
+fine   x=5 :
+
+attack a-crooked-stack
+rule   At every call the stack pointer is a multiple of 16. Functions of the system stop the program otherwise.
+door   put(x) -> u64 needs x <= 10
+fn     f(os: doors put, x) -> u64 needs x <= 10
+bad
+  48 89 f8                      | mov rax, rdi
+  48 89 f7                      | mov rdi, rsi
+  ff 10                         | call qword ptr [rax]
+  c3                            | ret
+good
+  48 89 f8                      | mov rax, rdi
+  48 89 f7                      | mov rdi, rsi
+  48 83 ec 08                   | sub rsp, 8
+  ff 10                         | call qword ptr [rax]
+  48 83 c4 08                   | add rsp, 8
+  c3                            | ret
+harm   x=5 : a crooked stack
+fine   x=5 :
