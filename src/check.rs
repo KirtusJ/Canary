@@ -671,9 +671,18 @@ impl<'a, H: Helper> Checker<'a, H> {
         let g = &self.all[f];
         let sp = self.stack()?;
         if (sp - pushed) & 15 != 0 { return self.no(Why::Stack) }
-        let deep = match &g.body { Some(b) => { if self.body.ends && !b.ends { return self.no(Why::NotEnding) }
-            // What the callee's instructions need, the caller needs too, so whoever reads its features is not misled.
-            self.features |= b.features; if self.features & !self.body.features != 0 { return self.no(Why::Feature) } b.stack } None => 4096 };
+        let deep = match &g.body {
+            Some(b) => {
+                if self.body.ends && !b.ends { return self.no(Why::NotEnding) }
+                // What the callee's instructions need, the caller needs too, so whoever reads its features is not misled.
+                self.features |= b.features;
+                if self.features & !self.body.features != 0 { return self.no(Why::Feature) }
+                b.stack
+            }
+            // Nobody has looked at a function that is given. So nothing that calls one is said to end. How much of the stack
+            // it may use has no place in the file: it is 4096 bytes for all.
+            None => { if self.body.ends { return self.no(Why::NotEnding) } 4096 }
+        };
         if deep - sp + pushed > self.body.stack { return self.no(Why::Stack) }
         let c = &g.contract;
         let mut at = 0;

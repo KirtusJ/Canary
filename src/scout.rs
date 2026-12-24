@@ -956,7 +956,7 @@ impl<'a> Scout<'a> {
         if notes() { eprintln!("ends: {} budget left {}", r.is_some(), self.budget) }
         if let Some(r) = r {
             let mut ends = true;
-            for (at, _) in self.body().calls.clone() { let f = self.body().calls.iter().find(|c| c.0 == at).unwrap().1; ends &= self.all[f].body.as_ref().is_none_or(|b| b.ends) }
+            for (at, _) in self.body().calls.clone() { let f = self.body().calls.iter().find(|c| c.0 == at).unwrap().1; ends &= self.all[f].body.as_ref().is_some_and(|b| b.ends) }
             if ends { for (l, r) in self.body_mut().landings.iter_mut().zip(r) { l.rank = r } self.body_mut().ends = true }
         }
         // Say it all once, keep only what is needed, and say it again.

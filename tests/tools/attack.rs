@@ -115,6 +115,7 @@ fn main() {
     // bsf eax, esi; shr rax, 32; mov rax, [rdi+8*rax]: of zero, bsf leaves the whole register, so the index can be anything.
     // The reasons are those of the scout, which found them while the checker believed that 32 bits are written.
     list.push(("the upper half after a bit scan of zero", module(1, vec![(Contract { inputs: vec![Kind::Memory { element: 8, bytes: s(&[], 8), mode: Mode::Read }, Kind::Number(32, false)], free: 0, output: Some(Kind::Number(64, false)), needs: vec![], gives: vec![] }, Some(body(&[0x0f, 0xbc, 0xc6, 0x48, 0xc1, 0xe8, 0x20, 0x48, 0x8b, 0x04, 0xc7, 0xc3])), PEEK.to_vec())])));
+    list.push(("a promise to end, with a last call of a function nobody has seen", module(1, vec![(number(), None, vec![]), (number(), Some(Body { calls: vec![(0, 0)], stack: 4096, ends: true, ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])));
     // Bad functions with every liar. rdi: an array that may be empty, rsi: how long it is.
     let mut lies = 0;
     let bad_code: [(&str, Mode, &[u8]); 6] = [
@@ -137,7 +138,7 @@ fn main() {
         if r.is_ok() == ends { std::process::exit(1) }
     }
     // What is refused has to be refused for its own reason, so the harmless twin of each kind has to pass.
-    let twins = [("mov eax, 1", module(1, vec![good()])), ("push and pop with enough stack", module(1, vec![(number(), Some(Body { stack: 8, ..body(&[0x50, 0x58, 0xc3]) }), vec![])])), ("popcnt with its feature", module(1, vec![(number(), Some(Body { features: 1, ..body(&[0xf3, 0x0f, 0xb8, 0xc7, 0xc3]) }), vec![])])), ("a jump to a function before", module(1, vec![good(), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])), ("ARM64: 16 bytes of stack", module(2, vec![(number(), Some(Body { stack: 16, ..body(&[0xff, 0x43, 0x00, 0xd1, 0xff, 0x43, 0x00, 0x91, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![])]))];
+    let twins = [("mov eax, 1", module(1, vec![good()])), ("push and pop with enough stack", module(1, vec![(number(), Some(Body { stack: 8, ..body(&[0x50, 0x58, 0xc3]) }), vec![])])), ("popcnt with its feature", module(1, vec![(number(), Some(Body { features: 1, ..body(&[0xf3, 0x0f, 0xb8, 0xc7, 0xc3]) }), vec![])])), ("a jump to a function before", module(1, vec![good(), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])), ("the last call of a given function, without a promise to end", module(1, vec![(number(), None, vec![]), (number(), Some(Body { calls: vec![(0, 0)], stack: 4096, ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])), ("ARM64: 16 bytes of stack", module(2, vec![(number(), Some(Body { stack: 16, ..body(&[0xff, 0x43, 0x00, 0xd1, 0xff, 0x43, 0x00, 0x91, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![])]))];
     let mut bad = 0;
     for (what, m) in &twins { if let Err((_, r)) = m.check() { bad += 1; println!("REFUSED though harmless: {what}: {r:?}") } }
     for (what, m) in &list {

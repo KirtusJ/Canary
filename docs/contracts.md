@@ -20,7 +20,7 @@ Canary has no source language. What goes in is machine code and a contract. The 
 | `free` | names that are not inputs but occur in sums: `["n"]` for text whose length is known in another way |
 | `ends` | `true`: refuse the function if nobody can show that it always ends |
 | `pieces` | the length by which work can be shared out to several workers |
-| `given` | `true`: not in the object file, but provided by whoever runs the module |
+| `given` | `true`: not in the object file, but provided by whoever runs the module. It has to do with 4,096 bytes of stack |
 | `optional` | `true`: not an error if no object file has it |
 | `facts` | hints for a hard case, see below |
 | `about` | one line for readers |

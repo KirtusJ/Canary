@@ -35,6 +35,12 @@ if [ "$machine" = x86_64 ]; then
   $canary adopt "$d/chain.o" "$d/chain2.o" tests/chain.json > "$d/chain.txt" 2>&1 || true
   cat "$d/chain.txt"; grep -q "^chain .*always ends" "$d/chain.txt"; grep -q "^endless .*no promise" "$d/chain.txt"; grep -q "^endless_promised .*refused" "$d/chain.txt"
 fi
+title "what a call hands on: features, and whether it ends"
+if [ "$machine" = x86_64 ]; then
+  gcc -O2 -mpopcnt -ffreestanding -ffunction-sections -fcf-protection=none -fno-stack-protector -mno-red-zone -c tests/calls.c -o "$d/calls.o"
+  $canary adopt "$d/calls.o" tests/calls.json -o "$d/calls.canary" > "$d/calls.txt" 2>&1 || true
+  cat "$d/calls.txt"; $canary show "$d/calls.canary" more_bits | grep -q '"features":1,'; grep -q "^asks_host .*no promise" "$d/calls.txt"; grep -q "^asks_host_and_ends .*refused" "$d/calls.txt"
+fi
 title "functions of the corpus, as compilers write them"
 flags="-std=gnu11 -O2 -ffreestanding -fno-stack-protector -fno-jump-tables -ffunction-sections -fno-ipa-ra -fno-ipa-stack-alignment -fno-tree-loop-distribute-patterns"
 [ "$machine" = x86_64 ] && flags="$flags -fcf-protection=none"
