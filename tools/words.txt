@@ -1,5 +1,6 @@
 # Words of a text of rows, one after the other, and what is wrong with them. s is a list whose first places are these:
 const T = 0 const P = 1 const K = 2 const W = 3 const V = 4 const LINE = 5 const START = 6 const FNAME = 7     # text, place, kind of the word, the word, its number, line, where it began, the function
+const CONSTS = 53               # names that stand for numbers: 1024 places, each nil or a list of name, number and its digits
 # Kinds: 0 the end, 1 a word, 2 a number below 2^64, 3 a sign, 4 the end of a line, 5 a larger number
 
 fn next(s) {
@@ -13,13 +14,57 @@ fn next(s) {
     c = t[p] a = p s[START] = p
     if c == '\n' { s[K] = 4 s[W] = "end of line" s[P] = p + 1 s[LINE] = s[LINE] + 1 return 0 }
     if c >= '0' and c <= '9' { while p < n { if not letter(t[p]) { break } p += 1 } s[W] = t[a : p] s[P] = p s[V] = 0 s[K] = value(s, t[a : p]) return 0 }
-    if letter(c) { while p < n { if not letter(t[p]) { break } p += 1 } s[K] = 1 s[W] = t[a : p] s[P] = p return 0 }
+    if letter(c) {
+        while p < n { if not letter(t[p]) { break } p += 1 }
+        s[K] = 1 s[W] = t[a : p] s[P] = p
+        if kind(s[CONSTS]) == 3 { x = s[CONSTS][constant_place(s, s[W])] if kind(x) == 3 { s[K] = 2 s[V] = x[1] s[W] = x[2] } }
+        return 0
+    }
     p += 1
     if p < n { d = t[p]
         if d == '=' or c == '-' and d == '>' or (c == '<' or c == '>') and d == c { p += 1 } }
     s[K] = 3 s[W] = t[a : p] s[P] = p
     return 0
 }
+# const NAME = 8, or a number for each of several: const PAGE = 4096 const WORDS = PAGE / 8. Between functions. From then on the name is this number
+fn constant_place(s, w) {
+    h = 0
+    for i in 0 .. len(w) { h = h * 31 + w[i] & 1023 }
+    l = s[CONSTS]
+    loop {
+        x = l[h]
+        if kind(x) != 3 { return h }
+        if x[0] == w { return h }
+        h = h + 1 & 1023
+    }
+}
+fn named_number(s) {
+    if kind(s[CONSTS]) != 3 { s[CONSTS] = list(1025) s[CONSTS][1024] = 0 }
+    l = s[CONSTS]
+    if s[K] == 2 { fail(s, "this name is taken by a number already") }
+    w = word(s)
+    need(s, "=")
+    v = one_number(s)
+    # Several of one kind go from left to right; * and / before + and - would need brackets, so they are not mixed
+    op = ""
+    while s[K] == 3 {
+        if len(op) > 0 and s[W] != op { fail(s, "one kind of sign in a line, so that nobody has to know what comes first") }
+        op = s[W]
+        next(s)
+        y = one_number(s)
+        if op == "+" { v += y } else if op == "-" { v -= y } else if op == "*" { v = v * y } else if op == "<<" and y < 64 { v = v << y } else if op == "|" { v = v | y } else if op == "/" and y > 0 { v = v / y } else { fail(s, "+ - * / << or | is needed") }
+    }
+    if v < 0 { fail(s, "a number from 0 to 2^63 - 1 is needed") }
+    n = l[1024] + 1
+    if n > 800 { fail(s, "at most 800 names for numbers") }
+    l[1024] = n
+    x = list(3) x[0] = w x[1] = v x[2] = decimal(v)
+    l[constant_place(s, w)] = x
+    # The word behind was read before the name was there
+    if s[K] == 1 { if s[W] == w { fail(s, "this name is only there from the next line on") } }
+    return 0
+}
+fn one_number(s) { if s[K] != 2 or s[V] < 0 { fail(s, "a number is needed, or a name for one") } v = s[V] next(s) return v }
 fn letter(c) { return c >= 'a' and c <= 'z' or c >= 'A' and c <= 'Z' or c >= '0' and c <= '9' or c == '_' }
 # A number in tens, or in sixteens behind 0x. The lowest 64 bits go to V. Returns the kind: something like 9a is a word
 fn value(s, b) {

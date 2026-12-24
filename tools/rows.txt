@@ -48,6 +48,7 @@ fn tops(s) {
     loop {
         while s[K] == 4 { next(s) }
         s[FNAME] = ""
+        if take(s, "const") { named_number(s) continue }
         if take(s, "table") { table(s) continue }
         if take(s, "doors") { doors(s) continue }
         return 0
@@ -333,7 +334,7 @@ fn function(s) {
     loop {
         while s[K] == 4 { next(s) }
         if s[K] == 0 { break }
-        if s[W] == "fn" or s[W] == "table" or s[W] == "doors" { break }
+        if s[W] == "fn" or s[W] == "table" or s[W] == "doors" or s[W] == "const" { break }
         if s[MAP] and s[PASS] == 2 { put("at ", decimal(s[PLACE] + s[N]), " ", decimal(s[LINE]), "\n") }
         row(s)
         if s[K] != 4 and s[K] != 0 { fail(s, "the row should end here") }
@@ -349,7 +350,7 @@ fn given(s) {
         if not take(s, "on") { break }
         m = 2
         if take(s, "x86") { need(s, "-") need(s, "64") m = 1 } else { need(s, "arm64") }
-        while s[K] == 1 or s[K] == 2 or s[K] == 5 {
+        while more_bytes(s) {
             w = s[W]
             if len(w) % 2 != 0 { fail(s, "two digits for each byte") }
             for i in 0 .. len(w) / 2 {
@@ -362,6 +363,13 @@ fn given(s) {
     if s[N] == 0 { stop("line ", decimal(s[LINE]), ": ", s[FNAME], " has no body for this processor") }
     return event(s, 7, 0)
 }
+# The bytes may go on in the next line
+fn more_bytes(s) {
+    while s[K] == 4 { next(s) }
+    if s[K] == 0 { return 0 }
+    return one_of(s[W], AFTERBYTES) < 0
+}
+data AFTERBYTES = "on\0fn\0table\0doors\0const\0"
 fn digit(s, c) {
     if c >= '0' and c <= '9' { return c - '0' }
     if c >= 'a' and c <= 'f' { return c - 'a' + 10 }
@@ -468,7 +476,7 @@ fn row(s) {
     t = 8
     s[WRITTEN] = 0
     if take(s, ":") {
-        if is(s, "local") { return own_memory(s, w) }
+        if is(s, "local") { if keep_ { fail(s, "memory of its own has no register to keep. Give it a second name and keep that:  keep p = m") } return own_memory(s, w) }
         t = type_of_name(s)
         s[WRITTEN] = 1
     }
@@ -863,7 +871,7 @@ fn does(s, w) {
     if not letter(t[p]) { return 0 }
     return t[p] != 'i' or t[p + 1] != 'f' or letter(t[p + 2])
 }
-data RESERVED = "if\0else\0return\0link\0drop\0keep\0pause\0fn\0on\0table\0doors\0"
+data RESERVED = "if\0else\0return\0link\0drop\0keep\0pause\0fn\0on\0table\0doors\0const\0"
 # The number of type u in register a, as a name of type t in register d. In types: u | t << 8. Names of 32 bits are clear above
 fn convert(s, d, a, types) {
     u = types & 255 t = types >> 8
@@ -900,6 +908,7 @@ fn choice(s, x, y, v) {
     z = nil
     o = 0
     if a_number(s) { o = held(num(s, t), t) } else { z = known(s) alike(s, counts(s, z), t) }
+    if kind(y) == 0 and kind(z) == 0 { if on_both_sides(s, v, o, t) { return side(s, c, d | t << 8, signed_(v, t) + 2 << 8 | signed_(o, t) + 2) } }
     if s[M] == 2 {
         a = 16 b = 17
         if kind(y) == 0 { constant(s, 16, v) } else { a = y[2] }
@@ -918,6 +927,32 @@ fn choice(s, x, y, v) {
     if kind(z) == 0 { plain_constant(s, d, o) } else { move(s, d, z[2]) }
     plain_constant(s, 0, v)
     return rr(s, 0x100f40 | c, d, 0)
+}
+# Two numbers next to each other, one of them below 0, such as 1 and -1. A choice between two registers would only say that x is one of
+# 1 to 2^32 - 1. So the comparison gives 0 or 1, and the number is calculated from it
+fn signed_(v, t) { if t & 63 == 4 { return sar(v << 32, 32) } return v }
+fn on_both_sides(s, v, o, t) {
+    if t & 64 == 0 { return 0 }
+    v = signed_(v, t) o = signed_(o, t)
+    if v < -2 or v > 2 or o < -2 or o > 2 { return 0 }
+    return (v < 0) != (o < 0) and v - o <= 2 and o - v <= 2
+}
+# numbers: the one if the comparison holds and the other, both with 2 added
+fn side(s, c, dt, numbers) {
+    v = (numbers >> 8) - 2 o = (numbers & 255) - 2
+    d = dt & 255
+    wide = dt >> 8 & 63 == 8
+    if v < o { c = c ^ 1 e = v v = o o = e }
+    twice = v - o == 2
+    if s[M] == 2 {
+        code(s, 0x1a9f07e0 | (TOARM[c] ^ 1) << 12 | 16)
+        if twice { code(s, 0x0b000000 | 16 << 16 | 16 << 5 | 16) }
+        return code(s, 0x51000000 | wide << 31 | -o << 10 | 16 << 5 | d)
+    }
+    byte(s, 0x0f) byte(s, 0x90 | c) byte(s, 0xc0)
+    byte(s, 0x0f) byte(s, 0xb6) byte(s, 0xc0)
+    if twice { return lea(s, wide << 8 | d, 0, o) }
+    return lea(s, wide << 8 | d, 16 << 8, o)
 }
 fn alike(s, u, t) { if u != t and not (u == 4 and t & 63 == 8) { fail(s, "both values need the type of the name they go to") } return 0 }
 # x := 20 - y: the number goes to the register of the translator
@@ -956,7 +991,7 @@ fn apply(s, x, y, op) {
         if op == '%' { code(s, 0x1ac00800 | wide << 31 | b << 16 | a << 5 | 17) return code(s, 0x1b008000 | wide << 31 | b << 16 | a << 10 | 17 << 5 | d) }
         return two(s, op, q)
     }
-    if turn { how = 1 if op == ('>' | 256) { how = 3 if u & 64 { how = 2 } } return vexshift(s, d | a << 8 | b << 16, wide, how) }
+    if turn { how = 4 if op == ('>' | 256) { how = 5 if u & 64 { how = 7 } } return shift_by_name(s, d | a << 8 | b << 16, wide, how) }
     if op == '/' or op == '%' { return divide(s, wide << 1 | (op == '%'), d, a | b << 8) }
     if d == b and d != a {
         # The result would destroy the second number before it is taken away
@@ -968,9 +1003,10 @@ fn apply(s, x, y, op) {
     if op == '*' { return rr(s, wide << 20 | 0xfaf, d, b) }
     return rr(s, wide << 20 | 1 | group(s, op) << 3, b, d)
 }
-# ARM64: the operation of three registers in q
+# ARM64: the operation of three registers in q. The difference is the one that sets the flags: a comparison gives both numbers a name, and then
+# more is known about the difference
 fn two(s, op, q) {
-    if op == '+' { return code(s, 0x0b000000 | q) } if op == '-' { return code(s, 0x4b000000 | q) } if op == '&' { return code(s, 0x0a000000 | q) }
+    if op == '+' { return code(s, 0x0b000000 | q) } if op == '-' { return code(s, 0x6b000000 | q) } if op == '&' { return code(s, 0x0a000000 | q) }
     if op == '|' { return code(s, 0x2a000000 | q) } if op == '^' { return code(s, 0x4a000000 | q) } if op == '*' { return code(s, 0x1b007c00 | q) }
     fail(s, "no such sign")
 }
@@ -1234,12 +1270,16 @@ fn lea(s, d, what, v) { return mem(s, 0x8d | (d & 255) << 32 | d >> 8 << 40, wha
 fn byte(s, v) { o = s[O] n = s[N] o[n] = v s[N] = n + 1 return 0 }
 fn long(s, v) { set4(s[O], s[N], v & 0xffffffff) s[N] = s[N] + 4 return 0 }
 fn code(s, v) { return long(s, v) }
-# shlx and shrx: d := a shifted by b, no flags (BMI2)
-fn vexshift(s, dab, wide, how) {
-    # 1 to the left, 2 to the right with the sign, 3 without
+# d := a shifted by b, on every x86-64: how far has to stand in rcx (1). 4 to the left, 5 to the right, 7 with the sign
+fn shift_by_name(s, dab, wide, how) {
     d = dab & 255 a = dab >> 8 & 255 b = dab >> 16
-    byte(s, 0xc4) byte(s, (d < 8) << 7 | 0x40 | (a < 8) << 5 | 2) byte(s, wide << 7 | (15 - b) << 3 | how) byte(s, 0xf7)
-    return byte(s, 0xc0 | (d & 7) << 3 | a & 7)
+    to = d
+    if d == 1 or d == b { to = 0 }
+    move(s, to, a)
+    if b != 1 { move(s, 11, 1) move(s, 1, b) }
+    rr(s, wide << 20 | 0xd3, how, to)
+    if b != 1 { move(s, 1, 11) }
+    return move(s, d, to)
 }
 # x y = a * b    x y += a b    x y -= a b    pairs, the low half first
 fn pair(s, w) {
@@ -1519,9 +1559,10 @@ fn from_whole(s, x, y) {
     signed = u & 64 != 0 or u & 63 < 8
     # An i32 has its sign in the lower 32 bits. A u32 is converted as a number of 64
     q = u & 64 == 0 or u & 63 == 8
+    # ARM64 has an instruction for it, but one text means the same on both
+    if not signed and not w { fail(s, "make it f64 or i64 first") }
     if s[M] == 2 { return code(s, 0x1e220000 | q << 31 | w << 22 | (not signed) << 16 | a << 5 | d) }
     if signed { byte(s, 0xf3 - w) return rr(s, q << 20 | 0xf2a, d, a) }
-    if not w { fail(s, "make it f64 or i64 first") }
     move(s, 0, a)
     rr(s, 0x1000c1, 5, 0) byte(s, 32)
     constant(s, 11, 0x4530000000000000)

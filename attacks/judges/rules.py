@@ -253,6 +253,9 @@ class State:
         if is_num(y): return s.set(d, (x[0] * y[0], tuple((k * y[0], r) for k, r in x[1])), w)
         if s.held(x) and s.held(y):
             a, b = s.full(x, w), s.full(y, w)
+            if a is not None and b is not None:
+                if not b.t: return s.mul(d, x, (b.c, ()), w)
+                if not a.t: return s.mul(d, y, (a.c, ()), w)
             for q, Y, P in s.products:
                 same = lambda m, n: m.plus(n, -1).reduced(w) == Sum(0)
                 if a is not None and b is not None and (same(a, q) and same(b, Y) or same(a, Y) and same(b, q)): return s.write(d, s.result_of(P, w))

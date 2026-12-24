@@ -11,6 +11,7 @@ const MORE = 7          # two more inputs for a tool
 const SAYS = 5          # where messages go: 2 standard error, 1 standard output
 const GATHER = 9        # for the tool server: what is written gathers here, bytes and how many. Otherwise nil
 const COFF = 10         # 1 if an object file is for Windows
+const TEXTS = 11        # canary make: the files of rows, one behind the other. How many, then for each its name and its first line
 data VERSION_ = "0.2.0-alpha"
 
 fn main() {
@@ -20,17 +21,18 @@ fn main() {
     if what == "help" or what == "--help" or what == "-h" { put(host(6, PART, HELP)) return 0 }
     if what == "page" { put(host(6, PART, PAGE)) return 0 }
     if what == "version" or what == "--version" { put(VERSION_, "\n") return 0 }
-    o = list(11)
+    o = list(12)
     o[VALUES] = 0
     o[COFF] = 0
     if what == "mcp" { o[SAYS] = 2 o[STEPS] = 1 << 36 return server(o, w) }
     if what == "call" { o[VALUES] = 1 }
+    if what == "make" { o[TEXTS] = list(129) o[TEXTS][0] = 0 }
     if not options(o, w) { return 2 }
     if kind(o[FILE_NAME]) == 0 { return wrong(o, "this needs the name of a file. canary help shows how", "") }
     d = nil
     if o[FILE_NAME] == "-" { d = all_input() } else { d = host(3, o[FILE_NAME], 268435425) }
     if kind(d) == 0 { return wrong(o, "this file cannot be read: ", o[FILE_NAME]) }
-    if what == "make" { return make(o, d) }
+    if what == "make" { d = all_texts(o, d) if kind(d) == 0 { return 2 } return make(o, d) }
     if what == "check" { return check(o, d) }
     if what == "show" { return shown(o, d) }
     if what == "call" { return call(o, d, w) }
@@ -74,6 +76,7 @@ fn options(o, w) {
         i += 1
         if len(a) < 2 or a[0] != '-' {
             if n == 1 and o[VALUES] { o[FN] = a o[VALUES] = i return 1 }
+            if n > 0 and kind(o[TEXTS]) == 3 { if len(a) > 0 { if not one_more(o, a) { return 0 } } continue }
             if n > 1 { wrong(o, "too many words: ", a) return 0 }
             o[n] = a
             n += 1
@@ -92,6 +95,68 @@ fn options(o, w) {
     }
     return 1
 }
+fn one_more(o, a) {
+    l = o[TEXTS]
+    n = l[0]
+    if n == 63 { wrong(o, "too many files: ", a) return 0 }
+    l[n * 2 + 3] = a
+    l[0] = n + 1
+    return 1
+}
+# The first file with those behind it. They are one text: what stands in one can be used in all after it. nil if one is not there
+fn all_texts(o, d) {
+    l = o[TEXTS]
+    l[1] = o[FILE_NAME]
+    l[2] = 0
+    if l[0] == 0 { return d }
+    t = bytes(268435425)
+    paste(t, 0, d)
+    n = len(d)
+    lines = count_lines(d)
+    for i in 1 .. l[0] + 1 {
+        d = host(3, l[i * 2 + 1], 268435425)
+        if kind(d) == 0 { wrong(o, "this file cannot be read: ", l[i * 2 + 1]) return nil }
+        if n + len(d) + 2 > len(t) { wrong(o, "these files are too large", "") return nil }
+        if n > 0 { if t[n - 1] != '\n' { t[n] = '\n' n += 1 lines += 1 } }
+        l[i * 2 + 2] = lines
+        paste(t, n, d)
+        n += len(d)
+        lines += count_lines(d)
+    }
+    return t[0 : n]
+}
+fn count_lines(d) { n = 0 at = find(d, '\n', 0) while at < len(d) { n += 1 at = find(d, '\n', at + 1) } return n }
+# Which of the files line n is from: its place in the list. The line there is n less what stands behind the name
+fn whose(o, n) {
+    l = o[TEXTS]
+    if kind(l) != 3 { return 0 }
+    i = l[0]
+    while i > 0 { if l[i * 2 + 2] < n { break } i -= 1 }
+    return i
+}
+# FILE:LINE
+fn place_of(o, n) {
+    i = whose(o, n)
+    if i == 0 { say(o, o[FILE_NAME]) say(o, ":") say(o, decimal(n)) return 0 }
+    l = o[TEXTS]
+    say(o, l[i * 2 + 1]) say(o, ":") say(o, decimal(n - l[i * 2 + 2]))
+}
+# What the translator said. `line N` at its beginning becomes the line in the file
+fn complaint(o, t) {
+    if len(t) > 5 and kind(o[TEXTS]) == 3 { if t[0 : 5] == "line " {
+        n = number(t[5 : len(t)])
+        i = whose(o, n)
+        if i > 0 {
+            e = 5
+            while e < len(t) { if t[e] < '0' or t[e] > '9' { break } e += 1 }
+            l = o[TEXTS]
+            say(o, "line ") say(o, decimal(n - l[i * 2 + 2])) say(o, t[e : len(t)]) say(o, "\n    in ") say(o, l[i * 2 + 1]) say(o, "\n")
+            return 1
+        }
+    } }
+    say(o, t) say(o, "\n") return in_file(o)
+}
+
 # Output to the file that was named, or on. The exit status
 fn tell(o, d) {
     name = o[INTO]
@@ -121,7 +186,7 @@ fn part(k, a, b, o) {
     r = host(6, ANSWER)
     if e != 1 or kind(r) != 1 { say(o, "canary has a mistake: one of its tools could not run\n") return 1 }
     r = r & 255
-    if r == 42 { say(o, host(6, OUTPUT)) say(o, "\n") return 1 }
+    if r == 42 { if k == ROWS { return complaint(o, copied(host(6, OUTPUT))) } say(o, host(6, OUTPUT)) say(o, "\n") return 1 }
     if r == 36 { say(o, "canary: no steps left. --steps gives more than the usual 68719476736\n") return 1 }
     if r == 37 { say(o, "canary: no memory left: this is too large for it\n") return 1 }
     say(o, "canary has a mistake: one of its tools stopped with reason ")
@@ -137,7 +202,7 @@ fn make(o, d) {
     if o[FOR] == 0 { o[FOR] = 1 }
     how = "1"
     if o[FOR] == 2 { how = "2" }
-    if part(ROWS, d, how, o) { return in_file(o) }
+    if part(ROWS, d, how, o) { return 1 }
     m = copied(host(6, OUTPUT))
     if part(SCOUT, host(6, PART, TABLE), m, o) { return 1 }
     if host(6, ANSWER) != 0 { return why_not(o, d, copied(host(6, OUTPUT))) }
@@ -291,7 +356,7 @@ fn why_not(o, d, t) {
         if l[0] == 'f' { if n == f { break } n += 1 base = number(l[3 : len(l)]) head_ = l[find(l, ' ', 3) + 1 : len(l)] continue }
         if n == f { k = number(l[3 : len(l)]) if k <= p { line = number(l[find(l, ' ', 3) + 1 : len(l)]) } }
     }
-    say(o, o[FILE_NAME]) say(o, ":") say(o, decimal(line)) say(o, ": ")
+    place_of(o, line) say(o, ": ")
     say(o, head_[0 : find(head_, ' ', 0)])
     say(o, ", ")
     say(o, sentence(r))

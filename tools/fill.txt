@@ -215,7 +215,8 @@ fn exact_answer(s) {
     return provable(s, TRY)
 }
 
-# Facts about a chosen value v that hold for both: at most x, at most y, at least x, at least y (4.5)
+# Facts about a chosen value v that hold for both: at most x, at most y, at least x, at least y (4.5). On the second try the same with the two
+# sides of the comparison: x if x < 8 else k  is below 8 if k is
 fn choice_answer(s) {
     w = s[0]
     v = get8(w, LONG) & 255
@@ -245,15 +246,48 @@ fn choice_answer(s) {
     name_sum(w, S6, v)
     if sure and kind(s[EXACT]) == 1 { big = switched(s, v, c) }
     if wide_ & 2 { wide_ = wide_ & 3 }
-    put_byte(s, n + (big & 1) + (big >> 1) + (wide_ & 1) + (wide_ >> 1 != 0))
+    n += (big & 1) + (big >> 1) + (wide_ & 1) + (wide_ >> 1 != 0)
+    sides = 0
+    if sure and kind(s[EXACT]) == 1 { sides = beside_both(s, c, 8 - n) }
+    put_byte(s, n + ones_in(sides))
     for j in 0 .. 4 {
         if good >> j & 1 == 0 { continue }
         if j < 2 { gap(w, TRY, S4 + (j & 1) * 128, S6) } else { gap(w, TRY, S6, S4 + (j & 1) * 128) }
         if keep(w, S7, TRY) { put_sum_bytes(s, S7) } else { s[5] = 0 return put_byte(s, 0) }
     }
     put_limits(s, wide_)
+    for j in 0 .. 8 { if sides >> j & 1 { beside(s, S6, j) keep(w, S7, TRY) put_sum_bytes(s, S7) } }
     for j in 0 .. 2 { if big >> j & 1 { paste(w, S7, w[SWITCH + j * 128 : SWITCH + j * 128 + 128]) put_sum_bytes(s, S7) } }
     return 1
+}
+# Which of the eight sums of beside hold on both sides, at most room of them
+fn beside_both(s, c, room) {
+    w = s[0]
+    if get8(w, FLAGS) != 1 { return 0 }
+    pos = get8(w, POS)
+    good = 255
+    for k in 0 .. 2 {
+        save(s)
+        s[5] = 0
+        if k { learn(s, opposite(c)) } else { learn(s, c) }
+        set8(w, WHY, 0)
+        for j in 0 .. 8 { if good >> j & 1 { beside(s, S4 + k * 128, j) if not provable(s, TRY) { good = good ^ 1 << j } } }
+        restore(s)
+        set8(w, POS, pos)
+    }
+    s[5] = 0
+    # What is less by one says the same and more
+    good = good ^ (good & good >> 4)
+    while ones_in(good) > room { good = good & good - 1 }
+    return good
+}
+fn ones_in(x) { n = 0 while x { n += x & 1 x = x >> 1 } return n }
+# The total TRY: how far x is below or above a side of the comparison, or that less by one
+fn beside(s, x, j) {
+    w = s[0]
+    p = FLAGS + 64 + (j & 1) * 128
+    if j & 2 { gap(w, TRY, x, p) } else { gap(w, TRY, p, x) }
+    if j & 4 { add(w, TRY, TRY, LESS) }
 }
 # Whether a range is wider than a register: that it goes from 0 on (1), and up to 32 or 64 ones (2 and 4), is then worth a sum of its own
 fn wider(w, r) {

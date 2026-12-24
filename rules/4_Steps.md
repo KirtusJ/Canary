@@ -62,7 +62,7 @@ In 3 of `or` and of `xor`, if the last condition is not met, the reading stays d
 
 ## 4.4 Multiplying, dividing, counting
 
-**`mul d = x, y (w)`** (w ≥ 32) Machine: d becomes x·y mod 2^w. State: if one is a number c from −2^63 to 2^63 − 1: `set d = c·x, w`. If both are registers that hold sums: both are read at w bits. If both give sums with W = w and this pair, in one order or the other, is kept as a product (below), d holds that product as (w, clear) or (64). (A sum is the same as one that is kept if their difference, reduced to w bits, is 0.) Otherwise: the sizes of both multiplied, if that is at most 2^w − 1: d holds *up to* it; if not, *up to 2^w − 1*.
+**`mul d = x, y (w)`** (w ≥ 32) Machine: d becomes x·y mod 2^w. State: if one is a number c from −2^63 to 2^63 − 1: `set d = c·x, w`. If both are registers that hold sums: both are read at w bits. If both give sums with W = w and one of them has no names, y looked at first, then x, its number is c, and the step is `set d = c·` the other register`, w`. If both give sums with W = w and this pair, in one order or the other, is kept as a product (below), d holds that product as (w, clear) or (64). (A sum is the same as one that is kept if their difference, reduced to w bits, is 0.) Otherwise: the sizes of both multiplied, if that is at most 2^w − 1: d holds *up to* it; if not, *up to 2^w − 1*.
 
 **`under d = x, y (w)`** Machine: d becomes some number that is above neither x mod 2^w nor y mod 2^w. (The upper half of a product is one, and so is x shifted right by an unknown distance.) State: d holds *up to* the smaller of the sizes.
 

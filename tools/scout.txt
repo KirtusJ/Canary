@@ -740,19 +740,27 @@ fn turned(s, i) {
     w = s[0]
     n = get8(w, FACTS)
     m = get8(w, CUTS)
-    if m == get8(w, FCUTS) { return 0 }
+    for x in 0 .. get8(w, FNAMES) { if w[RANGE + x * 32 : RANGE + x * 32 + 32] != w[SAFE + x * 32 : SAFE + x * 32 + 32] { own_ends(s, i, x) } }
+    if n == get8(w, FFACTS) { return 0 }
     from_ = s[5]
     ranges = copy_of_bytes(w[RANGE : RANGE + get8(w, NAMES) * 32])
-    some = 0
-    for j in get8(w, FCUTS) .. m { some = fewer_turns(s, j) or some }
-    if some { for j in get8(w, FFACTS) .. n {
+    for j in get8(w, FCUTS) .. m { fewer_turns(s, j) }
+    for j in get8(w, FFACTS) .. n {
         load_sum(w, A, FACT + j * 128)
         known_ones(w, A)
         if only_frame(w, A) and names_in(w, A) > 0 { if not by_ranges(w, A) { guess(s, i) } }
-    } }
+    }
     paste(w, RANGE, ranges)
     set8(w, FACTS, n)
     s[5] = from_
+}
+# A comparison said more about the input x than was known at the start
+fn own_ends(s, i, x) {
+    w = s[0]
+    r = RANGE + x * 32
+    q = SAFE + x * 32
+    if w[r : r + 16] != w[q : q + 16] { clear(w, A) add_name(w, A, x, ONE) minus(w, N3, r) add(w, A, A, N3) guess(s, i) }
+    if w[r + 16 : r + 32] != w[q + 16 : q + 32] { clear(w, A) add_name(w, A, x, LESS) add(w, A, A, r + 16) guess(s, i) }
 }
 # Names that can only be one number become this number
 fn known_ones(w, t) {

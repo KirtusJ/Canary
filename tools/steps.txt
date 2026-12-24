@@ -189,21 +189,25 @@ fn st_and(s, d, m, g) {
     }
     return put_sum(s, d, S2, 64)
 }
+# d = EX * k (g)
+fn times_number(s, d, g, k) {
+    w = s[0]
+    for i in 0 .. 3 { a = EX + i * 8 if i == 2 { a = EX + 24 } set8(w, a, mul64(get8(w, a), k)) }
+    return st_set(s, d, g)
+}
 # d = EX * EY (w)
 fn st_mul(s, d, g) {
     w = s[0]
     if is_number(w, EX) { swap_x(w) }
-    if is_number(w, EY) {
-        k = get8(w, EY)
-        for i in 0 .. 3 { a = EX + i * 8 if i == 2 { a = EX + 24 } set8(w, a, mul64(get8(w, a), k)) }
-        return st_set(s, d, g)
-    }
+    if is_number(w, EY) { return times_number(s, d, g, get8(w, EY)) }
     if holds_sum(w, just(w, EX)) and holds_sum(w, just(w, EY)) {
         if not value(s, EX, g) { return 0 }
         a = gave(w, g)
         paste(w, S0, w[RESULT + 32 : RESULT + 160])
         if not value(s, EY, g) { return 0 }
         if a and gave(w, g) {
+            if get8(w, RESULT + 32) == 0 { return times_number(s, d, g, get8(w, RESULT + 48)) }
+            if get8(w, S0) == 0 { swap_x(w) return times_number(s, d, g, get8(w, S0 + 16)) }
             n = get8(w, PRODUCTS)
             for i in 0 .. n {
                 p = PRODUCT + i * 384

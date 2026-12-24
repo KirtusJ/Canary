@@ -1,4 +1,4 @@
-canary make FILE.txt            rows to a checked module. Shows its contracts, or writes it with -o FILE.canary
+canary make FILE.txt ...        rows to a checked module. Shows its contracts, or writes it with -o FILE.canary. Several files are one text
 canary check FILE.canary        whether the checker accepts it, and what it says about each function
 canary show FILE.canary         what each function promises, read from the module itself
 canary code FILE.canary NAME    the machine code of one function, or with NAME all of it

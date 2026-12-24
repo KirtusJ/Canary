@@ -64,6 +64,8 @@ A row takes the numbers of its names, calculates, and the name on the left keeps
 
 **Shared memory** `c: shared u64[n]` is for several threads. Each row on it is one step nothing can come between, in one order for all: `x = c[i]`, `c[i] = x`, `add c[i] 1`, also `and or xor`, `old = add c[i] x`, `old = exchange c[i] x`, `old = compare c[i] was new` (writes `new` only if `was` stands there; `old == was` says whether). `pause` between two tries. ARM64 needs the LSE instructions for all but reading and writing.
 
+**Names for numbers** also stand between functions: `const PAGE = 4096`, `const WORDS = PAGE / 8`, with `+ - * / << |`, one kind of sign in a line. From the next line on the name is this number, everywhere: `k[p + WORDS]`, `read u64[WORDS]`, `if i >= WORDS -> out`.
+
 **Doors** are functions of the program around it. It promises that they do what their heads say:
 
 ```
