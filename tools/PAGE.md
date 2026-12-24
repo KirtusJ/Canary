@@ -27,7 +27,7 @@ fn find(a: read u8[n], n, x: u8) -> size gives result <= n
 | `like` | `like n = 4, k = 1`: an example that fulfils the head. Only needed if none is found |
 | result | a number type, or the name of an input that is memory: its address comes back |
 
-**Names** are registers. A name begins with its first value and has 64 bits, or the type you give it: `x: u32 = a + b`. Names of 32 bits calculate modulo 2^32, and names with `i` compare with a sign. About 12 names fit at once. `drop x, y` ends names and makes room. After a call only names marked `keep` have a value.
+**Names** are registers. A name begins with its first value and has 64 bits, or the type you give it: `x: u32 = a + b`. Names of 32 bits calculate modulo 2^32, and names with `i` compare with a sign. About 12 names fit at once. `q = p` gives memory a second name. An address that was calculated says what stands there: `q: u8[] = p + n`, counted in bytes. `drop x, y` ends names and makes room. After a call only names marked `keep` have a value.
 
 **Rows** (one operation on the right side):
 
@@ -65,5 +65,12 @@ fn greet(h: host, p: read u8[n], n) -> i32
 ```
 
 `stack` is how much of it they may use (4096 if nothing is said), `ends` that they always return, `many` that several threads may use them at once.
+
+**Machine code.** A body can also be given as the bytes of its instructions, for one processor or for each. The checker treats it like any other:
+
+```
+fn fits(d: u32) -> u32 gives result <= 1
+    on x86-64 81ff95357700 19c0 f7d8 c3
+```
 
 **The checker** learns from comparisons: after `if i >= n -> out` it knows i < n. The scout finds what holds at each link, best when a loop counts with an index. If something cannot be shown, you get the place and the sum that would have to be 0 or more.

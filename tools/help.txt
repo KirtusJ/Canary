@@ -1,0 +1,16 @@
+canary make FILE.txt            rows to a checked module. Shows its contracts, or writes it with -o FILE.canary
+canary check FILE.canary        whether the checker accepts it, and what it says about each function
+canary show FILE.canary         what each function promises, read from the module itself
+canary code FILE.canary NAME    the machine code of one function, or with NAME all of it
+canary object FILE.canary       an object file for a linker (ELF)
+canary header FILE.canary       the same functions for C
+canary page                     the language, on one page
+
+  -o, --output FILE   where the result goes
+  -                   as the name of a file: standard input
+  --for x86-64        for this processor (as if nothing is said)
+  --for arm64         for that one
+  --aloud             messages to standard output too, for programs that call this one
+  --steps NUMBER      give up after so many
+
+Exit status: 0 done, 1 refused, 2 nothing was tried.

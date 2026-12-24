@@ -34,4 +34,11 @@ This does not make a contract right. A wrong limit in the contract and in the co
 
 To bring these eleven bytes into the kernel, Tern needed Humboldt, Canary's command, Rust's compiler and `cargo` for three checkers, Python for the order of the steps, Bash, `objcopy`, `nm` and `objdump` to look at the object file, GCC and GNU `as` and `ld` for the kernel. "The family currently requires quite a bit of external machinery to bring everything together."
 
-Version 0.2 is ready when this can be done with the family alone: from the text of the function to checked bytes at a known place in an image of Humboldt's making, with one Humboldt program for the order of the steps, and nothing else installed. The kernel around it uses ports, `cr3` and 16-bit code. That is Emperor's side, and Canary does not judge it.
+Version 0.2 is ready when this can be done with the family alone. So far:
+
+| | |
+|---|---|
+| Text to checked machine code | done: `canary make`, 18 ms. The command is one file, made by Humboldt from Humboldt programs |
+| Tern's own eleven bytes with the exact contract | done: [`bytes.txt`](bytes.txt) gives a body as machine code. The same bytes come out, both mistakes are refused |
+| The object file for a linker | done: `canary object`. It took the place of `cargo`, `objcopy`, `nm` and `objdump`. Tern's kernel, linked with it, booted and passed its frozen tests: 74 probes, 714 replays, 210 explanations. Both altered images were caught at the expected inputs |
+| The rest of the kernel, without GCC and GNU `as` and `ld` | open. It uses ports, `cr3` and 16-bit code. That is Emperor's side, and Canary does not judge it. Humboldt's own gate is assembled by Humboldt already |

@@ -1,0 +1,22 @@
+# Where things lie in a module (page 2 of the rules), for tools that only read one the checker has accepted.
+fn counted(b, i) { return get4(b, 8 + 4 * i) }       # 0 door tables, 1 functions, 2 constant tables, 3 links, 4 code, 5 data, 6 notes, 7 names
+fn round64(n) { return (n + 63) / 64 * 64 }
+fn functions_at(b) { return 64 + 4 * counted(b, 0) }
+fn code_at(b) { return round64(functions_at(b) + 16 * counted(b, 1) + 24 * counted(b, 2) + 8 * counted(b, 3)) }
+fn data_at(b) { return round64(code_at(b) + counted(b, 4)) }
+fn notes_at(b) { return round64(data_at(b) + counted(b, 5)) }
+fn names_at(b) { return round64(notes_at(b) + counted(b, 6)) }
+fn begins(b, i) { return get4(b, functions_at(b) + 16 * i) }
+fn ends_at(b, i) { if i + 1 < counted(b, 1) { return begins(b, i + 1) } return counted(b, 4) }
+fn named(b, i) {
+    at = names_at(b)
+    while i > 0 { at += 1 + b[at] i -= 1 }
+    return b[at + 1 : at + 1 + b[at]]
+}
+# Without what fills the gap up to the next function: int3 on x86-64, zeros on ARM64
+fn own_code(b, i) {
+    at = code_at(b) + begins(b, i)
+    e = code_at(b) + ends_at(b, i)
+    if b[4] == 1 { while e > at { if b[e - 1] != 0xcc { break } e -= 1 } } else { while e > at { if get4(b, e - 4) != 0 { break } e -= 4 } }
+    return b[at : e]
+}

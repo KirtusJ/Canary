@@ -1,19 +1,22 @@
 # Rows to machine code, one after the other. Nothing is moved, joined or left out: each row gives its own few instructions, in order.
-#   humboldt run rows.hb file.txt =1 --output draft       1 x86-64, 2 ARM64
+#   humboldt run rows.hb file.txt =1 --output draft       1 x86-64, 2 ARM64. L1 and L2: which bytes come from which line
 # What comes out is a module without links and reasons. The scout finds them, and the checker decides.
 use head
 const M = 16 const O = 17 const N = 18              # the machine, the code, how long it is
 const NAMES = 19 const NC = 20 const LAB = 21 const LC = 22 const FIX = 23 const FC = 24
 const KEPT = 25 const FREE = 26 const VEC = 27 const SAVE = 28 const BACK = 29 const EV = 30 const EN = 31 const KFREE = 32
 const FUNS = 33 const FN = 34 const PLACE = 35 const CALLS = 36 const LOCAL = 37 const LOCALS = 38 const PASS = 39
-const TABLES = 40 const TN = 41 const DATA = 42 const DN = 43 const TFIX = 44 const TF = 45 const INDOOR = 46    # constant tables, their bytes, and where the code asks for one
+const TABLES = 40 const TN = 41 const DATA = 42 const DN = 43 const TFIX = 44 const TF = 45 const INDOOR = 46 const MAP = 47    # constant tables, their bytes, and where the code asks for one
 # The registers of inputs, more that do not outlive a call, and those that do
 data XIN = 07 06 02 01 08 09 0a
 data XKEPT = 03 05 0c 0d 0e 0f
 
 fn main(text, how) {
     s = list(48)
-    s[T] = text s[LINE] = 1 s[P] = 0 s[FNAME] = "" s[M] = how[0] - '0'
+    t = bytes(len(text) + 1)
+    paste(t, 0, text)
+    t[len(text)] = '\n'
+    s[T] = t s[LINE] = 1 s[P] = 0 s[FNAME] = "" s[M] = how[len(how) - 1] - '0' s[MAP] = len(how) > 1
     s[FUNS] = list(4096) s[FN] = 0 s[PLACE] = 0 s[TABLES] = list(1024) s[TN] = 0 s[DATA] = bytes(1048576) s[DN] = 0 s[TFIX] = list(4096) s[TF] = 0
     l = list(64) l[0] = 0 s[DOORS] = l s[INDOOR] = 0
     out = bytes(1048576)
@@ -31,10 +34,12 @@ fn main(text, how) {
         s[P] = at s[LINE] = line s[PASS] = 2 s[SAVE] = s[KEPT] s[LOCALS] = s[LOCAL]
         next(s)
         l = list(300) l[0] = 0 s[LIKE] = l
+        if s[MAP] { put("fn ", decimal(s[PLACE])) }
         function(s)
         finish(s, out)
         tops(s)
     }
+    if s[MAP] { return 0 }
     draft(s, out)
 }
 # What stands between functions: constant tables and doors
@@ -302,6 +307,9 @@ fn function(s) {
     next_name(s)
     head(s)
     skip(s)
+    if s[MAP] and s[PASS] == 2 { put(" ", s[FNAME]) l = s[PN] for i in 0 .. s[PCOUNT] { put(" ", l[i][0]) } put("\n") }
+    while s[K] == 4 { next(s) }
+    if is(s, "on") { return given(s) }
     arrive(s)
     save(s, 1)
     if s[LOCALS] > 0 { stack(s, s[LOCALS]) }
@@ -309,11 +317,39 @@ fn function(s) {
     loop {
         while s[K] == 4 { next(s) }
         if s[K] == 0 { break }
-        if s[W] == "fn" { break }
+        if s[W] == "fn" or s[W] == "table" or s[W] == "doors" { break }
+        if s[MAP] and s[PASS] == 2 { put("at ", decimal(s[PLACE] + s[N]), " ", decimal(s[LINE]), "\n") }
         row(s)
         if s[K] != 4 and s[K] != 0 { fail(s, "the row should end here") }
     }
     distances(s)
+}
+# A body that is given as machine code, for one processor or for each:  on x86-64 81 ff 95 35 77 00 ...
+fn given(s) {
+    o = s[O]
+    loop {
+        while s[K] == 4 { next(s) }
+        if s[MAP] and s[PASS] == 2 { put("at ", decimal(s[PLACE] + s[N]), " ", decimal(s[LINE]), "\n") }
+        if not take(s, "on") { break }
+        m = 2
+        if take(s, "x86") { need(s, "-") need(s, "64") m = 1 } else { need(s, "arm64") }
+        while s[K] == 1 or s[K] == 2 {
+            w = s[W]
+            if len(w) % 2 != 0 { fail(s, "two digits for each byte") }
+            for i in 0 .. len(w) / 2 {
+                v = digit(s, w[2 * i]) << 4 | digit(s, w[2 * i + 1])
+                if m == s[M] { byte(s, v) }
+            }
+            next(s)
+        }
+    }
+    if s[N] == 0 { stop("line ", decimal(s[LINE]), ": ", s[FNAME], " has no body for this processor") }
+    return 0
+}
+fn digit(s, c) {
+    if c >= '0' and c <= '9' { return c - '0' }
+    if c >= 'a' and c <= 'f' { return c - 'a' + 10 }
+    fail(s, "this is no hexadecimal digit")
 }
 fn next_name(s) { if s[K] == 1 and s[W] == "fn" { next(s) } }
 # The inputs, in their registers
@@ -626,7 +662,13 @@ fn let(s, x) {
     }
     y = known(s)
     if take(s, "[") { return load(s, x, y) }
-    if s[K] == 4 or s[K] == 0 { if x[1] & 128 { return vmove(s, d, y[2]) } return move(s, d, y[2]) }
+    if part(y[1]) { fail(s, "a fraction: write its type, x: f64 = ...") }
+    if s[K] == 4 or s[K] == 0 {
+        if x[1] & 128 { return vmove(s, d, y[2]) }
+        # another name for memory is memory of the same kind
+        if y[1] & 2304 and x[1] == 8 { x[1] = y[1] x[6] = y[6] }
+        return move(s, d, y[2])
+    }
     if take(s, "if") { c = compare(s) need(s, "else") z = known(s)
         if s[M] == 2 { return code(s, 0x9a800000 | z[2] << 16 | TOARM[c] << 12 | y[2] << 5 | d) }
         if d == y[2] { rr(s, 0x100000 | 0xf40 | c ^ 1, d, z[2]) return 0 }
@@ -706,6 +748,7 @@ fn index(s) {
 fn load(s, x, a) {
     if a[1] & 4096 { return shared_load(s, x, a) }
     if a[1] & 2048 { fail(s, "a door can only be called: name.door(...)") }
+    if a[1] & 256 == 0 { fail(s, "this is no memory. An address of your own says what stands there: q: u8[] = p + n") }
     if a[1] & 512 and not lanes(x[1]) { fail(s, "a fraction: write its type, x: f64 = ...") }
     i = index(s) r = i >> 32 e = a[1] & 63 c = ((i & 0xffffffff) - 0x40000000) * e d = x[2]
     if x[1] & 128 { if s[M] == 1 { byte(s, 0xf3) return mem(s, 0xf6f | d << 32, a[2] | r << 8 | e << 16, c) } return vmem(s, 0x3cc00000 | d, a[2] | r << 8 | e << 16, c) }
@@ -720,7 +763,8 @@ fn load(s, x, a) {
 }
 fn store(s, a) {
     if a[1] & 4096 { return shared_store(s, a) }
-    if a[1] & 512 { return fraction_store(s, a) }
+    if a[1] & 512 and a[1] & 256 { return fraction_store(s, a) }
+    if a[1] & 256 == 0 { fail(s, "this is no memory. An address of your own says what stands there: q: u8[] = p + n") }
     i = index(s) r = i >> 32 e = a[1] & 63 c = ((i & 0xffffffff) - 0x40000000) * e
     need(s, "=")
     if s[K] == 2 { v = s[V] next(s) 

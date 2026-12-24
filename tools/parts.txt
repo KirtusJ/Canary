@@ -1,0 +1,21 @@
+# Which part of the archive is what. build.txt makes it in this order, command.txt uses it.
+# Machine code first, its program behind it. Humboldt's gate starts the first two itself: the receiver, and the command.
+const RECEIVER = 0
+const COMMAND = 2
+const ROWS = 4
+const SCOUT = 6
+const CHECK = 8
+const SHOW = 10
+const OBJECT = 12
+const TABLE = 14
+const PAGE = 15
+const HELP = 16
+const PARTS = 17
+# What a program does with the cell behind its own.
+const FILE = 5
+const FRESH = 6
+const START = 7
+const ANSWER = 8
+const OUTPUT = 10
+const PART = 13
+const EXECUTABLE = 15

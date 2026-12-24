@@ -1,0 +1,71 @@
+# The code of a module for others: one function as it is, or an object file (ELF, 64 bits) with a name for each function.
+#   humboldt run object.hb module.canary object      or `code NAME`
+use module
+fn main(b, how) {
+    if how[0 : 5] == "code " {
+        w = how[5 : len(how)]
+        for i in 0 .. counted(b, 1) { if named(b, i) == w { put(own_code(b, i)) return 0 } }
+        stop("canary: there is no function ", w, " in this module")
+    }
+    n = counted(b, 1)
+    # The code and its tables stay together in one section, because the code finds them by their distance
+    size = counted(b, 4)
+    align = 16
+    if counted(b, 5) > 0 { size = round64(size) + counted(b, 5) align = 64 }
+    text = b[code_at(b) : code_at(b) + size]
+    names = bytes(1 + n * 65)
+    syms = bytes(24 * (n + 2))
+    set2(syms, 28, 0x0003)
+    set2(syms, 30, 1)
+    k = 1
+    for i in 0 .. n {
+        a = 48 + 24 * i
+        w = named(b, i)
+        set4(syms, a, k)
+        syms[a + 4] = 0x12
+        set2(syms, a + 6, 1)
+        set8(syms, a + 8, begins(b, i))
+        set8(syms, a + 16, len(own_code(b, i)))
+        paste(names, k, w)
+        k += len(w) + 1
+    }
+    h = bytes(64)
+    set4(h, 0, 0x464c457f)
+    set4(h, 4, 0x00010102)
+    set2(h, 16, 1)
+    machine = 62
+    if b[4] == 2 { machine = 183 }
+    set2(h, 18, machine)
+    set4(h, 20, 1)
+    t = round64(64 + len(text))
+    y = t + len(syms)
+    z = y + k
+    e = (z + len(SECTIONS) + 7) / 8 * 8
+    set8(h, 40, e)
+    set4(h, 52, 64)
+    set2(h, 58, 64)
+    set2(h, 60, 6)
+    set2(h, 62, 4)
+    q = bytes(6 * 64)
+    section_(q, 1, 1 << 32 | 1, list4(64, len(text), 0, align))
+    set8(q, 64 + 8, 6)
+    section_(q, 2, 2 << 32 | 7, list4(t, len(syms), 3 | 2 << 32, 8))
+    set8(q, 128 + 56, 24)
+    section_(q, 3, 3 << 32 | 15, list4(y, k, 0, 1))
+    section_(q, 4, 3 << 32 | 23, list4(z, len(SECTIONS), 0, 1))
+    section_(q, 5, 1 << 32 | 33, list4(z, 0, 0, 1))
+    put(h, text, bytes(t - 64 - len(text)), syms, names[0 : k], SECTIONS, bytes(e - z - len(SECTIONS)), q)
+    return 0
+}
+data SECTIONS = "\0.text\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack\0"
+fn list4(a, b, c, d) { l = list(4) l[0] = a l[1] = b l[2] = c l[3] = d return l }
+# how: kind << 32 | the place of its name. l: place, size, link and info, alignment
+fn section_(q, i, how, l) {
+    a = 64 * i
+    set4(q, a, how & 0xffffffff)
+    set4(q, a + 4, how >> 32)
+    set8(q, a + 24, l[0])
+    set8(q, a + 32, l[1])
+    set8(q, a + 40, l[2])
+    set8(q, a + 48, l[3])
+}
