@@ -339,7 +339,7 @@ fn exact(s, x, k, signed) {
 
 # ---- registers: 3.2. r is the place of a record
 fn up_to(w, r, m) { set8(w, r, 0) set8(w, r + 8, m) set8(w, r + 16, 0) }
-fn all_ones(k) { if k > 63 { return -1 } return (1 << k) - 1 }
+fn all_ones(k) { if k > 63 { return -1 } return add64(1 << k, -1) }
 fn lower64(a, b) { if below64(a, b) { return a } return b }
 # The record r holds the sum x at k bits, clear or not
 fn hold(w, r, x, how) {

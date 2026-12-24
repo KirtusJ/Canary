@@ -9,7 +9,7 @@ const KEEPS = 0     # 0 nobody came yet, 1 always this sum, 2 this sum and STRID
 const HOW = 8 const STRIDE = 16 const NAME = 24 const SUM = 32 const LEVEL = 160 const PLACE = 168 const BYTES4 = 176
 const FACTS_AT = 128 const FL = 18432 const GUESS = 144     # for each link up to 128 guesses: the sum, 128 alive
 # Numbers in s[10]
-const WALK = 0 const CHANGED = 8 const LOST = 16 const PARTS = 24 const LEVELS = 32 const AT = 40 const FAIL = 48 const ANSWERSAT = 56 const NT = 64 const EB = 72 const EE = 80 const LOOPS = 88 const NEWPART = 96 const WAYCOUNT = 128 const RANKING = 136 const LWHY = 104 const LAT = 112
+const WALK = 0 const CHANGED = 8 const LOST = 16 const PARTS = 24 const LEVELS = 32 const AT = 40 const FAIL = 48 const ANSWERSAT = 56 const NT = 64 const EB = 72 const EE = 80 const LOOPS = 88 const NEWPART = 96 const KEPTGOAL = 222464 const WISHES = 144 const LANDED = 152 const WISH = 217728 const WAYCOUNT = 128 const RANKING = 136 const LWHY = 104 const LAT = 112
 const PARTLIST = 256    # 16 times: the sum, k
 const TABLELIST = 2560
 const START_X = 5120    # s[11], for each link 32 names of 160: first sum, 128 kind (0 nobody, 1 sum, 2 none), 136 how much more each time, 144 kind of that
@@ -338,6 +338,7 @@ fn walk_loosely(s, f, mode) {
                 if get8(w, OPEN) { arrive(s, at) set8(w, WHY, 0) }
                 set8(w, OPEN, 0)
                 if get8(s[7], link_record(s, i) + 32) { if not land(s, i) { missed(s) } }
+                v_set(s, LANDED, get8(w, FACTS))
                 set8(w, READFIRST, 0)
                 set8(w, WRITTEN, 0)
                 i += 1
@@ -440,7 +441,7 @@ fn arrived(s, i, mode) {
     if mode == 1 { join(s, i) return 1 }
     if not bound(s, i) { return 1 }
     if mode == 2 { first_sums(s, i) return 1 }
-    if mode == 3 { survive(s, i) return 1 }
+    if mode == 3 or mode == 6 { survive(s, i) return 1 }
     return test_ranks(s, i)
 }
 fn join(s, i) {
@@ -494,8 +495,8 @@ fn join_one(s, e, x) {
     reduce(w, D, how)
     g = common(w, D, get8(h, e + STRIDE))
     if g == get8(h, e + STRIDE) { return 1 }
-    if g > 1 { set8(h, e + STRIDE, g) change(s, e, 2) v_set(s, CHANGED, 1) return 1 }
     add_sum(w, D, S1, ONE)
+    set8(h, e + STRIDE, g)
     set8(h, e, 2)
     v_set(s, CHANGED, 1)
     return base_part(s, e)
@@ -795,9 +796,46 @@ fn guesses(s) {
         for i in 0 .. n { closer(s, i) }
     }
     for turn_ in 0 .. 3 { walk_loosely(s, f, 2) }
-    return settled(s, f)
+    if not settled(s, f) { return 0 }
+    # Then the other way round: what is still missing somewhere is wished for at the link before, and so on
+    for round_ in 0 .. 3 {
+        for i in 0 .. n { closer(s, i) }
+        some = 0
+        for turn_ in 0 .. 12 { v_set(s, WISHES, 0) walk_loosely(s, f, 6) if v(s, WISHES) == 0 { break } some = 1 }
+        if not some { return 1 }
+        if not settled(s, f) { return 0 }
+        if v(s, NEWPART) { return 1 }
+    }
+    return 1
 }
 const ROUNDS = 4
+# The total TRY would be needed here. At the link where this way began that may hold, or what is left of it after a fact learned on the way
+fn wish(s) {
+    w = s[0]
+    b = get8(w, BEGAN) - 1
+    if b < 0 { return 0 }
+    copy_total(w, WISH, TRY)
+    copy_total(w, A, TRY)
+    wished(s, b)
+    n = get8(w, FACTS)
+    first = v(s, LANDED)
+    if n - first > 12 { first = n - 12 }
+    for i in first .. n {
+        copy_total(w, A, WISH)
+        if add_sum(w, A, FACT + i * 128, LESS) { wished(s, b) }
+        copy_total(w, A, WISH)
+    }
+}
+fn wished(s, b) {
+    w = s[0]
+    k = get8(w, FNAMES) + get8(s[7], link_record(s, b) + 16)
+    n = get8(w, A + 16)
+    for i in 0 .. n { x = w[A + 24 + i] if x >= k { if not none(w, A + 544 + x * 16) { return 0 } } }
+    c = link_record(s, b) + 24
+    m = get8(s[7], c)
+    guess(s, b)
+    if get8(s[7], c) > m { v_set(s, WISHES, v(s, WISHES) + 1) }
+}
 fn settled(s, f) {
     for turn_ in 0 .. 200 {
         if not walk_loosely(s, f, 3) { return 0 }
@@ -1009,6 +1047,7 @@ fn survive(s, i) {
         paste(w, S0, g[x : x + 128])
         ok = with_link(s, TRY, S0)
         if ok { ok = provable(s, TRY) } else { set8(w, WHY, 0) }
+        if not ok and v(s, WALK) == 6 { if with_link(s, TRY, S0) { copy_total(w, A, TRY) wish(s) } else { set8(w, WHY, 0) } continue }
         if not ok { set8(g, x + 128, 0) if v(s, CHANGED) == 0 { v_set(s, CHANGED, 1) } }
     }
 }
@@ -1230,13 +1269,23 @@ fn want(s, what) {
     if what == 1 {
         s[6] = 100
         if provable(s, A) { return write_reason(s) }
+        if v(s, WALK) == 6 { copy_total(w, KEPTGOAL, A) copy_total(w, TRY, A) wish(s) copy_total(w, A, KEPTGOAL) }
         # believed for now: it becomes the newest fact, and that is the reason
         n = get8(w, FACTS)
         if v(s, LWHY) == 0 { v_set(s, LWHY, 18) v_set(s, LAT, get8(w, HERE)) }
         if n < 255 { if keep(w, FACT + n * 128, A) { set8(w, FACTS, n + 1) return put_byte(s, 0) } }
         return put_byte(s, 254)
     }
-    return answer(s, what)
+    r = answer(s, what)
+    if what == 5 and v(s, WALK) == 6 { unequal(s) }
+    return r
+}
+# Not equal, and nobody knows which is larger: one of the two may hold at the link before
+fn unequal(s) {
+    w = s[0]
+    b = s[1]
+    if b[get8(w, POS)] != 0 { return 0 }
+    for i in 0 .. 2 { gap(w, TRY, FLAGS + 64 + i * 128, FLAGS + 192 - i * 128) copy_total(w, A, TRY) wish(s) }
 }
 fn arrival(s) {
     w = s[0]
