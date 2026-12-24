@@ -349,7 +349,22 @@ fn hold(w, r, x, how) {
     set8(w, r + 8, k)
     set8(w, r + 16, 0)
     keep(w, r + 32, C)
-    if clean and k < 64 { if within(w, C, k) { set8(w, r + 8, 64) } else { set8(w, r + 16, 1) } }
+    if clean and k < 64 {
+        if one_window(w, C, k) {
+            set8(w, r + 8, 64)
+            power(w, N5, k)
+            mul(w, N5, N5, N3)
+            sub(w, r + 48, r + 48, N5)
+        } else { set8(w, r + 16, 1) }
+    }
+}
+# Both ends of the total t give the same number when divided by 2^k: N3
+fn one_window(w, t, k) {
+    if not end(w, t, 0) { return 0 }
+    half(w, N3, N0, k)
+    if not end(w, t, 1) { return 0 }
+    half(w, N4, N0, k)
+    return get8(w, N3) == get8(w, N4) and get8(w, N3 + 8) == get8(w, N4 + 8)
 }
 # The total t is within 0 to 2^k - 1. Afterwards N3 and N4 are its ends.
 fn within(w, t, k) {

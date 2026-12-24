@@ -29,12 +29,28 @@ fn search(s, depth, left) {
     set8(w, FNODES, n - 1)
     x = worst(w, t)
     if x >= 0 { return with_facts(s, depth, left, x) }
+    if names_in(w, t) == 0 { return from_any(s, depth, left) }
     # Only the number is too small: any name may help
     n = get8(w, t + 16)
     for i in 0 .. n {
         x = w[t + 24 + i]
         if none(w, t + 544 + x * 16) { continue }
         if with_facts(s, depth, left, x) { return 1 }
+    }
+    return 0
+}
+# A total without names, such as -1: every fact may be the first
+fn from_any(s, depth, left) {
+    w = s[0]
+    t = FT + depth * TOTAL
+    p = FPATH + depth * 40
+    copy(w, p + 1000, FMU)
+    n = get8(w, FACTS)
+    for i in 0 .. n {
+        small(w, p + 8, 1)
+        small(w, p + 24, 1)
+        if take(w, t, p, i) { if search(s, depth + 1, left - 1) { return 1 } }
+        copy(w, FMU, p + 1000)
     }
     return 0
 }

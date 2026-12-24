@@ -9,7 +9,7 @@ const KEEPS = 0     # 0 nobody came yet, 1 always this sum, 2 this sum and STRID
 const HOW = 8 const STRIDE = 16 const NAME = 24 const SUM = 32 const LEVEL = 160 const PLACE = 168 const BYTES4 = 176
 const FACTS_AT = 128 const FL = 18432 const GUESS = 144     # for each link up to 128 guesses: the sum, 128 alive
 # Numbers in s[10]
-const MODE = 0 const CHANGED = 8 const LOST = 16 const PARTS = 24 const LEVELS = 32 const AT = 40 const FAIL = 48 const ANSWERSAT = 56 const NT = 64 const EB = 72 const EE = 80 const LOOPS = 88 const NEWPART = 96 const LWHY = 104 const LAT = 112
+const WALK = 0 const CHANGED = 8 const LOST = 16 const PARTS = 24 const LEVELS = 32 const AT = 40 const FAIL = 48 const ANSWERSAT = 56 const NT = 64 const EB = 72 const EE = 80 const LOOPS = 88 const NEWPART = 96 const LWHY = 104 const LAT = 112
 const PARTLIST = 256    # 16 times: the sum, k
 const TABLELIST = 2560
 const START_X = 5120    # s[11], for each link 32 names of 160: first sum, 128 kind (0 nobody, 1 sum, 2 none), 136 how much more each time, 144 kind of that
@@ -136,7 +136,7 @@ fn complete(s, f, at) {
         break
     }
     ranks(s)
-    v_set(s, MODE, 0)
+    v_set(s, WALK, 0)
     s[6] = 4000
     if not real(s, f) { return 0 }
     return fewer(s, f)
@@ -236,6 +236,7 @@ fn write_link(s, i) {
     n = 0
     for j in 0 .. 64 { e = a + 64 + j * ENTRY if get8(h, e) == 2 { set8(h, e + NAME, f + n) n += 1 } }
     set8(h, a + 16, n)
+    set8(h, a + 32, get8(h, a))      # as it was written: somebody has been here
     put_byte(s, n)
     for j in 0 .. 64 {
         e = a + 64 + j * ENTRY
@@ -326,7 +327,7 @@ fn write_facts(s, i) {
 fn walk_loosely(s, f, mode) {
     w = s[0]
     b = s[1]
-    v_set(s, MODE, mode)
+    v_set(s, WALK, mode)
     v_set(s, CHANGED, 0)
     v_set(s, LWHY, 0)
     if not begin(s, f) { return 0 }
@@ -346,18 +347,26 @@ fn walk_loosely(s, f, mode) {
             if next == at {
                 if get8(w, OPEN) { arrive(s, at) set8(w, WHY, 0) }
                 set8(w, OPEN, 0)
-                if get8(s[7], link_record(s, i)) { if not land(s, i) { missed(s) } }
+                if get8(s[7], link_record(s, i) + 32) { if not land(s, i) { missed(s) } }
                 i += 1
                 continue
             }
         }
-        if get8(w, OPEN) == 0 { at = next continue }
+        if get8(w, OPEN) == 0 { if mode == 3 { close(s, at, next) } at = next continue }
         set8(w, NEXT, next)
         if get8(w, ARM) { k = arm_instruction(s, at) } else { k = x86_instruction(s, at) }
         if k == 0 { missed(s) at = next continue }
         at = k
     }
     return 1
+}
+# Nobody gets there: compilers leave idle instructions, and here has to be what stops
+fn close(s, at, to) {
+    w = s[0]
+    b = s[1]
+    if v(s, LWHY) { return 0 }
+    c = get8(w, CODE)
+    for i in at .. to { b[c + i] = 204 * (1 - get8(w, ARM)) }
 }
 # Something was refused: remembered, and this way ends
 fn missed(s) {
@@ -377,7 +386,7 @@ fn shapes(s) {
 # ---- who arrives where
 fn meets(s, place) {
     w = s[0]
-    mode = v(s, MODE)
+    mode = v(s, WALK)
     if mode == 0 { return 0 }
     i = get8(w, LONG)
     if i < 0 { return 1 }
@@ -588,14 +597,26 @@ fn compared(s) {
     i = get8(w, BEGAN) - 1
     if i < 0 or get8(w, FLAGS) != 1 { return 0 }
     k = get8(w, FNAMES) + get8(s[7], link_record(s, i) + 16)
-    for j in 0 .. 2 { x = FLAGS + 64 + j * 128 n = get8(w, x) for m in 0 .. n { if w[x + 8 + m] >= k { return 0 } } }
+    for j in 0 .. 2 { if not without_turns(s, FLAGS + 64 + j * 128, S8 + j * 128, k) { return 0 } }
     for j in 0 .. 2 {
-        gap(w, A, FLAGS + 64 + j * 128, FLAGS + 192 - j * 128)
+        gap(w, A, S8 + j * 128, S9 - j * 128)
         guess(s, i)
-        gap(w, A, FLAGS + 64 + j * 128, FLAGS + 192 - j * 128)
+        gap(w, A, S8 + j * 128, S9 - j * 128)
         add(w, A, A, LESS)
         guess(s, i)
     }
+}
+# The sum x as y, without names from k on that only say how often 2^w fits. 0 if there are others
+fn without_turns(s, x, y, k) {
+    w = s[0]
+    load_sum(w, C, x)
+    n = get8(w, x)
+    for m in 0 .. n {
+        if w[x + 8 + m] < k { continue }
+        if twos(w, x + 32 + m * 16) < get8(w, FLAGS + 8) { return 0 }
+        copy(w, C + 544 + w[x + 8 + m] * 16, ZERO)
+    }
+    return keep(w, y, C)
 }
 # The total A is not negative at link i, perhaps
 fn guess(s, i) {
@@ -670,8 +691,10 @@ fn in_line(s, i, x, y) {
 }
 # Each name of the link against each whole number that is around
 fn pairs(s, i) {
+    w = s[0]
     n = get8(s[7], link_record(s, i) + 16)
-    for step in 0 .. 3 { for j in 0 .. n { against_frame(s, i, j, step) against_names(s, i, j * 256 + n, step) } }
+    for j in 0 .. n { name_sum(w, S3, get8(w, FNAMES) + j) load_sum(w, A, S3) add(w, A, A, LESS) guess(s, i) }
+    for step in 0 .. 4 { for j in 0 .. n { against_frame(s, i, j, step) against_names(s, i, j * 256 + n, step) } }
 }
 fn against_frame(s, i, j, step) {
     w = s[0]
@@ -712,7 +735,9 @@ fn one_sum(s, i, j) {
 }
 fn versus(s, i, step) {
     w = s[0]
-    if step < 2 { gap(w, A, S4, S3) if step { add(w, A, A, LESS) } } else { gap(w, A, S3, S4) }
+    if step == 2 { gap(w, A, S3, S4) } else { gap(w, A, S4, S3) }
+    if step == 1 { add(w, A, A, LESS) }
+    if step == 3 { add(w, A, A, ONE) }
     guess(s, i)
 }
 # Mode 3: what does not follow here is dropped
@@ -882,7 +907,7 @@ fn test_ranks(s, i) {
     w = s[0]
     x = s[10]
     from_ = get8(w, BEGAN) - 1
-    if v(s, MODE) == 4 { if from_ >= i { seen_loop(s, i, from_) } return 1 }
+    if v(s, WALK) == 4 { if from_ >= i { seen_loop(s, i, from_) } return 1 }
     a = LOOP + v(s, AT + 80) * 40
     first = get8(x, a)
     if i < first or i > get8(x, a + 8) { return 1 }
@@ -913,7 +938,7 @@ fn falls_here(s, from_, a, j) {
 # ---- the real walk, with what was found. Its answers stay in the module
 fn real(s, f) {
     w = s[0]
-    v_set(s, MODE, 0)
+    v_set(s, WALK, 0)
     if not begin(s, f) { return 0 }
     set8(w, POS, v(s, AT))
     return one_function(s, f, get8(w, NOTESEND))
@@ -955,7 +980,7 @@ fn put_out(g, base_, j, how) {
 fn want(s, what) {
     w = s[0]
     s[5] = 0
-    if v(s, MODE) == 0 { if what == 8 { return arrival(s) } return answer(s, what) }
+    if v(s, WALK) == 0 { if what == 8 { return arrival(s) } return answer(s, what) }
     if what == 1 {
         s[6] = 100
         if provable(s, A) { return write_reason(s) }

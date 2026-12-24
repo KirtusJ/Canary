@@ -33,7 +33,7 @@ There are 34: those of the processor, 0 to 31, and two more, **t** and **u**, fo
 | **s (w, clear)** | the same, w < 64, and all bits above are 0 |
 | **door** | the address of a door: which one, of which input |
 
-Whenever a sum is put into a register, it is first reduced to w bits. And if `s (w, clear)` is then within 0 to 2^w − 1, the register holds `s (64)` instead.
+Whenever a sum is put into a register, it is first reduced to w bits. And if in `s (w, clear)` s then has both ends and `lower div 2^w = upper div 2^w = e`, the register holds `s − 2^w·e (64)` instead.
 
 ## 3.3 To read an expression
 
