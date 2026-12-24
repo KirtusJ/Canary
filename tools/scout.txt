@@ -119,24 +119,28 @@ fn with_room(s, d) {
 
 # ---- one function
 # How its answers are found: the shape of each link, first sums and steps, guesses, what survives, a number that falls. Then the real walk.
-# If that fails, once more with what each choice between two numbers says about its comparison (fill.txt, switched).
+# If that fails, once more with what each choice between two numbers says about its comparison (fill.txt, switched), and so on.
 fn complete(s, f, at) {
     w = s[0]
-    s[EXACT] = nil
     b = s[1]
     c = get8(w, CODE)
     s[ASGIVEN] = copy_of_bytes(b[c + get8(w, START) : c + get8(w, TO)])
-    e = completed(s, f, at)
-    if e or get8(w, WHY) == 0 { return e }
-    y = get8(w, WHY)
-    h = get8(w, WHERE)
-    s[EXACT] = 1
-    set8(w, WHY, 0)
-    as_given(s)
-    e = completed(s, f, at)
-    # The first refusal is the one to tell
-    if not e { set8(w, WHY, y) set8(w, WHERE, h) }
-    return e
+    y = 0
+    h = 0
+    # Four attempts. The third and fourth also look for sums that go around (fill.txt, turned_over)
+    for i in 0 .. 4 {
+        s[EXACT] = nil
+        if i & 1 { s[EXACT] = 1 }
+        s[TURNS] = i >> 1
+        if i > 0 { set8(w, WHY, 0) as_given(s) }
+        e = completed(s, f, at)
+        if e or get8(w, WHY) == 0 { return e }
+        # The first refusal is the one to tell
+        if i == 0 { y = get8(w, WHY) h = get8(w, WHERE) }
+    }
+    set8(w, WHY, y)
+    set8(w, WHERE, h)
+    return 0
 }
 fn completed(s, f, at) {
     w = s[0]
@@ -538,7 +542,7 @@ fn join_one(s, e, x) {
     if k == 3 { return 0 }
     how = 64
     kind = get8(w, x)
-    if kind == 2 or kind == 0 and get8(w, x + 8) >> 32 != 0 { return change(s, e, 3) }
+    if kind == 2 { return change(s, e, 3) }
     if kind == 0 { clear(w, D) add_name(w, D, 255, ONE) } else {
         load_sum(w, D, x + 32)
         look_for_part(s)
@@ -911,6 +915,20 @@ fn without_turns(s, x, y, k) {
 }
 # The total A is not negative at link i, perhaps
 # The ranges say nothing of use, but facts may: D is c + something from 0 to 2^k - 1, as after a mask. A guess for the name x with this c and the smallest k
+# A number that fills a register, like one that was just loaded: at most 2^64 - 1. It takes this to know that it is one less after 1 was taken away
+fn whole_register(s, i, x) {
+    w = s[0]
+    copy_total(w, TRY, D)
+    ones(w, N3, 64)
+    if not add(w, TRY, TRY, N3) { return 0 }
+    sub(w, TRY, TRY, S6)
+    if not by_ranges(w, TRY) { return 0 }
+    clear(w, A)
+    add_name(w, A, x, LESS)
+    ones(w, N3, 64)
+    add(w, A, A, N3)
+    return guess(s, i)
+}
 fn near(s, i, x, up) {
     w = s[0]
     copy(w, S6, D)
@@ -925,7 +943,7 @@ fn near(s, i, x, up) {
             ones(w, TRY, m)
             if provable(s, TRY) { above_ = m } else { k = m + 1 }
         }
-        if k > 32 { return 0 }
+        if k > 32 { return whole_register(s, i, x) }
     } else {
         copy_total(w, TRY, D)
         if not provable(s, TRY) { return 0 }

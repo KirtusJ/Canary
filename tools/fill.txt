@@ -198,7 +198,49 @@ fn around(s) {
         put_byte(s, 0)
         return put_z(s, N5)
     }
+    if kind(s[TURNS]) == 1 and s[TURNS] { if turned_over(s) { return 1 } }
     return put_byte(s, 0)
+}
+# Sums of two values can go around, and nobody knows whether they do: a + b. Comparing it with something made it exact, and then a name says how
+# often it goes around (1.8). An offset that is a multiple of the same sum goes around as many times more often
+fn turned_over(s) {
+    w = s[0]
+    n = get8(w, CUTS)
+    for i in 0 .. n {
+        a = CUT + i * 160
+        if get8(w, a) != 64 or get8(w, a + 32) == 0 { continue }
+        # How many times that sum is in the offset, by its first name
+        k = small_size(w, D + 544 + w[a + 40] * 16)
+        c = small_size(w, a + 64)
+        if k == 0 or c == 0 or k % c != 0 { continue }
+        small(w, N5, k / c)
+        if get8(w, D + 552 + w[a + 40] * 16) ^ get8(w, a + 72) < 0 { minus(w, N5, N5) }
+        clear(w, TRY)
+        if not add_name(w, TRY, get8(w, a + 8), N5) { continue }
+        if not keep(w, S8, TRY) { continue }
+        if not less_turns(s) { continue }
+        times(w, TRY, LESS)
+        if not add_sum(w, TRY, S6, ONE) { continue }
+        if not add_sum(w, TRY, get8(w, LONG), LESS) { continue }
+        if not provable(s, TRY) { continue }
+        put_byte(s, 1)
+        put_sum_bytes(s, S8)
+        return 1
+    }
+    return 0
+}
+# TRY := the offset without 2^64 times S8. 1 if that is not below 0
+fn less_turns(s) {
+    w = s[0]
+    copy_total(w, TRY, D)
+    power(w, N6, 64)
+    minus(w, N6, N6)
+    if not add_sum(w, TRY, S8, N6) { return 0 }
+    if not provable(s, TRY) { return 0 }
+    copy_total(w, TRY, D)
+    power(w, N6, 64)
+    minus(w, N6, N6)
+    return add_sum(w, TRY, S8, N6)
 }
 fn exact_answer(s) {
     w = s[0]
@@ -313,6 +355,7 @@ fn limit(s, t, x, j) {
 # If v is a number for each side, two numbers that differ by 1, then v tells which side it was. With D = x - y of the comparison, from
 # lo to hi, and t = 1 for the side where D is at most a, 0 for the other, where it is at least b:  D <= hi - (hi - a) t  and
 # D >= b - (b - lo) t. Written down when v is made, both stay true after the flags are gone. Which of the two there are: 1, 2 or both
+const TURNS = 79          # and whether it looks for sums that go around
 const EXACT = 14          # in s: whether such sums are written down
 const SWITCH = 229376     # the two sums, then lo, hi, a, b, and t = the number at 80 + the number at 64 times v
 const LO = 229632 const HI = 229648 const LOW1 = 229664 const HIGH1 = 229680 const T1 = 229696 const T0 = 229712

@@ -100,6 +100,12 @@ fn numbers(s) {
     refused(s, "fn f(a) -> u64\n x = a", "f has to end with return")
     refused(s, "fn f(a) -> u64\n if = 3\n return a", "f")
     accepted(s, "fn f(a, n) -> u64 gives result <= n\n if n >= 0 -> out\n if a <= 5 -> l\n a = 0\n link l\n a += 4\n link out\n return n")
+    # A sum that can go around 2^64, compared before it is used as a place. In a loop as well
+    accepted(s, "fn f(t: read u32[n], n, p, a) -> u32\n p += a\n if p >= n -> no\n c: u32 = t[p]\n return c\n link no\n return 0")
+    accepted(s, "fn f(t: read u32[n], n, p, w, a) -> u64\n p -= a\n link more\n if w == 0 -> no\n if p >= n -> no\n c: u32 = t[p]\n p += 1\n w -= 1\n -> more\n link no\n return 0")
+    refused(s, "fn f(t: read u32[n], n, p, a) -> u32\n p += a\n if p > n -> no\n c: u32 = t[p]\n return c\n link no\n return 0", "could not be shown")
+    # A body in machine code, with inputs and without names
+    accepted(s, "fn f(x) -> u64\n on x86-64 48 89 f8 c3\n on arm64 c0 03 5f d6")
 }
 fn files(s) {
     t = "fn five(a) -> u64 gives result == 5\n return 5\n"
