@@ -1,0 +1,90 @@
+# Tests the canary command, in Humboldt:  humboldt run tests/command.txt =./canary --read . --allow commands --steps 10000000000
+# Every case has a text, what to do, the exit status, and something that has to be in the answer.
+fn main(canary) {
+    s = list(3)
+    s[0] = canary s[1] = 0 s[2] = 0
+    good(s)
+    bad(s)
+    broken(s)
+    files(s)
+    put(decimal(s[1]), " uses of the command, ", decimal(s[2]), " wrong\n")
+    return s[2] > 0
+}
+fn three(a, b, c) { o = bytes(len(a) + len(b) + len(c)) paste(o, 0, a) paste(o, len(a), b) paste(o, len(a) + len(b), c) return o }
+fn has(a, b) { i = 0 while i + len(b) <= len(a) { if a[i : i + len(b)] == b { return 1 } i += 1 } return 0 }
+# The words behind the command (\0 between them), its input, and the status with what has to be there. Returns the output
+fn go(s, w, d, want) {
+    r = command(three(s[0], "\0", three(w, "\0--aloud", "")), d)
+    if kind(r) == 0 { stop("the command cannot be started: ", s[0]) }
+    n = len(r) - 1
+    s[1] = s[1] + 1
+    if r[n] != want[0] - '0' or not has(r[0 : n], want[1 : len(want)]) {
+        s[2] = s[2] + 1
+        put("--- ", w, "\n", d, "\n--- status ", decimal(r[n]), " and not ", want, "\n", r[0 : n], "\n")
+    }
+    return r[0 : n]
+}
+fn accepted(s, t) {
+    go(s, "make\0-\0", t, "0accepted, for x86-64")
+    go(s, "make\0-\0--for\0arm64", t, "0accepted, for ARM64")
+}
+fn refused(s, t, why) {
+    go(s, "make\0-\0--for\0x86-64", t, three("1", why, ""))
+    go(s, "make\0-\0--for\0arm64", t, three("1", why, ""))
+}
+# Each on both processors, with a contract that says exactly what comes out
+fn good(s) {
+    accepted(s, "fn one() -> u64 gives result == 1\n return 1")
+    accepted(s, "fn min(a, b) -> u64 gives result <= a, result <= b\n if a < b -> l\n return b\n link l\n return a")
+    accepted(s, "fn set(p: write u32[n], n, x: u32)\n i = 0\n link more\n if i >= n -> out\n p[i] = x\n i += 1\n -> more\n link out\n return")
+    accepted(s, "table t: u16 = 1 2 700\nfn at(i) -> u16 needs i < 3 gives result <= 700\n a = t\n x = a[i]\n return x")
+    accepted(s, "fn half(n) -> f64\n x: f64 = n\n x = x * 0.5\n return x")
+    accepted(s, "fn next(c: shared u64[1]) -> u64\n old = add c[0] 1\n return old")
+    accepted(s, "doors d\n door f(n) -> u64 needs n >= 1 gives result < n\nfn g(h: d, p: read u8[n], n) -> u8 needs n >= 1\n keep q = p\n i = h.f(n)\n x = q[i]\n return x")
+}
+# The same with one thing wrong each
+fn bad(s) {
+    refused(s, "fn one() -> u64 gives result == 1\n return 2", "-:2: one, this could not be shown")
+    refused(s, "fn min(a, b) -> u64 gives result <= a, result <= b\n if a < b -> l\n return a\n link l\n return a", "could not be shown")
+    refused(s, "fn set(p: write u32[n], n, x: u32)\n i = 0\n link more\n if i > n -> out\n p[i] = x\n i += 1\n -> more\n link out\n return", "-:5: set, this could not be shown")
+    refused(s, "fn set(p: read u32[n], n, x: u32)\n p[0] = x\n return", "set, ")
+    refused(s, "table t: u16 = 1 2 700\nfn at(i) -> u16 needs i < 4\n a = t\n x = a[i]\n return x", "-:4: at, this could not be shown")
+    refused(s, "table t: u16 = 1 2 700\nfn at(i) -> u16 needs i < 3 gives result <= 699\n a = t\n x = a[i]\n return x", "-:5: at, this could not be shown")
+    refused(s, "fn f(p: read u64[1]) -> u64\n x = p[0]\n y = p[1]\n return y", "-:3: f, ")
+    refused(s, "doors d\n door f(n) -> u64 needs n >= 1\nfn g(h: d, n) -> u64\n i = h.f(n)\n return i", "-:4: g, this could not be shown")
+    refused(s, "doors d\n door f(n) -> u64\nfn g(h: d, p: read u8[n], n) -> u8\n keep q = p\n i = h.f(n)\n x = q[i]\n return x", "-:6: g, this could not be shown")
+}
+# What never becomes a module
+fn broken(s) {
+    refused(s, "fn f(a) -> u64\n x = b\n return x", "line 2 in f: nothing has this name")
+    refused(s, "fn f(a) -> u64\n if a < 3 -> l\n x = 1\n link l\n return x", "x has no value on some way")
+    refused(s, "fn f(a) -> u64\n -> nowhere", "there is no link nowhere")
+    refused(s, "fn f(a) -> u64 needs a > a\n return a", "no example was found")
+    refused(s, "fn f(a: f64) -> f64\n x = a\n return x", "write its type")
+    refused(s, "table t: u8 = 1 256\nfn f()\n return", "this number does not fit into the table")
+    refused(s, "fn f(a) -> u64\n on x86-64 zz\n on arm64 zz", "this is no hexadecimal digit")
+    refused(s, "fn f(p: read u8[n], n) -> u8 needs n >= 1\n q = p + 0\n x = q[0]\n return x", "this is no memory")
+    refused(s, "", "")
+}
+fn files(s) {
+    t = "fn five(a) -> u64 gives result == 5\n return 5\n"
+    m = go(s, "make\0-\0-o\0/dev/stdout", t, "0CN02")
+    go(s, "check\0-", m, "0accepted")
+    go(s, "show\0-", m, "0fn five(a) -> u64\n  gives result")
+    go(s, "header\0-", m, "0uint64_t CANARY five(uint64_t a);")
+    go(s, "object\0-", m, "0\x7fELF")
+    go(s, "code\0-\0five", m, "0\xb8\x05\0\0\0")
+    go(s, "code\0-\0six", m, "1there is no function six")
+    # One bit in the code, without and with a checksum that fits
+    c = bytes(len(m))
+    paste(c, 0, m)
+    c[128] = c[128] ^ 1
+    go(s, "check\0-", c, "1its checksum does not fit")
+    go(s, "code\0-\0five", c, "1its checksum does not fit")
+    go(s, "check\0-", m[0 : 100], "1")
+    go(s, "check\0-", "", "1this is no module")
+    go(s, "check\0/no/such/file", "", "2cannot be read")
+    go(s, "fly\0-", "", "2there is no command fly")
+    go(s, "help", "", "0canary make FILE.txt")
+    go(s, "page", "", "0# Canary in one page")
+}

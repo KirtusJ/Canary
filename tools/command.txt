@@ -1,0 +1,243 @@
+# The canary command: it runs the tools, one after the other, each in memory of its own and without any power.
+# It holds no rule of the checker and no knowledge of processors. Whatever leaves here as code went through the checker first.
+use line, parts, sha
+const FILE_NAME = 0     # the words behind the first
+const FN = 1
+const INTO = 2          # the file for the output, or nil
+const FOR = 3           # the processor: 1 x86-64, 2 ARM64, 0 not said
+const STEPS = 4
+const SAYS = 5          # where messages go: 2 standard error, 1 standard output
+
+fn main() {
+    w = line_words()
+    what = "help"
+    if len(w) > 1 { what = w[1] }
+    if what == "help" or what == "--help" or what == "-h" { put(host(6, PART, HELP)) return 0 }
+    if what == "page" { put(host(6, PART, PAGE)) return 0 }
+    if what == "version" or what == "--version" { put("0.2.0-alpha\n") return 0 }
+    o = list(8)
+    if not options(o, w) { return 2 }
+    if kind(o[FILE_NAME]) == 0 { return wrong(o, "this needs the name of a file. canary help shows how", "") }
+    d = nil
+    if o[FILE_NAME] == "-" { d = all_input() } else { d = host(3, o[FILE_NAME], 268435425) }
+    if kind(d) == 0 { return wrong(o, "this file cannot be read: ", o[FILE_NAME]) }
+    if what == "make" { return make(o, d) }
+    if what == "check" { return check(o, d) }
+    if what == "show" { return shown(o, d) }
+    if what == "code" or what == "object" or what == "header" { return out_of(o, d, what) }
+    return wrong(o, "there is no command ", what)
+}
+fn say(o, a) { host(4, o[SAYS], a) }
+# Standard input to its end, up to 16 MiB
+fn all_input() {
+    b = bytes(16777216)
+    n = 0
+    loop {
+        d = host(3, 0, 65536)
+        if kind(d) == 0 { return b[0 : n] }
+        if len(d) == 0 { return b[0 : n] }
+        if n + len(d) > len(b) { return nil }
+        paste(b, n, d)
+        n += len(d)
+    }
+}
+fn wrong(o, a, b) { say(o, "canary: ") say(o, a) say(o, b) say(o, "\n") return 2 }
+fn options(o, w) {
+    o[SAYS] = 2
+    o[FOR] = 0
+    o[STEPS] = 1 << 36
+    n = 0
+    i = 2
+    while i < len(w) {
+        a = w[i]
+        i += 1
+        if len(a) < 2 or a[0] != '-' {
+            if n > 1 { wrong(o, "too many words: ", a) return 0 }
+            o[n] = a
+            n += 1
+            continue
+        }
+        if a == "--aloud" { o[SAYS] = 1 continue }
+        if i == len(w) { wrong(o, "something has to follow ", a) return 0 }
+        b = w[i]
+        i += 1
+        if a == "--output" or a == "-o" { o[INTO] = b continue }
+        if a == "--steps" and number(b) > 0 { o[STEPS] = number(b) continue }
+        if a == "--for" and b == "x86-64" { o[FOR] = 1 continue }
+        if a == "--for" and b == "arm64" { o[FOR] = 2 continue }
+        wrong(o, "this is not understood: ", a)
+        return 0
+    }
+    return 1
+}
+# Output to the file that was named, or on. The exit status
+fn tell(o, d) {
+    name = o[INTO]
+    if kind(name) == 0 { put(d) return 0 }
+    r = write(name, d)
+    if kind(r) == 0 { return wrong(o, "this file cannot be written: ", name) }
+    if r == 0 { return wrong(o, "this file cannot be written: ", name) }
+    return 0
+}
+
+# Runs the tool that is part k of the archive on up to two inputs. 0 if it finished, or 1 after saying why not
+fn part(k, a, b, o) {
+    l = bytes(40)
+    set8(l, 0, 0x7ff00000)
+    set8(l, 8, 4000)
+    set8(l, 16, 0x1ffffff0)
+    set8(l, 24, o[STEPS])
+    host(6, FRESH, l)
+    host(6, FILE, host(6, PART, k + 1))
+    host(6, 0, a)
+    if kind(b) == 2 { host(6, 1, b) }
+    # As bytes, so that Humboldt's receiver looks at this code before it runs
+    e = host(6, START, host(6, PART, k))
+    if e == 0 { return 0 }
+    r = host(6, ANSWER)
+    if e != 1 or kind(r) != 1 { say(o, "canary has a mistake: one of its tools could not run\n") return 1 }
+    r = r & 255
+    if r == 42 { say(o, host(6, OUTPUT)) say(o, "\n") return 1 }
+    if r == 36 { say(o, "canary: no steps left. --steps gives more than the usual 68719476736\n") return 1 }
+    if r == 37 { say(o, "canary: no memory left: this is too large for it\n") return 1 }
+    say(o, "canary has a mistake: one of its tools stopped with reason ")
+    say(o, decimal(r))
+    say(o, " at ")
+    say(o, decimal(host(6, ANSWER) >> 8))
+    say(o, "\n")
+    return 1
+}
+
+# ---- rows to a module: translate, look for reasons, check
+fn make(o, d) {
+    if o[FOR] == 0 { o[FOR] = 1 }
+    how = "1"
+    if o[FOR] == 2 { how = "2" }
+    if part(ROWS, d, how, o) { return in_file(o) }
+    m = copied(host(6, OUTPUT))
+    if part(SCOUT, host(6, PART, TABLE), m, o) { return 1 }
+    if host(6, ANSWER) != 0 { return why_not(o, d, copied(host(6, OUTPUT))) }
+    m = copied(host(6, OUTPUT))
+    paste(m, len(m) - 32, sha256(m[0 : len(m) - 32]))
+    if judged(o, m) { return 1 }
+    if kind(o[INTO]) == 0 { return shown(o, m) }
+    return tell(o, m)
+}
+fn in_file(o) { say(o, "    in ") say(o, o[FILE_NAME]) say(o, "\n") return 1 }
+fn copied(b) { c = bytes(len(b)) paste(c, 0, b) return c }
+# The checker's word on a module. 0 if it accepts it
+fn judged(o, m) {
+    n = len(m) - 32
+    if n < 64 { return wrong(o, "this is no module: ", o[FILE_NAME]) }
+    if m[0 : 4] != "CN02" { return wrong(o, "this is no module: ", o[FILE_NAME]) }
+    if sha256(m[0 : n]) != m[n : n + 32] { say(o, "canary: this module is damaged: its checksum does not fit\n") return 1 }
+    if part(CHECK, host(6, PART, TABLE), m, o) { return 1 }
+    if host(6, ANSWER) == 0 { return 0 }
+    say(o, "canary: ")
+    say(o, host(6, OUTPUT))
+    return 1
+}
+fn check(o, d) {
+    if judged(o, d) { return 1 }
+    put("accepted\n")
+    return 0
+}
+fn shown(o, d) {
+    if judged(o, d) { return 1 }
+    if part(SHOW, d, copied(host(6, OUTPUT)), o) { return 1 }
+    return tell(o, copied(host(6, OUTPUT)))
+}
+# Nothing leaves a module that the checker does not accept
+fn out_of(o, d, what) {
+    if judged(o, d) { return 1 }
+    if what == "code" {
+        if kind(o[FN]) == 0 { return wrong(o, "this needs the name of a function too", "") }
+        w = bytes(len(o[FN]) + 5)
+        paste(w, 0, "code ")
+        paste(w, 5, o[FN])
+        what = w
+    }
+    k = OBJECT
+    if what == "header" { k = SHOW }
+    if part(k, d, what, o) { return 1 }
+    return tell(o, copied(host(6, OUTPUT)))
+}
+
+# ---- why something could not be shown, with the line of the text and the names in it
+fn why_not(o, d, t) {
+    # The scout said: refused: rule R function F at P, and perhaps a line about what was needed. Its machine code has a map to the lines
+    f = after(t, "function ")
+    p = after(t, " at ")
+    r = after(t, "rule ")
+    if f < 0 { say(o, "canary: ") say(o, t) return in_file(o) }
+    how = "L1"
+    if o[FOR] == 2 { how = "L2" }
+    if part(ROWS, d, how, o) { return 1 }
+    m = copied(host(6, OUTPUT))
+    # lines: `at PLACE LINE`, and `fn PLACE name input input ...`
+    at = 0
+    n = -1
+    line = 0
+    base = 0
+    head_ = ""
+    while at < len(m) {
+        e = find(m, '\n', at)
+        l = m[at : e]
+        at = e + 1
+        if l[0] == 'f' { if n == f { break } n += 1 base = number(l[3 : len(l)]) head_ = l[find(l, ' ', 3) + 1 : len(l)] continue }
+        if n == f { k = number(l[3 : len(l)]) if k - base <= p { line = number(l[find(l, ' ', 3) + 1 : len(l)]) } }
+    }
+    say(o, o[FILE_NAME]) say(o, ":") say(o, decimal(line)) say(o, ": ")
+    say(o, head_[0 : find(head_, ' ', 0)])
+    say(o, ", ")
+    say(o, sentence(r))
+    say(o, " (rule ") say(o, decimal(r)) say(o, ", byte ") say(o, decimal(p)) say(o, ")\n")
+    i = find(t, '\n', 0) + 1
+    if i < len(t) { with_names(o, t[i : len(t)], head_) }
+    return 1
+}
+fn after(t, w) {
+    i = 0
+    while i + len(w) <= len(t) { if t[i : i + len(w)] == w { return number(t[i + len(w) : len(t)]) } i += 1 }
+    return -1
+}
+# x7 and so on become the names of the inputs where they are inputs
+fn with_names(o, t, head_) {
+    first = 7 + 6 * (o[FOR] == 2)
+    say(o, "    ")
+    i = 0
+    a = 0
+    while i < len(t) {
+        if t[i] != 'x' { i += 1 continue }
+        k = number(t[i + 1 : len(t)]) - first
+        e = i + 1
+        while e < len(t) { if t[e] < '0' or t[e] > '9' { break } e += 1 }
+        w = input_name(head_, k)
+        if len(w) > 0 { say(o, t[a : i]) say(o, w) a = e }
+        i = e
+    }
+    say(o, t[a : len(t)])
+    say(o, "    Names like x9 stand for values that were made on the way.\n")
+}
+fn input_name(h, k) {
+    if k < 0 { return "" }
+    at = find(h, ' ', 0) + 1
+    while at < len(h) {
+        e = find(h, ' ', at)
+        if k == 0 { return h[at : e] }
+        k -= 1
+        at = e + 1
+    }
+    return ""
+}
+data SAYINGS = "1:this is no module\02:this is no module\03:this is no module\011:the notes end too early\012:a number in the notes does not fit\013:a number in the notes does not fit\014:a number in the notes does not fit\015:too many different values for the checker. Split the function\016:this could not be shown: the sum would have to be 0 or more\017:a sum has too many parts for the checker\018:this could not be shown: the sum would have to be 0 or more\019:too many values at once for the checker\030:this is not the address of any memory that was given\031:nothing says what memory this belongs to\032:this memory may only be read\033:this place on the stack is not its own\034:this has to begin at a multiple of its size\035:a door can only be called\036:shared memory is used in whole elements, and memory with below only with what is shown to be below\038:a door can only be called\040:the number to divide by is not known well enough\041:the number to divide by could be 0, or the result too large\050:the contract is not allowed\051:the example does not fulfil the contract\060:the stack is not the same on all ways that lead here\061:the stack is not the same on all ways that lead here\063:nothing was found that gets smaller with every turn, so it may never end. A counter that falls to 0 helps\064:the code behind the last instruction is not empty\065:the code runs on behind its end\070:the stack is not where it was at the beginning\071:only an earlier function can be called, at its beginning\072:the stack is not at a multiple of 16 at this call\073:this is no door\074:what this call needs is not known\075:these are not the doors the function takes\076:a length is too complicated for the checker\078:the result is not known well enough for what gives promises\079:a register of the caller does not have its value back\080:this instruction is not in the list\081:this instruction is not in the list\083:this instruction is not allowed\0"
+fn sentence(r) {
+    at = 0
+    while at < len(SAYINGS) {
+        e = find(SAYINGS, 0, at)
+        i = find(SAYINGS, ':', at)
+        if number(SAYINGS[at : i]) == r { return SAYINGS[i + 1 : e] }
+        at = e + 1
+    }
+    return "not allowed by the rules"
+}

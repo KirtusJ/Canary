@@ -1,0 +1,60 @@
+# The words of the command line. Some systems give the line as a whole: then a space ends a word outside of quotes,
+# and a backslash means itself except before a quote. (From Humboldt's own command.)
+fn line_words() {
+    t = host(5, -1)
+    w = list(80)
+    n = 0
+    if kind(t) == 0 {
+        while n < 80 {
+            a = host(5, n)
+            if kind(a) == 0 { break }
+            w[n] = a
+            n += 1
+        }
+        return first_of_them(w, n)
+    }
+    at = 0
+    while n < 80 {
+        while at < len(t) { if t[at] != ' ' and t[at] != '\t' { break } at += 1 }
+        if at == len(t) { break }
+        o = bytes(len(t) - at)
+        k = 0
+        quoted = 0
+        while at < len(t) {
+            c = t[at]
+            if (c == ' ' or c == '\t') and quoted == 0 { break }
+            at += 1
+            b = 0
+            while c == 92 and at <= len(t) {
+                b += 1
+                c = 0
+                if at < len(t) { c = t[at] }
+                at += 1
+            }
+            if b > 0 {
+                at -= 1
+                m = b
+                if c == '"' { m = b / 2 }
+                for i in 0 .. m { o[k + i] = 92 }
+                k += m
+                if c != '"' or b & 1 == 0 { continue }
+                o[k] = '"'
+                k += 1
+                at += 1
+                continue
+            }
+            if c == '"' {
+                # two quotes inside quotes are one
+                if quoted and at < len(t) { if t[at] == '"' { o[k] = '"' k += 1 at += 1 continue } }
+                quoted = 1 - quoted
+                continue
+            }
+            o[k] = c
+            k += 1
+        }
+        w[n] = o[0 : k]
+        n += 1
+    }
+    return first_of_them(w, n)
+}
+fn first_of_them(w, n) { o = list(n) for i in 0 .. n { o[i] = w[i] } return o }

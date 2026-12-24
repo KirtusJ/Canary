@@ -1,0 +1,176 @@
+# What a module says about its functions, as text. It reads the module and nothing else, so this is what holds, whatever the file it was made from said.
+#   humboldt run show.hb module.canary FACTS      FACTS: what the checker printed, or the word header
+use module
+const M = 0 const AT = 1 const NUM = 2
+
+fn main(b, how) {
+    s = list(4)
+    s[M] = b
+    if how == "header" { return header(s) }
+    n = counted(b, 1)
+    at = find(how, '\n', 0) + 1
+    put("accepted, for ", processor(b), "\n")
+    for i in 0 .. n {
+        put("\n")
+        contract(s, i)
+        e = find(how, '\n', at)
+        facts(b, i, how[at : e])
+        at = e + 1
+    }
+    tables(b)
+    return 0
+}
+fn processor(b) { if b[4] == 1 { return "x86-64" } return "ARM64" }
+# ---- small numbers and sums (2.2)
+fn byte_(s) { b = s[M] at = s[AT] s[AT] = at + 1 return b[at] }
+fn natural_(s) { v = 0 k = 0 loop { c = byte_(s) v = v | (c & 127) << k k += 7 if c < 128 or k > 63 { break } } return v }
+# A number with a sign. One beyond 64 bits is not written out
+fn whole_(s) {
+    at = s[AT]
+    n = natural_(s)
+    s[NUM] = s[AT] - at > 9
+    if s[NUM] { while s[M][s[AT] - 1] > 127 { s[AT] = s[AT] + 1 } }
+    if n & 1 { return -(n >> 1) - 1 }
+    return n >> 1
+}
+data LETTERS = "abcdefghijklmnop"
+fn name_(x, n) { if x == n { return "result" } return LETTERS[x : x + 1] }
+# A sum as text. n: how many inputs. As a condition the terms below 0 stand on the other side
+fn sum_(s, n, condition) {
+    k = byte_(s)
+    x = list(8)
+    v = list(8)
+    c = whole_(s)
+    huge = s[NUM]
+    for i in 0 .. k { x[i] = byte_(s) v[i] = whole_(s) huge = huge or s[NUM] }
+    if huge { put("(numbers of more than 64 bits)") return 0 }
+    v[7] = c
+    side(x, v, k, n << 1 | condition)
+}
+# v[7]: the number alone
+fn side(x, v, k, how) {
+    n = how >> 1
+    c = v[7]
+    if how & 1 == 0 {
+        first = 1
+        for i in 0 .. k { term(v[i], name_(x[i], n), first) first = 0 }
+        if c != 0 or first { term(c, "", first) }
+        return 0
+    }
+    first = 1
+    for i in 0 .. k { if v[i] > 0 { term(v[i], name_(x[i], n), first) first = 0 } }
+    # only names below 0: they stand in front
+    if first { for i in 0 .. k { term(-v[i], name_(x[i], n), first) first = 0 } put(" <= ") term(c, "", 1) return 0 }
+    if c > 0 { term(c, "", 0) }
+    put(" >= ")
+    first = 1
+    for i in 0 .. k { if v[i] < 0 { term(-v[i], name_(x[i], n), first) first = 0 } }
+    if c < 0 { term(-c, "", first) first = 0 }
+    if first { put("0") }
+}
+fn term(v, w, first) {
+    if first { if v < 0 { put("-") } } else { if v < 0 { put(" - ") } else { put(" + ") } }
+    if v < 0 { v = -v }
+    if len(w) == 0 { put(decimal(v)) return 0 }
+    if v != 1 { put(decimal(v), "*") }
+    put(w)
+}
+data KINDS = "\0u8\0u16\0u32\0u64\0i8\0i16\0i32\0i64\0f32\0f64\0bytes\0b16\0b64\0"
+fn nth_(t, i) { at = 0 while i > 0 { at = find(t, 0, at) + 1 i -= 1 } return t[at : find(t, 0, at)] }
+fn seek(s, i) { b = s[M] s[AT] = notes_at(b) + get4(b, functions_at(b) + 16 * i + 4) return byte_(s) }
+fn contract(s, i) {
+    b = s[M]
+    n = seek(s, i)
+    put("fn ", named(b, i), "(")
+    for j in 0 .. n {
+        if j > 0 { put(", ") }
+        put(name_(j, n))
+        k = byte_(s)
+        if k < 16 { if k != 4 { put(": ", nth_(KINDS, k)) } continue }
+        if k == 32 { put(": doors ", decimal(natural_(s))) continue }
+        if k == 16 { put(": read ") } if k == 17 { put(": write ") } if k == 18 { put(": shared ") }
+        put(nth_(KINDS, byte_(s)), "[")
+        sum_(s, n, 0)
+        put("]")
+        if byte_(s) { put(" below ") sum_(s, n, 0) }
+    }
+    put(")")
+    k = byte_(s)
+    if k > 47 { put(" -> ", name_(k - 48, n)) } else { if k > 0 { put(" -> ", nth_(KINDS, k)) } }
+    put("\n")
+    conditions(s, n, "  needs ")
+    conditions(s, n, "  gives ")
+}
+fn conditions(s, n, w) {
+    k = byte_(s)
+    for i in 0 .. k {
+        if i { put(", ") } else { put(w) }
+        sum_(s, n, 1)
+    }
+    if k { put("\n") }
+}
+# `0 depth 16 needs 2 marks 1`
+fn facts(b, i, l) {
+    v = list(3)
+    k = 0
+    at = find(l, ' ', 0)
+    while k < 3 { at = find(l, ' ', at + 1) + 1 v[k] = number(l[least_(at, len(l)) : len(l)]) at = find(l, ' ', at) k += 1 }
+    put("  # ", decimal(len(own_code(b, i))), " bytes, ")
+    if v[2] & 1 { put("may never end") } else { put("always ends") }
+    if v[0] > 0 { put(", up to ", decimal(v[0]), " bytes of stack") }
+    if v[2] & 2 { put(", uses shared memory") }
+    if v[2] & 4 { put(", calls doors") }
+    if v[1] { put(", needs") for j in 0 .. 4 { if v[1] >> j & 1 { put(" ", nth_(NEEDS_, j + 4 * (b[4] == 2))) } } }
+    put("\n")
+}
+fn least_(a, b) { if a < b { return a } return b }
+data NEEDS_ = "SSE4.2\0AVX2\0AES\0SHA\0LSE\0CRC32\0AES\0SHA2\0"
+fn tables(b) {
+    at = functions_at(b) + 16 * counted(b, 1)
+    n = counted(b, 2)
+    if n { put("\n") }
+    for i in 0 .. n {
+        k = at + 24 * i
+        put("# constant table ", decimal(i), ": ", decimal(get4(b, k + 4)), " of ", decimal(get4(b, k + 16)), " bytes each\n")
+    }
+}
+# ---- the same for C
+data CKINDS = "void\0uint8_t\0uint16_t\0uint32_t\0uint64_t\0int8_t\0int16_t\0int32_t\0int64_t\0float\0double\0void\0uint8_t\0uint8_t\0"
+fn header(s) {
+    b = s[M]
+    put("/* Made by canary from a module it accepts, for ", processor(b), ". What stands behind needs is yours to keep. */\n")
+    put("#pragma once\n#include <stdint.h>\n#if defined(_WIN32) && defined(__x86_64__)\n#define CANARY __attribute__((sysv_abi))\n#else\n#define CANARY\n#endif\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n")
+    for i in 0 .. counted(b, 1) {
+        put("\n/* ")
+        contract(s, i)
+        put("*/\n")
+        prototype(s, i)
+    }
+    put("\n#ifdef __cplusplus\n}\n#endif\n")
+    return 0
+}
+# The result stands behind the inputs, so the inputs are read twice
+fn prototype(s, i) {
+    n = seek(s, i)
+    at = s[AT]
+    for j in 0 .. n { one_input(s, n, -1) }
+    k = byte_(s)
+    if k > 47 { put("void *") } else { put(nth_(CKINDS, k), " ") }
+    put("CANARY ", named(s[M], i), "(")
+    s[AT] = at
+    for j in 0 .. n { if j > 0 { put(", ") } one_input(s, n, j) }
+    if n == 0 { put("void") }
+    put(");\n")
+}
+fn one_input(s, n, j) {
+    k = byte_(s)
+    e = 0
+    if k == 32 { natural_(s) }
+    if k > 15 and k < 32 { e = byte_(s) skip_sum(s) if byte_(s) { skip_sum(s) } }
+    if j < 0 { return 0 }
+    if k < 16 { put(nth_(CKINDS, k), " ", name_(j, n)) return 0 }
+    if k == 32 { put("void *const *", name_(j, n)) return 0 }
+    if k == 16 { put("const ") } if k == 18 { put("volatile ") }
+    put(nth_(CKINDS, e), " *", name_(j, n))
+}
+fn skip_sum(s) { k = byte_(s) whole_(s) for i in 0 .. k { byte_(s) whole_(s) } }
