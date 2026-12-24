@@ -39,7 +39,7 @@ Afterwards nothing more was found, in this:
 |---|---|
 | Two readings of the text on 42,196 damaged modules and 134 whole ones | The same answer each time. 4,467 of the damaged ones are accepted by both |
 | 152 pairs about the form of a file | The same answer, and the right one |
-| Modules that say something false in one place, everything else being right | LIARS, all refused |
+| Modules that say something false in one place, everything else being right | 1,415, all refused |
 
 ## Rules put to sleep
 
@@ -63,9 +63,9 @@ Every pair without doors ran on a real processor too, with the inputs of the boo
 
 | | x86-64 | ARM64 (Neoverse) |
 |---|---|---|
-| Functions, calls | FX | FA |
+| Functions, calls | 150 functions, 5,296 calls | 98 functions, 3,314 calls, before the last six pairs were added |
 | Good ones that gave another answer than the emulator | 0 | 0 |
-| Bad ones whose harm the processor shows | SX | SA |
+| Bad ones whose harm the processor shows | 69 of 75 | 44 of 49 |
 
 What a processor lets pass is what the emulator is for: bytes behind an array in the same page, memory below the stack pointer, a cell written in two pieces, an instruction whose effect nobody promises.
 
