@@ -53,7 +53,7 @@ pub fn features() -> u32 {
         v2 as u32 | (v3 as u32) << 1 | ((is_x86_feature_detected!("aes") && is_x86_feature_detected!("pclmulqdq")) as u32) << 2 | (is_x86_feature_detected!("sha") as u32) << 3
     }
     #[cfg(target_arch = "aarch64")]
-    { use canary::arm::*; (if std::arch::is_aarch64_feature_detected!("lse") { LSE } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("crc") { CRC } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("aes") { AES } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("sha2") { SHA } else { 0 }) }
+    { use canary::arm::*; (if std::arch::is_aarch64_feature_detected!("lse") { LSE } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("crc") { CRC } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("aes") && std::arch::is_aarch64_feature_detected!("pmull") { AES } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("sha2") { SHA } else { 0 }) }
 }
 pub const HERE: u8 = if cfg!(target_arch = "aarch64") { 2 } else { 1 };
 
@@ -61,7 +61,9 @@ impl Loaded {
     /// Checks the module and puts it into memory. `given`: addresses for the functions the module does not contain.
     pub fn new(m: &Module, given: &dyn Fn(&str) -> Option<usize>) -> Result<Loaded, String> {
         if m.machine != HERE { return Err("this module is for another kind of processor".into()) }
-        m.check().map_err(|(f, r)| format!("{}: {:?} at {:#x}", m.names.get(f).cloned().unwrap_or_default(), r.why, r.at))?;
+        // Windows writes below the stack pointer at any time, so nothing there belongs to the function: leave out the red zone.
+        let checked = if cfg!(windows) { m.check_bare() } else { m.check() };
+        checked.map_err(|(f, r)| format!("{}: {:?} at {:#x}", m.names.get(f).cloned().unwrap_or_default(), r.why, r.at))?;
         let mut image: Vec<u8> = vec![];
         let fill = canary::module::machine(m.machine).unwrap().fill;
         let mut at = vec![None; m.functions.len()];
@@ -141,8 +143,10 @@ pub fn call(l: &Loaded, m: &Module, which: usize, args: &[Value], free: &[u64], 
         });
     }
     names.extend(free.iter().map(|f| *f as i128));
-    let value = |s: &Sum, n: &[i128]| s.c + s.t.iter().map(|t| t.1 * n[t.0 as usize]).sum::<i128>();
-    if c.needs.iter().any(|n| value(n, &names) < 0) { return Err(bad("what the contract needs does not hold")) }
+    // Coefficients reach 2^100 and arguments 2^64, so a sum of them can pass 2^127. Exact or nothing: a wrap could turn a
+    // length or a precondition that does not hold into one that seems to, and the function would run outside its contract.
+    let value = |s: &Sum, n: &[i128]| -> Option<i128> { let mut v = s.c; for t in &s.t { v = v.checked_add(t.1.checked_mul(*n.get(t.0 as usize)?)?)? } Some(v) };
+    if c.needs.iter().any(|n| value(n, &names).is_none_or(|v| v < 0)) { return Err(bad("what the contract needs does not hold")) }
     let mut memory: Vec<Fenced> = vec![];
     let (mut whole, mut parts) = ([0u64; 8], [0u64; 8]);
     let (mut i, mut j) = (0, 0);
@@ -152,7 +156,7 @@ pub fn call(l: &Loaded, m: &Module, which: usize, args: &[Value], free: &[u64], 
             (Value::F32(v), _) => { parts[j] = v.to_bits() as u64; j += 1 }
             (Value::F64(v), _) => { parts[j] = v.to_bits(); j += 1 }
             (Value::Memory(b), Kind::Memory { element, bytes, mode }) => {
-                if value(bytes, &names) != b.len() as i128 { return Err(bad(&format!("memory of {} bytes where the contract says {}", b.len(), value(bytes, &names)))) }
+                if value(bytes, &names) != Some(b.len() as i128) { return Err(bad(&format!("memory of {} bytes where the contract says {:?}", b.len(), value(bytes, &names)))) }
                 let mut x = Fenced::new(b.len(), *element as usize, at_end);
                 x.bytes().copy_from_slice(b);
                 if *mode == Mode::Read { x.read_only() }
@@ -173,12 +177,17 @@ pub fn call(l: &Loaded, m: &Module, which: usize, args: &[Value], free: &[u64], 
     let fault = guarded(&mut r);
     if let Some(s) = fault { return Err(if s.starts_with("signal 14 ") { Fault::Time } else { Fault::Alarm(s) }) }
     if r.kept != 1 { return Err(Fault::Alarm("a register that must be kept was changed, or the stack pointer".into())) }
-    let used = stack.bytes().iter().position(|b| *b != 0xa5).map_or(0, |p| top - 16 - (stack.at as usize + p));
+    let used = stack.bytes().iter().position(|b| *b != 0xa5).map_or(0, |p| (top - 16).saturating_sub(stack.at as usize + p));
     if used > body.stack as usize + 8 { return Err(Fault::Alarm(format!("{used} bytes of stack used, {} promised", body.stack))) }
+    if let Some(Kind::Same(i)) = c.output {
+        // The place of an input among the ordinary registers: fractions do not count.
+        let k = c.inputs[..i as usize].iter().filter(|k| !matches!(k, Kind::Fraction(_))).count();
+        if r.out != whole[k] { return Err(Fault::Alarm("another address came back than was given".into())) }
+    }
     if let Some(Kind::Number(w, s)) = c.output {
         let k = 64 - w;
         names.push(if s { ((r.out << k) as i64 >> k) as i128 } else { (r.out << k >> k) as i128 });
-        if c.gives.iter().any(|g| value(g, &names) < 0) { return Err(Fault::Alarm("the result is not what the contract gives".into())) }
+        if c.gives.iter().any(|g| value(g, &names).is_none_or(|v| v < 0)) { return Err(Fault::Alarm("the result is not what the contract gives".into())) }
         r.out = if s { ((r.out << k) as i64 >> k) as u64 } else { r.out << k >> k };
     }
     let fraction = match c.output { Some(Kind::Fraction(4)) => f32::from_bits(r.fraction as u32) as f64, _ => f64::from_bits(r.fraction) };
@@ -270,7 +279,14 @@ canary_enter:
     mov x26,x19
     mov x27,x19
     mov x28,x19
+    mov x29,x19
     fmov d8,x19
+    fmov d9,x19
+    fmov d10,x19
+    fmov d11,x19
+    fmov d12,x19
+    fmov d13,x19
+    fmov d14,x19
     fmov d15,x19
     blr x17
     ldr x16,[sp]
@@ -293,11 +309,23 @@ canary_enter:
     ccmp x26,x9,0,eq
     ccmp x27,x9,0,eq
     ccmp x28,x9,0,eq
-    b.ne 2f
+    ccmp x29,x9,0,eq
     fmov x11,d8
-    fmov x12,d15
-    cmp x11,x9
-    ccmp x12,x9,0,eq
+    ccmp x11,x9,0,eq
+    fmov x11,d9
+    ccmp x11,x9,0,eq
+    fmov x11,d10
+    ccmp x11,x9,0,eq
+    fmov x11,d11
+    ccmp x11,x9,0,eq
+    fmov x11,d12
+    ccmp x11,x9,0,eq
+    fmov x11,d13
+    ccmp x11,x9,0,eq
+    fmov x11,d14
+    ccmp x11,x9,0,eq
+    fmov x11,d15
+    ccmp x11,x9,0,eq
     b.ne 2f
     mov x10,1
 2:  str x10,[x16,160]
@@ -337,6 +365,8 @@ fn guarded(r: &mut Registers) -> Option<String> {
         unsafe extern "C" fn caught(s: i32, info: *const u64, context: *mut u64) {
             let at = AT.get();
             if at.is_null() { if s == 14 { return } abort() }
+            // The clock can ring before the way back is known. Then it is set again, to ring when the function runs.
+            if (*at).sp == 0 { if s == 14 { setitimer(0, &[0, 0, 0, 50], std::ptr::null_mut()); return } abort() }
             SIGNAL.set((s, *info.add(2)));
             *context.add(PLACES.0) = at as u64;
             *context.add(PLACES.1) = canary_leave as *const () as u64;
@@ -361,4 +391,32 @@ fn guarded(r: &mut Registers) -> Option<String> {
     }
     #[cfg(not(target_os = "linux"))]
     { unsafe { canary_enter(r) }; None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use canary::check::{Contract, Kind, Mode};
+    // A contract whose region is 2^99 * n bytes. For n = 2^29 that is 2^128, which wraps to 0 in a raw i128 sum; a 0-byte
+    // buffer must not be taken for it, or the function would run with a region far larger than the memory behind it.
+    #[test]
+    fn length_may_not_wrap() {
+        if HERE != 1 { return }
+        let c = Contract { inputs: vec![Kind::Memory { element: 1, bytes: Sum { c: 0, t: alloc_vec(1, 1i128 << 99) }, mode: Mode::Write }, Kind::Number(64, false)], free: 0, output: None, needs: vec![], gives: vec![] };
+        let m = Module { machine: 1, names: vec!["f".into()], functions: vec![canary::check::Function { contract: c, body: Some(canary::check::Body { code: vec![0xc3], ..Default::default() }) }], proofs: vec![vec![]] };
+        assert!(m.check().is_ok());
+        let l = Loaded::new(&m, &|_| None).unwrap();
+        let r = call(&l, &m, 0, &[Value::Memory(vec![]), Value::Number(1 << 29)], &[], true);
+        assert!(matches!(r, Err(Fault::Contract(_))), "a wrapped length was accepted instead of refused");
+    }
+    // The code is that of one module and the contract that of another, as if the checker had missed it: mov eax, 5; ret.
+    #[test]
+    fn another_address_is_noticed() {
+        if HERE != 1 { return }
+        let make = |output| Module { machine: 1, names: vec!["f".into()], functions: vec![canary::check::Function { contract: Contract { inputs: vec![Kind::Fraction(8), Kind::Memory { element: 1, bytes: Sum::number(1), mode: Mode::Write }], free: 0, output, needs: vec![], gives: vec![] }, body: Some(canary::check::Body { code: vec![0xb8, 5, 0, 0, 0, 0xc3], ..Default::default() }) }], proofs: vec![vec![]] };
+        let l = Loaded::new(&make(None), &|_| None).unwrap();
+        assert!(call(&l, &make(None), 0, &[Value::F64(1.0), Value::Memory(vec![0])], &[], true).is_ok());
+        assert!(matches!(call(&l, &make(Some(Kind::Same(1))), 0, &[Value::F64(1.0), Value::Memory(vec![0])], &[], true), Err(Fault::Alarm(_))));
+    }
+    fn alloc_vec(name: u32, k: i128) -> Vec<(u32, i128)> { vec![(name, k)] }
 }

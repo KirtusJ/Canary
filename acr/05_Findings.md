@@ -1,5 +1,7 @@
 # Findings and limitations
 
+> Written before anybody else had looked. The [first reviews by others](07_Reviews.md) refuted C1, C2, C3 and C9 as they stand here.
+
 ## What became of the claims
 
 The nine claims were fixed in [01_Grounding.md](01_Grounding.md) before the first line was written, with what would refute them. Their text has not changed since.

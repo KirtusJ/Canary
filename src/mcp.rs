@@ -1,5 +1,5 @@
 //! A tool server for language models: one JSON-RPC message on each line. Speaks the stateless protocol of 28 July 2026 and the
-//! ones before it. It reads no files and writes none. Everything that runs has been checked, and gets two seconds.
+//! ones before it. It reads no files and writes none. Everything that runs has been checked, and gets two seconds on Linux.
 //! A model can propose facts for a function that was refused. They are checked like everything else.
 use crate::{adopt::{self, Contracts}, contract, elf, graph::{Graph, OPEN}, json::{quote, Json}, native, object};
 use canary::{check::*, module::Module};
@@ -13,7 +13,7 @@ pub fn serve(paths: &[&str], about: Vec<contract::Named>) -> Result<(), String> 
     let mut s = Server { module: Module { machine: native::HERE, ..Default::default() }, about, graph: Graph::default(), clock: 0, fixed: 0 };
     for p in if paths.is_empty() { &["std"] } else { paths } {
         let m = crate::open(p)?;
-        m.check().map_err(|e| format!("{p}: {e:?}"))?;
+        if cfg!(windows) { m.check_bare() } else { m.check() }.map_err(|e| format!("{p}: {e:?}"))?;
         if m.machine != native::HERE { return Err(format!("{p} is for another kind of processor")) }
         for n in &m.names { s.take(&m, n)? }
     }
@@ -110,7 +110,7 @@ impl Server {
                     (Some(_), None) => base64(text("object")?).ok_or("object is not base64")?,
                     (None, Some(_)) => {
                         let [n] = &c.list[..] else { return Err("machine code alone is one function, with one contract".into()) };
-                        object::bare(native::HERE, &n.name, &n.contract, hexadecimal(text("code")?).ok_or("code is not hexadecimal")?)
+                        object::bare(native::HERE, &n.name, &n.contract, hexadecimal(text("code")?).ok_or("code is not hexadecimal")?)?
                     }
                     _ => return Err("either object or code is needed".into()),
                 };

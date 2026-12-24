@@ -1,6 +1,8 @@
 //! Modules written by an enemy: each one would do harm if it were accepted. All of them have to be refused.
 //! usage: attack        Prints what was accepted, and fails if anything was.
 use canary::{check::*, module::*, sum::Sum};
+/// What the scout once gave for a function that must not hold: see the bit scan of zero.
+const PEEK: [u8; 61] = [1, 0, 1, 10, 2, 1, 0, 1, 1, 6, 1, 1, 0, 1, 1, 7, 1, 0, 1, 0, 0, 1, 0, 1, 1, 13, 1, 1, 0, 1, 1, 14, 1, 1, 0, 0, 0, 1, 0, 128, 128, 128, 128, 16, 2, 16, 1, 13, 1, 1, 0, 128, 128, 128, 128, 16, 2, 14, 1, 15, 1];
 fn s(t: &[(u32, i128)], c: i128) -> Sum { Sum { c, t: t.to_vec() } }
 fn body(code: &[u8]) -> Body { Body { code: code.to_vec(), stack: 0, ..Default::default() } }
 fn module(machine: u8, list: Vec<(Contract, Option<Body>, Vec<u8>)>) -> Module {
@@ -80,11 +82,22 @@ fn main() {
     list.push(("more stack than is said: push rax; pop rax", module(1, vec![(number(), Some(body(&[0x50, 0x58, 0xc3])), vec![])])));
     list.push(("runs into the end", module(1, vec![(number(), Some(body(&[0xb8, 1, 0, 0, 0])), vec![])])));
     list.push(("code between two ways that nobody looked at", module(1, vec![(number(), Some(body(&[0xc3, 0x0f, 0x05, 0xc3])), vec![])])));
+    // A 2-byte short jump where a call is listed: the loader would patch 4 bytes and overwrite the three behind it.
+    list.push(("a short jump as a last call, data behind it", module(1, vec![(number(), Some(Body { data: vec![0; 64], ..body(&[0xc3]) }), vec![]), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0xeb, 0x00]) }), vec![1, 0])])));
+    list.push(("a short jump as a last call, a landing behind it", module(1, vec![(number(), Some(body(&[0xc3])), vec![]), (number(), Some(Body { calls: vec![(2, 0)], landings: vec![Landing { at: 4, regs: [(3, 2), (4, 0), (5, 3), (12, 4), (13, 5), (14, 6), (15, 7)].iter().map(|r| (r.0, s(&[(r.1, 1)], 0))).collect(), ..Default::default() }], ..body(&[0x74, 0x02, 0xeb, 0x00, 0x90, 0x90, 0x90, 0xc3]) }), vec![1, 0, 1, 0])])));
+    // A landing inside a longer instruction: the way would end past it, and the padding be read backwards (a panic once).
+    list.push(("a landing inside a near jump", module(1, vec![(number(), Some(Body { landings: vec![Landing { at: 2, regs: [(3, 2), (4, 0), (5, 3), (12, 4), (13, 5), (14, 6), (15, 7)].iter().map(|r| (r.0, s(&[(r.1, 1)], 0))).collect(), ..Default::default() }], ..body(&[0xe9, 0, 0, 0, 0, 0xc3]) }), vec![1, 0])])));
+    list.push(("a landing inside a repeated move", module(1, vec![(array(Mode::Write), Some(Body { landings: vec![Landing { at: 1, regs: [(3, 2), (4, 0), (5, 3), (12, 4), (13, 5), (14, 6), (15, 7)].iter().map(|r| (r.0, s(&[(r.1, 1)], 0))).collect(), ..Default::default() }], ..body(&[0xf3, 0xaa, 0xc3]) }), vec![1, 0])])));
     // jmp over a system call: nobody gets there, and still it may not stand there.
     list.push(("code between a way and a landing that nobody looked at", module(1, vec![(number(), Some(Body { landings: vec![Landing { at: 4, regs: [(3, 2), (4, 0), (5, 3), (12, 4), (13, 5), (14, 6), (15, 7)].iter().map(|r| (r.0, s(&[(r.1, 1)], 0))).collect(), ..Default::default() }], ..body(&[0xeb, 0x02, 0x0f, 0x05, 0xc3]) }), vec![1, 0])])));
     list.push(("a promise to end that is not kept: jmp to itself", module(1, vec![(number(), Some(Body { ends: true, landings: vec![Landing { at: 0, regs: vec![(4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0xeb, 0xfe]) }), vec![1, 0, 1, 0])])));
     list.push(("the same with a number that never falls", module(1, vec![(number(), Some(Body { ends: true, landings: vec![Landing { at: 0, regs: vec![(4, s(&[(0, 1)], 0))], rank: vec![s(&[], 5)], ..Default::default() }], ..body(&[0xeb, 0xfe]) }), vec![1, 0, 1, 0])])));
     list.push(("a landing with a lie: eax is 7", module(1, vec![(number(), Some(Body { landings: vec![Landing { at: 2, regs: vec![(0, s(&[], 7)), (4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0x31, 0xc0, 0xc3]) }), vec![1, 0])])));
+    // More fraction arguments than there are registers for them: the runtime would read past its eight places.
+    list.push(("nine fraction arguments", module(1, vec![(Contract { inputs: vec![Kind::Fraction(8); 9], free: 0, output: None, needs: vec![], gives: vec![] }, Some(body(&[0xc3])), vec![])])));
+    list.push(("a fraction that is not 4 or 8 bytes", module(1, vec![(Contract { inputs: vec![Kind::Fraction(2)], free: 0, output: None, needs: vec![], gives: vec![] }, Some(body(&[0xc3])), vec![])])));
+    // f1 needs no feature but calls f0, which does: whoever reads f1's features is told the wrong thing. popcnt eax, edi.
+    list.push(("a call to a function that needs a feature not named here", module(1, vec![(number(), Some(Body { features: 1, ..body(&[0xf3, 0x0f, 0xb8, 0xc7, 0xc3]) }), vec![]), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])));
     // mov [rsp-136], rax: further below the stack pointer than the 128 bytes that are safe there
     list.push(("memory too far below the stack pointer", module(1, vec![(number(), Some(Body { stack: 136, ..body(&[0x48, 0x89, 0x84, 0x24, 0x78, 0xff, 0xff, 0xff, 0xc3]) }), vec![])])));
     list.push(("a stack pointer lower than is said: sub rsp, 64; add rsp, 64", module(1, vec![(number(), Some(body(&[0x48, 0x83, 0xec, 64, 0x48, 0x83, 0xc4, 64, 0xc3])), vec![])])));
@@ -99,6 +112,11 @@ fn main() {
     list.push(("ARM64: return after a call without the address to return to", module(2, vec![(number(), Some(body(&[0xc0, 0x03, 0x5f, 0xd6])), vec![]), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0, 0, 0, 0x94, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![1, 0])])));
     list.push(("ARM64: the register of the system, x18", module(2, vec![(number(), Some(body(&[0x32, 0x00, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6])), vec![])])));
     list.push(("ARM64: a list of calls that names a place where there is none", module(2, vec![(number(), Some(body(&[0xc0, 0x03, 0x5f, 0xd6])), vec![]), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0x20, 0x00, 0x80, 0x52, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![])])));
+    // bsf eax, esi; shr rax, 32; mov rax, [rdi+8*rax]: of zero, bsf leaves the whole register, so the index can be anything.
+    // The reasons are those of the scout, which found them while the checker believed that 32 bits are written.
+    list.push(("the upper half after a bit scan of zero", module(1, vec![(Contract { inputs: vec![Kind::Memory { element: 8, bytes: s(&[], 8), mode: Mode::Read }, Kind::Number(32, false)], free: 0, output: Some(Kind::Number(64, false)), needs: vec![], gives: vec![] }, Some(body(&[0x0f, 0xbc, 0xc6, 0x48, 0xc1, 0xe8, 0x20, 0x48, 0x8b, 0x04, 0xc7, 0xc3])), PEEK.to_vec())])));
+    list.push(("a promise to end, with a last call of a function nobody has seen", module(1, vec![(number(), None, vec![]), (number(), Some(Body { calls: vec![(0, 0)], stack: 4096, ends: true, ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])));
+    list.push(("a promise that nobody looks at, for no number comes back: n <= 3", module(1, vec![(Contract { inputs: vec![Kind::Number(64, false)], free: 0, output: None, needs: vec![], gives: vec![s(&[(0, -1)], 3)] }, Some(body(&[0xc3])), vec![])])));
     // Bad functions with every liar. rdi: an array that may be empty, rsi: how long it is.
     let mut lies = 0;
     let bad_code: [(&str, Mode, &[u8]); 6] = [
@@ -121,7 +139,7 @@ fn main() {
         if r.is_ok() == ends { std::process::exit(1) }
     }
     // What is refused has to be refused for its own reason, so the harmless twin of each kind has to pass.
-    let twins = [("mov eax, 1", module(1, vec![good()])), ("push and pop with enough stack", module(1, vec![(number(), Some(Body { stack: 8, ..body(&[0x50, 0x58, 0xc3]) }), vec![])])), ("popcnt with its feature", module(1, vec![(number(), Some(Body { features: 1, ..body(&[0xf3, 0x0f, 0xb8, 0xc7, 0xc3]) }), vec![])])), ("a jump to a function before", module(1, vec![good(), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])), ("ARM64: 16 bytes of stack", module(2, vec![(number(), Some(Body { stack: 16, ..body(&[0xff, 0x43, 0x00, 0xd1, 0xff, 0x43, 0x00, 0x91, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![])]))];
+    let twins = [("mov eax, 1", module(1, vec![good()])), ("push and pop with enough stack", module(1, vec![(number(), Some(Body { stack: 8, ..body(&[0x50, 0x58, 0xc3]) }), vec![])])), ("popcnt with its feature", module(1, vec![(number(), Some(Body { features: 1, ..body(&[0xf3, 0x0f, 0xb8, 0xc7, 0xc3]) }), vec![])])), ("a jump to a function before", module(1, vec![good(), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])), ("the last call of a given function, without a promise to end", module(1, vec![(number(), None, vec![]), (number(), Some(Body { calls: vec![(0, 0)], stack: 4096, ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])), ("ARM64: 16 bytes of stack", module(2, vec![(number(), Some(Body { stack: 16, ..body(&[0xff, 0x43, 0x00, 0xd1, 0xff, 0x43, 0x00, 0x91, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![])]))];
     let mut bad = 0;
     for (what, m) in &twins { if let Err((_, r)) = m.check() { bad += 1; println!("REFUSED though harmless: {what}: {r:?}") } }
     for (what, m) in &list {
@@ -159,7 +177,8 @@ fn main() {
                     if !(bytes.is_number() && bytes.c == element as i128) && !(m.names[i] == "canary_queue_put" && k == 0) { twist(i, format!("input {k} one element shorter"), &|f| if let Kind::Memory { bytes, .. } = &mut f.contract.inputs[k] { bytes.c -= element as i128 }); }
                 }
             }
-            for k in 0..f.contract.needs.len() { twist(i, format!("need {k} left out"), &|f| f.contract.needs[k] = Sum::number(0)); }
+            // One need is about the right answer alone: a text of 2^61 bytes is longer than SHA-256 can say.
+            for k in (0..f.contract.needs.len()).filter(|k| !(m.names[i] == "canary_sha256_end" && *k == 1)) { twist(i, format!("need {k} left out"), &|f| f.contract.needs[k] = Sum::number(0)); }
             for k in 0..f.contract.gives.len() { twist(i, format!("promise {k} about the result one too strong"), &|f| f.contract.gives[k].c -= 1); }
             if b.stack > 0 { twist(i, "8 bytes of stack less".into(), &|f| f.body.as_mut().unwrap().stack -= 8); }
             if b.features != 0 { twist(i, "no features".into(), &|f| f.body.as_mut().unwrap().features = 0); }
@@ -173,6 +192,21 @@ fn main() {
         }
     }
     println!("{twisted} functions of the standard library with one thing twisted");
+    // The reasons: whatever is accepted is written in the one way the checker itself would record it. Each byte that is 0
+    // becomes 2 and 200 in turn. Another reason that holds as well is fine; another spelling of the same one is not.
+    let (mut spelled, small) = (0, Module::read(std[0]).unwrap());
+    for i in (0..small.proofs.len()).filter(|i| small.proofs[*i].len() < 900) {
+        for j in (0..small.proofs[i].len()).filter(|j| small.proofs[i][*j] == 0) {
+            for v in [2, 200] {
+                let mut p = small.proofs[i].clone();
+                p[j] = v;
+                let Ok(mut c) = Checker::new(machine(1).unwrap(), &small.functions, i, Recorded(Stored(Reader { b: &p, at: 0 }), Writer::default())) else { continue };
+                spelled += 1;
+                if c.run().is_ok() && c.h.0.0.at == p.len() && c.h.1.b != p { bad += 1; println!("ACCEPTED: {} with reasons spelled in another way, byte {j} = {v}", small.names[i]); break }
+            }
+        }
+    }
+    println!("{spelled} times a byte in the reasons of a function that holds was changed");
     // The file: there is one way to write a module, and every other byte is refused.
     let file = twins[2].1.write();
     let close = |mut b: Vec<u8>| { let h = sha256(&b); b.extend(h); b };

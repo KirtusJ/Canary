@@ -51,6 +51,14 @@ fn main() {
     };
     let (mut runs, mut accepted, mut tried, mut alarms, mut endless) = (0u64, 0, 0, 0, 0);
     let mut slow = 0;
+    // A clock that rings while the function is entered or left: ret, 30000 times with 1 to 6 microseconds.
+    let c = Contract { inputs: vec![], free: 0, output: None, needs: vec![], gives: vec![] };
+    let code = if native::HERE == 1 { vec![0xc3] } else { vec![0xc0, 0x03, 0x5f, 0xd6] };
+    let x = Module { machine: native::HERE, names: vec!["f".into()], functions: vec![Function { contract: c, body: Some(Body { code, ..Default::default() }) }], proofs: vec![vec![]] };
+    let l = native::Loaded::new(&x, &|_| None).unwrap();
+    let mut rang = 0;
+    for i in 0..30_000 { native::LIMIT.set(1 + i % 6); match native::call(&l, &x, 0, &[], &[], true) { Ok(_) => {} Err(Fault::Time) => rang += 1, Err(e) => { println!("ALARM {e:?}"); std::process::exit(1) } } }
+    println!("a function that only returns, stopped by the clock {rang} times of 30000");
     native::LIMIT.set(20_000);
     let mut run = |c: &contract::Named, x: &Module, r: &mut Rng, times: usize, what: &str| {
         let ends = x.functions[0].body.as_ref().unwrap().ends;

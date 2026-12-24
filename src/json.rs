@@ -98,7 +98,9 @@ pub fn quote(s: &str) -> String {
 impl std::fmt::Display for Json {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
-            Null => f.write_str("null"), Bool(b) => write!(f, "{b}"), Number(n) => write!(f, "{n}"), Text(t) => f.write_str(&quote(t)),
+            Null => f.write_str("null"), Bool(b) => write!(f, "{b}"), 
+            // Too large for 64 bits, it was read as infinity. JSON has no word for that, but this number is read as the same again.
+            Number(n) if n.is_infinite() => f.write_str(if *n > 0.0 { "1e999" } else { "-1e999" }), Number(n) => write!(f, "{n}"), Text(t) => f.write_str(&quote(t)),
             List(l) => { f.write_str("[")?; for (i, v) in l.iter().enumerate() { if i > 0 { f.write_str(",")? } write!(f, "{v}")? } f.write_str("]") }
             Object(o) => { f.write_str("{")?; for (i, (k, v)) in o.iter().enumerate() { if i > 0 { f.write_str(",")? } write!(f, "{}:{v}", quote(k))? } f.write_str("}") }
         }

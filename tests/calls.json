@@ -1,0 +1,7 @@
+{"functions":[
+{"name":"more_bits","in":[["x","u64"]],"out":"u32"},
+{"name":"bits","in":[["x","u64"]],"out":"u32"},
+{"name":"host","given":true,"in":[["x","u32"]],"out":"u32"},
+{"name":"asks_host","in":[["x","u32"]],"out":"u32"},
+{"name":"asks_host_and_ends","ends":true,"in":[["x","u32"]],"out":"u32"}
+]}

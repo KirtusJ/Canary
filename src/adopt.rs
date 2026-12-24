@@ -60,15 +60,30 @@ thread_local! { static SPENT: std::cell::Cell<u64> = const { std::cell::Cell::ne
 pub struct Adopted { pub module: Module, pub reports: Vec<Report> }
 
 /// Copies a function and everything it calls out of another module, unless it is there already. Gives its place.
+/// A chain of calls can be as long as the file, so this must not call itself.
 pub fn bring(to: &mut Module, from: &Module, name: &str) -> Option<usize> {
-    if let Some(i) = to.names.iter().position(|n| n == name) { return Some(i) }
+    let there: std::collections::HashMap<String, usize> = to.names.iter().cloned().zip(0..).collect();
+    if let Some(i) = there.get(name) { return Some(*i) }
     let k = from.names.iter().position(|n| n == name)?;
-    let mut f = from.functions[k].clone();
-    if let Some(b) = &mut f.body { for c in &mut b.calls { c.1 = bring(to, from, &from.names[c.1])? } }
-    to.names.push(name.into());
-    to.functions.push(f);
-    to.proofs.push(from.proofs[k].clone());
-    Some(to.names.len() - 1)
+    // Whoever is called stands before the caller. So one look backwards finds all that are needed.
+    let mut place: Vec<Option<usize>> = from.names[..k].iter().map(|n| there.get(n).copied()).collect();
+    let mut needed = vec![false; k + 1];
+    needed[k] = true;
+    for i in (0..=k).rev() {
+        if !needed[i] || i < k && place[i].is_some() { continue }
+        for c in from.functions[i].body.iter().flat_map(|b| &b.calls) { if c.1 >= i { return None } needed[c.1] = true }
+    }
+    place.push(None);
+    for i in 0..=k {
+        if !needed[i] || place[i].is_some() { continue }
+        let mut f = from.functions[i].clone();
+        if let Some(b) = &mut f.body { for c in &mut b.calls { c.1 = place[c.1]? } }
+        place[i] = Some(to.names.len());
+        to.names.push(from.names[i].clone());
+        to.functions.push(f);
+        to.proofs.push(from.proofs[i].clone());
+    }
+    place[k]
 }
 
 /// `with`: modules other functions may be taken from.
@@ -88,6 +103,8 @@ fn one(i: usize, objects: &[Vec<u8>], c: &Contracts, m: &'static Machine, with: 
     let start = std::time::Instant::now();
     lp::WORK.set(0);
     let say = |out: &mut Adopted, object: usize, at: usize, kind: &str, r: Option<String>| { out.reports.push(Report { object, name: n.name.clone(), refusal: r, at, kind: kind.into(), work: lp::WORK.get() + SPENT.replace(0), time: start.elapsed() }); tell(out.reports.last().unwrap(), &out.module) };
+    // Each function on the way down takes room on the stack of this program. An endless chain must not end it.
+    if state.iter().filter(|s| **s == 1).count() > 1000 { state[i] = 2; say(out, 0, 0, "Call", Some("more than 1000 functions call one another in a row".into())); return None }
     let put = |out: &mut Adopted, f: Function, p: Vec<u8>| { out.module.names.push(n.name.clone()); out.module.functions.push(f); out.module.proofs.push(p) };
     if c.given[i] {
         put(out, Function { contract: n.contract.clone(), body: None }, vec![]);

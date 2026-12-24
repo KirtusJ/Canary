@@ -28,6 +28,7 @@ It costs nothing while the function runs.
 | | |
 |---|---|
 | The caller | keeps the contract: the pointers are right and aligned to the size of an element, the memory is as long as it says, `write` memory is used by nobody else meanwhile, and there is as much stack as the module says. In C nobody checks this. `canary call` and the tool server do |
+| A given function | keeps its contract, and uses no more than 4,096 bytes of stack. Nobody looks at it, so a function that calls one is never said to end |
 | The checker | 2,700 lines of Rust without `unsafe` and without other packages: `check.rs`, `sum.rs`, `x86.rs`, `arm.rs` and `module.rs` in [`src`](../src). Everything else, the search for reasons above all, can be wrong without harm |
 | Its rules | the main ones are [proven in Lean](../proof/Canary.lean) for a smaller processor, for any helper. That the Rust program follows them is seen by reading and by tests |
 | The meaning of instructions | taken from the manuals of Intel, AMD and ARM, and compared with real processors, Capstone and LLVM |
