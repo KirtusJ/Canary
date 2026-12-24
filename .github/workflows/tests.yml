@@ -1,5 +1,14 @@
 name: tests
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: how many instructions to try
+        default: "300000"
+env:
+  N: ${{ inputs.n || 300000 }}
 jobs:
   x86-64:
     runs-on: ubuntu-24.04

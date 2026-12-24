@@ -37,6 +37,28 @@ impl Helper for Liar {
     fn choice(&mut self, s: &State, _: Cond, _: &Sum, _: &Sum) -> Option<Vec<Sum>> { Some(vec![Sum { c: -1, t: vec![(s.names - 1, 1)] }]) }
     fn call(&mut self, _: &State, _: usize, _: &[Sum]) -> Option<Vec<Sum>> { Some(vec![]) }
 }
+/// An honest helper that tries one fact, and two.
+struct Tries;
+impl Helper for Tries {
+    fn reason(&mut self, s: &State, g: &Sum) -> Option<Proof> {
+        let n = s.facts.len() as u32;
+        let one = (0..n).map(|i| vec![(i, 1)]);
+        let two = (0..n).flat_map(|i| (0..n).map(move |j| vec![(i, 1), (j, 1)]));
+        one.chain(two).map(|facts| Reason { times: 1, facts }).find(|r| holds(&s.facts, g, r)).map(|last| Proof { first: vec![], last })
+    }
+    fn wrap(&mut self, s: &State, x: &Sum, w: u32, signed: bool) -> Option<Sum> {
+        let low = if signed { -(1i128 << (w - 1)) } else { 0 };
+        for g in [x.shift(-low)?, Sum::number(low + (1 << w) - 1).sub(x)?] { if !(g.is_number() && g.c >= 0) { self.reason(s, &g)?; } }
+        Some(Sum::number(0))
+    }
+    fn differ(&mut self, _: &State, _: &Sum, _: u32, _: bool) -> Option<(Sum, bool)> { None }
+    fn memory(&mut self, _: &State, _: &Sum, _: u32, _: bool) -> Option<(usize, Sum)> { Some((0, Sum::number(0))) }
+    fn bits(&mut self, _: &State, _: &Sum) -> Option<u32> { None }
+    fn table(&mut self, _: &State, _: &Sum, _: u32) -> Option<(usize, usize)> { None }
+    fn arrive(&mut self, s: &State, _: Option<usize>) -> Option<Way> { Some(Way::Names(vec![s.regs[0].clone()?])) }
+    fn choice(&mut self, _: &State, _: Cond, _: &Sum, _: &Sum) -> Option<Vec<Sum>> { None }
+    fn call(&mut self, _: &State, _: usize, _: &[Sum]) -> Option<Vec<Sum>> { None }
+}
 fn main() {
     // mov eax, 1; ret
     let one = [0xb8, 1, 0, 0, 0, 0xc3];
@@ -88,6 +110,14 @@ fn main() {
         if Checker::new(machine(1).unwrap(), &f, 0, Liar(k)).and_then(|mut c| c.run()).is_ok() { println!("ACCEPTED: {what}, with liar {k}"); std::process::exit(1) }
     } }
     println!("{lies} bad functions with a helper that lies");
+    // xor eax, eax; again: and eax, ecx; jmp again. The number never rises, and never falls either.
+    for ends in [false, true] {
+        let l = Landing { at: 2, names: 1, regs: vec![(0, s(&[(8, 1)], 0)), (4, s(&[(0, 1)], 0))], facts: vec![s(&[(8, 1)], 0), s(&[(8, -1)], 0xffff_ffff)], rank: vec![s(&[(8, 1)], 0)], ..Default::default() };
+        let f = [Function { contract: number(), body: Some(Body { ends, landings: vec![l], ..body(&[0x31, 0xc0, 0x21, 0xc8, 0xeb, 0xfc]) }) }];
+        let r = Checker::new(machine(1).unwrap(), &f, 0, Tries).and_then(|mut c| c.run());
+        println!("a circle where nothing falls, {}: {:?}", if ends { "promised to end" } else { "without a promise" }, r.as_ref().map_err(|r| r.why));
+        if r.is_ok() == ends { std::process::exit(1) }
+    }
     // What is refused has to be refused for its own reason, so the harmless twin of each kind has to pass.
     let twins = [("mov eax, 1", module(1, vec![good()])), ("push and pop with enough stack", module(1, vec![(number(), Some(Body { stack: 8, ..body(&[0x50, 0x58, 0xc3]) }), vec![])])), ("popcnt with its feature", module(1, vec![(number(), Some(Body { features: 1, ..body(&[0xf3, 0x0f, 0xb8, 0xc7, 0xc3]) }), vec![])])), ("a jump to a function before", module(1, vec![good(), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])), ("ARM64: 16 bytes of stack", module(2, vec![(number(), Some(Body { stack: 16, ..body(&[0xff, 0x43, 0x00, 0xd1, 0xff, 0x43, 0x00, 0x91, 0xc0, 0x03, 0x5f, 0xd6]) }), vec![])]))];
     let mut bad = 0;
