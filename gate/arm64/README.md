@@ -81,7 +81,7 @@ After the start everything happens in one signal handler. The way back from a si
 
 ## What is known, and what is not
 
-Tested on a Neoverse V3 with Linux 7.0: 11,189 cases of the test, 1,440 of them jumps into the gate itself. Also in qemu 8.2, where the password, the taking away and the stack are left out because an emulator does not know them. The word behind `CG01` says so.
+Tested on a Neoverse V3 and a Neoverse N2 with Linux 7.0: 11,189 cases of the test, 1,440 of them jumps into the gate itself, none wrong. [22 gates with one mistake each](broken.txt) are noticed. One of these mistakes is a race and shows itself only now and then, so it is tried eight times. Also in qemu 8.2, where the password, the taking away and the stack are left out because an emulator does not know them. The word behind `CG01` says so.
 
 The 316 lines of the list, 3,920 words, 28,208 runs: the processor and qemu agree in every register, flag, vector and byte wherever the instruction got through. One thing is different: `stxr` at an address that is not aligned is a fault, and qemu 8.2 does not notice. And the list allows some words for `extr` that do not exist.
 

@@ -130,6 +130,7 @@ class Reader:
         if s.r.byte(1): st.show(Y.add(-1)); return True
         return False
     def unequal(s, st, D): return s.r.byte(3)
+    def bits(s, st, t, w): return s.r.byte(255)
     def choice(s, st, v, X, Y, c, can): return [s.r.sum(s.names(st)) for _ in range(s.r.byte(8))]
     def around(s, st, tests, o): return s.r.sum(s.names(st)) if s.r.byte(1) else None
     def nobody(s, st): s.r.byte(2) and refuse('5.2', 'a jump to where no link is'); s.reason(st, Sum(-1), 'nobody gets here')
@@ -475,6 +476,7 @@ class Search:
             if r is not None: return r
         return one(0)
     def divisor(s, st, Y): ok = s.can(st, Y.add(-1)); s.out += bytes([ok]); ok and st.show(Y.add(-1)); return ok
+    def bits(s, st, t, w): b = next((b for b in range(1, w) if s.can(st, t.times(-1).add((1 << b) - 1))), 0) if s.can(st, t) else 0; s.out += bytes([b]); return b
     def unequal(s, st, D): k = 1 if s.can(st, D) else 2 if s.can(st, D.times(-1)) else 0; s.out += bytes([k]); return k
     def choice(s, st, v, X, Y, c, can):
         n = v.t[0][0]; atoms = [X, Y] + [name(i) for i in range(len(st.low) - 1) if i in s.numbers]; found = []

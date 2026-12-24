@@ -560,5 +560,20 @@ fn st_result(s, d, g, full) {
     set8(w, FLAGS + 8, g)
     set8(w, FLAGS + 16, full)
     set8(w, FLAGS + 24, d)
+    set8(w, FLAGS + 40, 0)
     return 1
+}
+# The carry of EX + EY: a comparison of -1 - EY with EX. The result behind it takes it along: then 1
+fn st_carry(s, g) {
+    w = s[0]
+    flags_none(s)
+    if not value(s, EX, g) { return 0 }
+    a = gave(w, g)
+    paste(w, FLAGS + 192, w[RESULT + 32 : RESULT + 160])
+    if not value(s, EY, g) { return 0 }
+    if not a or not gave(w, g) { return 2 }
+    clear(w, C)
+    small(w, C, -1)
+    add_sum(w, C, RESULT + 32, LESS)
+    return 2 - (keep(w, FLAGS + 64, C) != 0)
 }

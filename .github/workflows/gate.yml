@@ -1,7 +1,7 @@
 name: gate
 on:
   push:
-    paths: ['gate/**', 'rules/arm64.txt', '.github/workflows/gate.yml']
+    paths: ['gate/**', 'attacks/**', 'rules/arm64.txt', '.github/workflows/gate.yml']
   workflow_dispatch:
 # Humboldt makes the gate, the questions and the verdict on x86-64. Only the gate itself runs on ARM64, and nothing is installed there.
 jobs:
@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - run: git init -q ../h && git -C ../h fetch -q --depth 1 https://github.com/KirtusJ/Humboldt 49ba669d679ab07f833fc0d90c04c61dfee1e4f2 && git -C ../h checkout -q FETCH_HEAD
+      - run: git init -q ../h && git -C ../h fetch -q --depth 1 https://github.com/KirtusJ/Humboldt 3db856a9486816766c6f599fcc8f7f899c24e6ba && git -C ../h checkout -q FETCH_HEAD
       - name: The gate, what to ask, and gates with one mistake each
         working-directory: gate/arm64
         run: |
@@ -23,6 +23,10 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q llvm binutils-aarch64-linux-gnu
           python3 gate/arm64/judge.py gate/arm64/gate.s gate/arm64/run/gate
+      - name: The attacks, as questions for a real processor
+        run: |
+          sudo apt-get install -y -q llvm; pip install --break-system-packages -q unicorn capstone
+          python3 attacks/judges/real.py ask attacks/arm64.txt gate/arm64/run/attacks 20
       - uses: actions/upload-artifact@v4
         with: { name: questions, path: gate/arm64/run }
   ask:
@@ -35,6 +39,9 @@ jobs:
           set +e
           uname -a; lscpu | head -20
           chmod +x gate; ./gate < edges > answers-edges; echo "the edges ended with $?"; rm edges
+          ./gate < attacks > answers-attacks; echo "the attacks ended with $?"; rm attacks
+          # The first mistake is a race that shows itself in one or two thousand cases, or not at all. So it is asked eight times
+          for i in 2 3 4 5 6 7 8; do chmod +x gate.1; timeout 120 ./gate.1 < cases.1 > answers.1.again.$i; done
           for g in gate gate.*; do n=${g#gate}; chmod +x $g; timeout 120 ./$g < cases$n > answers$n; echo "$g ended with $?"; rm $g cases$n; done
       - uses: actions/upload-artifact@v4
         with: { name: answers, path: answers* }
@@ -43,7 +50,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - run: git init -q ../h && git -C ../h fetch -q --depth 1 https://github.com/KirtusJ/Humboldt 49ba669d679ab07f833fc0d90c04c61dfee1e4f2 && git -C ../h checkout -q FETCH_HEAD
+      - run: git init -q ../h && git -C ../h fetch -q --depth 1 https://github.com/KirtusJ/Humboldt 3db856a9486816766c6f599fcc8f7f899c24e6ba && git -C ../h checkout -q FETCH_HEAD
       - uses: actions/download-artifact@v4
         with: { name: questions, path: gate/arm64/run }
       - uses: actions/download-artifact@v4
@@ -53,7 +60,12 @@ jobs:
           H=../../../h/humboldt; unseen=0
           for k in $(seq 1 99); do
             [ -f run/gate.$k ] || break
-            $H run test.txt run/gate.$k =real run/answers.$k > out && { unseen=$((unseen+1)); echo "NOT NOTICED: $k"; }; echo "$k: $(tail -1 out)"
+            seen=0
+            for a in run/answers.$k run/answers.$k.again.*; do
+              [ -f $a ] || continue
+              $H run test.txt run/gate.$k =real $a > out || seen=1; echo "$k: $(tail -1 out)"
+            done
+            [ $seen = 1 ] || { unseen=$((unseen+1)); echo "NOT NOTICED: $k"; }
           done
           $H run test.txt run/gate =real run/answers
           exit $unseen
@@ -64,3 +76,9 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q qemu-user
           H=../../../h/humboldt; chmod +x run/gate; qemu-aarch64 --version | head -1; qemu-aarch64 run/gate < run/edges > run/emulated
           $H run edges.txt ../../rules/arm64.txt run/answers-edges run/emulated --steps 100000000000 --memory 1000000000
+      - name: The attacks, on real processors of both kinds
+        if: always()
+        run: |
+          sudo apt-get install -y -q llvm; pip install --break-system-packages -q unicorn capstone
+          python3 attacks/judges/real.py judge attacks/arm64.txt gate/arm64/run/attacks gate/arm64/run/answers-attacks 20
+          cd attacks/judges && gcc -O1 -Wall runner.c -o /tmp/runner && python3 real.py ask ../x86-64.txt /tmp/q 20 && /tmp/runner < /tmp/q > /tmp/a && python3 real.py judge ../x86-64.txt /tmp/q /tmp/a 20

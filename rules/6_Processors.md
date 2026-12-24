@@ -48,7 +48,7 @@ Which instructions exist, and which bits and bytes belong to them, stands in two
    - An address without base, index and place is refused.
 6. The number, if the line has one. The whole instruction has at most 15 bytes.
 
-A register of 8 bits with the number 4 to 7 without REX is one of `ah ch dh bh`: refused, for w = 8 and for b of one byte.
+A register of 8 bits with the number 4 to 7 without REX is one of `ah ch dh bh`, for w = 8 and for b of one byte: bits 8 to 15 of rax, rcx, rdx, rbx. It can only be read, as b, or as a in ALU 7 (cmp) and TEST. Before the steps comes `shr t = rax …, 8 (16)`, and t takes its place. Refused: as any other a; if the other operand is in memory, except for MOV; if the other one is such a register too, except in TEST the same one; in LOCKED, XCHG, XADD and CMPXCHG.
 
 ## 6.3 What the meanings are
 
@@ -58,7 +58,7 @@ A register of 8 bits with the number 4 to 7 without REX is one of `ah ch dh bh`:
 
 | Meaning | Steps |
 |---|---|
-| ALU 0 add | `set D = a + b, w` · `result D` · put |
+| ALU 0 add | `carry a, b` · `set D = a + b, w` · `result D` · put |
 | 1 or | `or D = a, b` · `result D` full · put |
 | 2 adc | `set u = a + b, w` · `pick t = below ? 1 : 0 (64)` · `set D = u + t, w` · lost · put |
 | 3 sbb | a and b the same register: `pick t = below ? 1 : 0 (64)` · `set D = −t, w`. Otherwise `set u = a − b, w` · `pick t = below ? 1 : 0 (64)` · `set D = u − t, w`. Then lost · put |
@@ -87,6 +87,7 @@ A register of 8 bits with the number 4 to 7 without REX is one of `ah ch dh bh`:
 | IMUL | with a number: `mul a = b, number`. Without: `mul a = a, b`. Then lost |
 | MUL (f7/4, f7/5) | f7/4: `under u = rax, a` · `mul rax = rax, a` · `under rdx = u, u`. f7/5: `some rax ≤ 2^w − 1` · `some rdx ≤ 2^w − 1`; a in memory is still loaded. Then lost |
 | DIV | `zero rdx` · `divide rax, rdx = rax, a` stops · lost |
+| DIV8 | (w = 8) `set t = a, 8` · `divide u, t = rax, t (16)` stops · 255 − u is shown, or the processor could stop there · `set u = u + 256·t, 64` · `merge rax = u (16)` · lost |
 | CWDE | `sign rax = rax, w/2 (w)` |
 | CDQ | `sar rdx = rax, w − 1` |
 | CMOV | `pick a = c ? b : a`. b in memory is always loaded |

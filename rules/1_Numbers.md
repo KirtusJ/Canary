@@ -64,7 +64,7 @@ A fact that does not exist is refused, and so are μ = 0 and λ = 0. A sum in a 
 
 ## 1.7 To reduce a sum
 
-**s reduced to w bits**: every number in s, `c` and each `a`, is replaced by the one number from −2^(w−1) to 2^(w−1) − 1 that differs from it by a multiple of 2^w. Terms that become zero vanish. The result stands for the same w bits.
+**s reduced to w bits**: every number in s, `c` and each `a`, is replaced by the one number from −2^(w−1) to 2^(w−1) − 1 that differs from it by a multiple of 2^w. (For w = 1 by 0 or 1.) Terms that become zero vanish. The result stands for the same w bits.
 
 ## 1.8 To cut a sum
 

@@ -6,7 +6,7 @@ import os, random, struct, subprocess, sys
 from unicorn import *; from unicorn.x86_const import *; from unicorn.arm64_const import *; import capstone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import book
 from book import WIDTH
-CODE, STACK, TOP, BACK, DOORS, MEMORY = 0x1000000, 0x7f0000000000, 0x7f0000100000, 0x5550000, 0x6660000, 0x1000000000
+CODE, STACK, TOP, BACK, DOORS, MEMORY = 0x1230000, 0x7f0000000000, 0x7f0000100000, 0x5550000, 0x6660000, 0x1000000000
 M = (1 << 64) - 1
 X = dict(args=['rdi', 'rsi', 'rdx', 'rcx', 'r8', 'r9'], all='rax rbx rcx rdx rsi rdi rbp r8 r9 r10 r11 r12 r13 r14 r15'.split(), kept='rbx rbp r12 r13 r14 r15'.split(), result='rax', sp='rsp', pc='rip', vectors=[f'xmm{i}' for i in range(16)], keptv=[], uc=(UC_ARCH_X86, UC_MODE_64), cs=(capstone.CS_ARCH_X86, capstone.CS_MODE_64), prefix='UC_X86_REG_')
 A = dict(args=[f'x{i}' for i in range(8)], all=[f'x{i}' for i in range(31)], kept=[f'x{i}' for i in range(18, 30)], result='x0', sp='sp', pc='pc', vectors=[f'q{i}' for i in range(32)], keptv=[f'd{i}' for i in range(8, 16)], uc=(UC_ARCH_ARM64, UC_MODE_ARM), cs=(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM), prefix='UC_ARM64_REG_')
@@ -21,6 +21,7 @@ class Run:
     def __init__(s, machine, code, places, data_at, tables, doors, env, place, seed, older=False, limit=60000):
         s.m = X if machine == 'x86-64' else A; s.x86 = machine == 'x86-64'; u = s.u = Uc(*s.m['uc']); s.harm, s.steps, s.limit, s.places = None, 0, limit, places; r = random.Random(seed); s.r = r
         if s.x86: u.ctl_set_cpu_model(UC_CPU_X86_NEHALEM if older else UC_CPU_X86_HASWELL)
+        else: u.ctl_set_cpu_model(UC_CPU_ARM64_MAX)                              # the usual one has no LSE instructions
         s.cs = capstone.Cs(*s.m['cs']); s.cs.detail = True; s.code = code; s.seen = {}; s.doors = doors; s.tables = [(CODE + data_at + a, n) for a, n in tables]
         for at, size in ((CODE, 0x10000), (STACK, TOP - STACK + 0x10000), (BACK, 0x1000), (DOORS, 0x1000)): u.mem_map(at, size)
         u.mem_write(CODE, code); u.mem_write(STACK, r.randbytes(TOP - STACK)); head = s.head = places[-1][2]; s.env = env; s.areas = []; s.shared = {}
@@ -47,9 +48,9 @@ class Run:
         if s.x86: u.hook_add(UC_HOOK_INSN, lambda *a: s.stop('calls the system'), None, 1, 0, UC_X86_INS_SYSCALL)
         u.hook_add(UC_HOOK_CODE, s.instruction); u.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, s.access); u.hook_add(UC_HOOK_MEM_INVALID, s.missing); u.hook_add(UC_HOOK_INTR, s.trap)
         s.i = None
-        try: u.emu_start(CODE + places[-1][0], 0, count=limit + 10)
+        try: u.emu_start(CODE + places[-1][0], M - 15, count=limit + 10)
         except UcError as e:
-            if not s.harm: s.harm = 'runs outside' if e.errno in (UC_ERR_FETCH_UNMAPPED, UC_ERR_FETCH_PROT) else 'stops the processor'
+            if not s.harm: s.harm = 'runs outside' if e.errno in (UC_ERR_FETCH_UNMAPPED, UC_ERR_FETCH_PROT) else 'not decided' if s.x86 and s.idle_bit() else 'stops the processor'
         if not s.harm and s.done is False: s.harm = 'does not end' if head.ends else None; s.endless = True
         elif not s.harm: s.finish()
     done = endless = unsigned = False; later = None
@@ -58,6 +59,10 @@ class Run:
     def stop(s, why):
         if not s.harm: s.harm = why
         s.u.emu_stop()
+    def idle_bit(s):
+        """REX.R before an opcode whose middle field is no register: LLVM and processors ignore the bit, Unicorn 2.1.4 stops. (Seen in 4c c7 04 24 00000000)"""
+        o = s.get('rip') - CODE; c = s.code[o:o + 6].lstrip(b'\x66\xf0\xf2\xf3')
+        return len(c) > 1 and c[0] & 0xf4 == 0x44 and c[1] in (0x80, 0x81, 0x83, 0x8f, 0xc0, 0xc1, 0xc6, 0xc7, 0xd0, 0xd1, 0xd2, 0xd3, 0xf6, 0xf7, 0xfe, 0xff)
     def trap(s, u, number, _):
         if s.x86: s.stop('stops the processor')
         else: s.stop('calls the system' if number == 2 else 'stops the processor')

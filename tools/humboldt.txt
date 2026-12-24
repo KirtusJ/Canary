@@ -1,0 +1,93 @@
+# A humboldt command whose programs can call the functions of a module, with host(5, NAME, up to three values).
+#   humboldt.hb MODULE FACTS COMMAND       FACTS: what the checker printed. COMMAND: humboldt or humboldt.exe, 0.6 or later
+# Output: 4 bytes for a length, so much text about functions that were left out, and the new command.
+# Humboldt's gate hands over registers and nothing else, so a function gets in only if it asks for nothing that a program could fail to
+# keep: numbers, and memory together with how many elements it has. Needs belong into a small function in rows that tests them first.
+use module, into
+const M = 0 const AT = 1 const O = 2 const FILL = 3 const ROOM = 4
+const ENTRY = 80
+data REASONS = "\0takes more than 3 values\0takes doors\0takes a fraction\0takes shared memory\0takes blocks\0promises something about elements\0needs something of its values\0may never end\0needs more of the processor than every one has\0uses more than 65536 bytes of stack\0gives a fraction\0takes memory whose length is not simply its next input\0"
+
+fn main(b, facts, command) {
+    s = list(4)
+    s[M] = b
+    s[O] = bytes(200 * counted(b, 1) + 200)
+    s[FILL] = 0
+    if b[4] != 1 { stop("canary: this module is for ARM64, and Humboldt runs on x86-64") }
+    n = counted(b, 1)
+    t = bytes((ENTRY * (n + 1) + 63) / 64 * 64)
+    k = 0
+    at = find(facts, '\n', 0) + 1
+    for i in 0 .. n {
+        e = find(facts, '\n', at)
+        r = entry(s, i, t[ENTRY * k : ENTRY * (k + 1)])
+        if r == 0 { r = able(facts[at : e]) }
+        at = e + 1
+        if r { say(s, named(b, i)) say(s, " is left out: it ") say(s, nth_(REASONS, r)) say(s, "\n") fill(t, ENTRY * k, ENTRY) continue }
+        set4(t, ENTRY * k, len(t) + begins(b, i))
+        k += 1
+    }
+    if k == 0 { stop(s[O][0 : s[FILL]], "canary: no function of this module can be called by a Humboldt program") }
+    code = b[code_at(b) : data_at(b) + counted(b, 5)]
+    d = bytes(len(t) + len(code))
+    paste(d, 0, t)
+    paste(d, len(t), code)
+    h = bytes(4)
+    set4(h, 0, s[FILL])
+    put(h, s[O][0 : s[FILL]])
+    executable(command, d)
+    return 0
+}
+fn fill(t, at, n) { for i in at .. at + n { t[i] = 0 } }
+fn say(s, t) { paste(s[O], s[FILL], t) s[FILL] = s[FILL] + len(t) }
+fn nth_(t, i) { at = 0 while i > 0 { at = find(t, 0, at) + 1 i -= 1 } return t[at : find(t, 0, at)] }
+fn byte_(s) { b = s[M] at = s[AT] s[AT] = at + 1 return b[at] }
+fn skip_number(s) { while byte_(s) > 127 { } return 0 }
+fn skip_sum(s) { k = byte_(s) skip_number(s) for i in 0 .. k { byte_(s) skip_number(s) } }
+# The line of the table for function i. 0, or why it cannot get in
+fn entry(s, i, t) {
+    b = s[M]
+    s[AT] = notes_at(b) + get4(b, functions_at(b) + 16 * i + 4)
+    n = byte_(s)
+    count = 0
+    j = 0
+    while j < n {
+        if count == 3 { return 1 }
+        k = byte_(s)
+        if k == 32 { return 2 }
+        if k == 9 or k == 10 { return 3 }
+        if k == 18 { return 4 }
+        if k < 16 { t[4 + count] = 1 | k - 1 << 4 count += 1 j += 1 continue }
+        e = byte_(s)
+        if e > 11 { return 5 }
+        # the length has to be 0 + 1 * the next input, which is a number of 32 or 64 bits
+        if byte_(s) != 1 or byte_(s) != 0 or byte_(s) != j + 1 or byte_(s) != 2 { return 12 }
+        if byte_(s) { return 6 }
+        if j + 1 == n { return 12 }
+        z = byte_(s)
+        if z != 3 and z != 4 and z != 8 { return 12 }
+        w = 0
+        if e < 9 { w = e - 1 & 3 } else { if e < 11 { w = e - 7 } }
+        t[4 + count] = k - 14 | w << 4
+        count += 1
+        j += 2
+    }
+    k = byte_(s)
+    if k == 9 or k == 10 { return 11 }
+    if k > 0 and k < 9 { t[7] = 192 - (8 << (k - 1 & 3)) + 64 * (k > 4) }
+    if byte_(s) { return 7 }
+    w = named(b, i)
+    t[8] = len(w)
+    paste(t, 9, w)
+    return 0
+}
+# `0 depth 16 needs 2 marks 1`
+fn able(l) {
+    v = list(3)
+    at = find(l, ' ', 0)
+    for k in 0 .. 3 { at = find(l, ' ', at + 1) + 1 e = find(l, ' ', at) v[k] = l[at : e] at = e }
+    if len(v[0]) > 5 { return 10 }
+    if v[1] != "0" { return 9 }
+    if v[2] != "0" { m = v[2][len(v[2]) - 1] - '0' if m & 1 { return 8 } if m & 2 { return 4 } return 2 }
+    return 0
+}

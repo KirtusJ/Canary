@@ -135,6 +135,8 @@ n is 1, 2, 4 or 8 for `load`, `store` and `shared`, and up to 64 for `touch`.
 
 **`result d (w)`**, *plain*, *signed* or *full*. Machine: the flags say whether the lowest w bits of d are 0, and what the highest of them is. That is plain. If signed, they answer the conditions with a sign as a comparison with 0 would. If full, all conditions. (On ARM64 `ands` clears the carry where a comparison with 0 would set it. So it is signed and not full.) State: the flags hold the result in d.
 
+**`carry x, y (w)`** Machine: nothing yet. The next `result` comes from the addition x + y at w bits, and then *below* is true if `(x mod 2^w) + (y mod 2^w)` reaches 2^w, and *above or equal* if not. State: x is read at w bits, then y. If both give sums with W = w, the flags get with that result, as its carry, the comparison of `−1 − y` with x, if that is not long. (The addition reaches 2^w exactly if 2^w − 1 − y is below x.) Otherwise nothing.
+
 **`lost`** Machine: the flags become anything. State: they hold nothing.
 
 ## 4.8 Going elsewhere

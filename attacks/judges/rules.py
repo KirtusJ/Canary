@@ -6,6 +6,7 @@ from fractions import Fraction
 LIM = 1 << 126
 class Refused(Exception):
     def __init__(s, rule, what='', goal=None): s.rule, s.what, s.goal = rule, what, goal; super().__init__(f'{rule}: {what}')
+def refuse(rule, what): raise Refused(rule, what)
 def fits(v):
     if not -LIM < v < LIM: raise Refused('1.1', 'a number is too large')
     return v
@@ -21,7 +22,7 @@ class Sum:
         return Sum(s.c + k * o.c, d)
     def times(s, k): return Sum(s.c * k, [(n, a * k) for n, a in s.t])
     def add(s, c): return Sum(s.c + c, s.t)
-    def reduced(s, w): h = 1 << w - 1; f = lambda v: (v + h) % (1 << w) - h; return Sum(f(s.c), [(n, f(a)) for n, a in s.t])     # 1.7
+    def reduced(s, w): h = (1 << w - 1) - (w == 1); f = lambda v: (v + h) % (1 << w) - h; return Sum(f(s.c), [(n, f(a)) for n, a in s.t])     # 1.7
     def shrunk(s):                                                                                                                 # 1.4
         if not s.t: return s
         k = min((a & -a) for _, a in s.t); return Sum(s.c // k, [(n, a // k) for n, a in s.t])
@@ -109,7 +110,7 @@ class State:
     def exact_by(s, x, w, lo, hi, how, t=None):
         if how == 0: r = s.cut(x.add(-lo), w); return None if r is None else r[1].add(lo)
         a = x if how == 1 else x.plus(t, -(1 << w))
-        if a.long: raise Refused('1.9', 'long')
+        if a.long: refuse('1.9', 'long')
         s.show(a.add(-lo), 'exact, from below'); s.show(Sum(hi).plus(a, -1), 'exact, from above'); return a
     # ---- 3.2, 3.4
     def write(s, d, v, what=''):
@@ -119,9 +120,9 @@ class State:
             v = summed(x, v[2], v[3])
             v = s.widened(x, v[2], v[3])
         if d == s.sp:
-            if v[0] != 'sum' or v[2] != 64: raise Refused('3.4', 'the stack pointer is not known')
+            if v[0] != 'sum' or v[2] != 64: refuse('3.4', 'the stack pointer is not known')
             f = v[1].plus(name(0), -1).reduced(64)
-            if f.t or not -(1 << 30) <= f.c <= 0 or f.c % (8 if s.m == 1 else 16): raise Refused('3.4', f'the stack pointer would be S {f!r}')
+            if f.t or not -(1 << 30) <= f.c <= 0 or f.c % (8 if s.m == 1 else 16): refuse('3.4', f'the stack pointer would be S {f!r}')
             s.f = f.c; s.deep = max(s.deep, -f.c); s.stack = {p: x for p, x in s.stack.items() if p >= s.f}; return
         s.reg[d] = v
     def widened(s, x, w, clear):
@@ -129,7 +130,7 @@ class State:
         return summed(x.add(-p * (l // p))) if w < 64 and clear and l is not None and h is not None and l // p == h // p else summed(x, w, clear)
     def known(s, r):
         h = s.get(r)
-        if h[0] == 'door': raise Refused('3.3', 'a door is no number')
+        if h[0] == 'door': refuse('3.3', 'a door is no number')
         return h
     def get(s, r): return summed(name(0).add(s.f)) if r == s.sp else s.reg[r]
     # 3.3
@@ -149,7 +150,12 @@ class State:
                 e = s.exact(h[1], h[2]); s.reg[r] = summed(e if e is not None else s.new(0, (1 << h[2]) - 1))
         t = Sum(c)
         for k, r in rs: t = t.plus(v(r)[1], k)
-        t = t.reduced(W); return ('upto', (1 << w) - 1) if t.long else ('sum', t, W)
+        t = t.reduced(W)
+        if not t.long: return 'sum', t, W
+        b = s.ans.bits(s, t, w) if W == w else 0
+        if b >= w: refuse('3.3', 'more bits than there are')
+        if b: s.show(t, 'a long sum, from below'); s.show(t.times(-1).add((1 << b) - 1), 'a long sum, from above')
+        return 'upto', (1 << (b or w)) - 1
     def size(s, x, w):
         if is_num(x): return x[0] % (1 << w)
         h = s.known(x[1][0][1]); top = (1 << w) - 1
@@ -254,7 +260,7 @@ class State:
     def under(s, d, x, y, w): s.write(d, upto(min(s.size(x, w), s.size(y, w))))
     def divide(s, d, e, x, y, w, stops):
         a = s.full(x, w); X = s.exact(a, w) if a is not None else None; b = s.full(y, w); Y = s.exact(b, w) if b is not None else None
-        if X is None or Y is None: raise Refused('4.4', 'the numbers of a division are not known')
+        if X is None or Y is None: refuse('4.4', 'the numbers of a division are not known')
         if stops: s.show(Y.add(-1), 'the divisor is not 0')
         elif not s.above(Y, 1) and not s.ans.divisor(s, Y): m = s.size(x, w); s.write(d, upto(m)); s.write(e, upto(ALL)); return
         top = (1 << w) - 1; hx = min([top] + [v for v in [s.upper(X)] if v is not None]); hy = min([top] + [v for v in [s.upper(Y)] if v is not None]); ly = max([1] + [v for v in [s.lower(Y)] if v is not None])
@@ -263,12 +269,12 @@ class State:
         else: s.note(X.plus(q, -1)); s.note(X.plus(r, -1)); s.note(Y.add(-1).plus(r, -1))
         P = X.plus(r, -1)
         if not P.long:
-            if len(s.products) >= 32: raise Refused('4.4', 'more than 32 products')
+            if len(s.products) >= 32: refuse('4.4', 'more than 32 products')
             s.products.append((q, Y, P))
         s.write(d, summed(q)); s.write(e, summed(r))
     def zero(s, x, w):
         v = s.full(x, w)
-        if v is None or v != Sum(0): raise Refused('4.4', 'the upper half of a division is not 0')
+        if v is None or v != Sum(0): refuse('4.4', 'the upper half of a division is not 0')
     def nonzero(s, x, w):
         if not s.held(x): return None
         v = s.full(x, w); return v if v is not None and s.within(v, 1, (1 << w) - 1) else None
@@ -284,18 +290,25 @@ class State:
             if v[0] == 'upto' and is_reg(e): n = s.new(0, (1 << w) - 1); s.write(e[1][0][1], summed(n, w)); return n
             return v[1] if v[0] == 'sum' and v[2] == w else None
         a = named(x); b = named(y); s.choices = []; s.flags = None if a is None or b is None else ('compare', a, b, w, 'full', {})
-    def result(s, d, w, full='plain'): s.choices = []; s.flags = ('result', d, w, full)
+    def carry(s, x, y, w):
+        """Below says that x + y reaches 2^w: that -1 - y is below x. The next result takes this along"""
+        a = s.full(x, w); b = s.full(y, w); s.flags = None; s.choices = []
+        if a is None or b is None or (c := b.times(-1).add(-1)).long: return None
+        return ('compare', c, a, w, 'carry', {})
+    def result(s, d, w, full='plain', carry=None): s.choices = []; s.flags = ('result', d, w, full, carry)
     def lost(s): s.flags = None; s.choices = []
     OPPOSITE = {'equal': 'not equal', 'below': 'above or equal', 'above': 'below or equal', 'less': 'greater or equal', 'greater': 'less or equal', 'minus': 'plus'}; OPPOSITE.update({v: k for k, v in list(OPPOSITE.items())}); OPPOSITE['unknown'] = 'unknown'
     def ask(s, c):
         """Step 1 to 3 of asking. Gives whether something can be learned."""
+        if s.flags and s.flags[0] == 'result' and s.flags[4] and c in ('below', 'above or equal'): s.flags = s.flags[4]
         if s.flags and s.flags[0] == 'result':
-            _, d, w, full = s.flags; ch = s.choices
+            _, d, w, full, _ = s.flags; ch = s.choices
             if s.reg[d][0] == 'upto': s.reg[d] = summed(s.new(0, s.reg[d][1]))
             v = s.full(reg(d), w); s.flags = None if v is None else ('compare', v, Sum(0), w, full, {}); s.choices = ch
         f = s.flags
         if f is None or c == 'unknown': return False
         _, x, y, w, full, nums = f
+        if full == 'carry' and c not in ('below', 'above or equal'): return False
         if full == 'plain' and c not in ('equal', 'not equal', 'minus', 'plus') or full == 'signed' and c in ('below', 'below or equal', 'above', 'above or equal') or c in ('minus', 'plus') and y != Sum(0): return False
         way = 'e' if 'qual' in c and c in ('equal', 'not equal') else 's' if c in ('less', 'less or equal', 'greater', 'greater or equal', 'minus', 'plus') else 'u'
         if way in nums: return True
@@ -349,30 +362,30 @@ class State:
     # ---- 3.4 To reach
     def base(s, a):
         bs = [n for n, k in a.t if k == 1 and (n == 0 or n in s.areas)]
-        if len(bs) != 1: raise Refused('3.4', f'{len(bs)} bases in {a!r}')
+        if len(bs) != 1: refuse('3.4', f'{len(bs)} bases in {a!r}')
         if bs[0] == 0:
             e, b = s.block
-            if not b: raise Refused('3.4', 'no block')
+            if not b: refuse('3.4', 'no block')
             begin = -e - b - (8 if s.m == 1 else 0)
-            if s.f > begin: raise Refused('3.4', 'the stack pointer is above the block')
+            if s.f > begin: refuse('3.4', 'the stack pointer is above the block')
             return dict(name=0, bytes=Sum(b), mode='write', element=16, align=16, below=None, kind='block'), a.plus(name(0), -1).add(-begin)
         return s.areas[bs[0]], a.plus(name(bs[0]), -1)
     def aligned(s, area, offset, z, rule='3.4'):
-        if z > 1 and (area['align'] % z or offset.c % z or any(k % z for _, k in offset.t)): raise Refused(rule, f'not at a multiple of {z}')
+        if z > 1 and (area['align'] % z or offset.c % z or any(k % z for _, k in offset.t)): refuse(rule, f'not at a multiple of {z}')
     def reach(s, x, n, write, z=1, shared=False):
         r = s.read(x, 64)
-        if r[0] != 'sum' or r[2] != 64: raise Refused('3.4', 'the address is not known')
+        if r[0] != 'sum' or r[2] != 64: refuse('3.4', 'the address is not known')
         a = r[1]; f = a.plus(name(0), -1); e, b = s.block; hi = -e - (8 if s.m == 1 else 0); lo = hi - b
         if not f.t and (not b or f.c + n <= lo or f.c >= hi):
             f = f.c
-            if f < s.f: raise Refused('3.4', 'below the stack pointer')
-            if f + n > (0 if write or s.m == 2 else 8): raise Refused('3.4', 'above the stack of this function')
-            if (f + (8 if s.m == 1 else 0)) % z: raise Refused('3.4', f'not at a multiple of {z}')
+            if f < s.f: refuse('3.4', 'below the stack pointer')
+            if f + n > 0: refuse('3.4', 'above the stack of this function')
+            if (f + (8 if s.m == 1 else 0)) % z: refuse('3.4', f'not at a multiple of {z}')
             return dict(kind='place', name=0, mode='write', below=None), f
         area, o = s.base(a)
-        if write and area['mode'] not in ('write', 'shared'): raise Refused('3.4', 'this memory is not to be written')
+        if write and area['mode'] not in ('write', 'shared'): refuse('3.4', 'this memory is not to be written')
         if area['mode'] == 'shared':
-            if n != area['element']: raise Refused('3.4', 'a shared cell in pieces')
+            if n != area['element']: refuse('3.4', 'a shared cell in pieces')
             z = max(z, n)
         rest = area['bytes'].plus(o, -1).add(-n)
         if not (s.above(o) and s.above(rest)):
@@ -388,7 +401,7 @@ class State:
             v = s.stack.get(o)
             if v and v[0] == n and not sign: return s.write(d, v[1])
         elif area['kind'] == 'doors':
-            if n != 8 or o.t or o.c % 8 or sign: raise Refused('4.6', 'a door is read whole and by its number')
+            if n != 8 or o.t or o.c % 8 or sign: refuse('4.6', 'a door is read whole and by its number')
             return s.write(d, ('door', area['table'], o.c // 8, area['name']))
         elif area['kind'] == 'table' and s.whole(area, o, n) and not sign: return s.write(d, upto(area['largest']))
         elif area['below'] is not None and s.whole(area, o, n) and not sign: v = s.new(0, top); s.note(area['below'].add(-1).plus(v, -1)); return s.write(d, summed(v))
@@ -407,22 +420,22 @@ class State:
                 if r[0] == 'upto': v = r
                 elif r[2] == 32: v = summed(r[1], 32, True); v = summed(r[1]) if s.within(r[1], 0, 2**32 - 1) else v
             if v:
-                if len(s.stack) >= 32: raise Refused('3.4', 'more than 32 values on the stack')
+                if len(s.stack) >= 32: refuse('3.4', 'more than 32 values on the stack')
                 s.stack[o] = (n, v)
         elif is_reg(y) and s.known(y[1][0][1]) is None: pass
-        elif area['kind'] == 'doors': raise Refused('4.6', 'doors are not written')
+        elif area['kind'] == 'doors': refuse('4.6', 'doors are not written')
         elif area['below'] is not None:
-            if not s.whole(area, o, n): raise Refused('4.6', 'not a whole element of an array with a promise')
+            if not s.whole(area, o, n): refuse('4.6', 'not a whole element of an array with a promise')
             v = s.full(y, 8 * n); v = s.exact(v, 8 * n) if v is not None else None
-            if v is None: raise Refused('4.6', 'what is written is not known')
+            if v is None: refuse('4.6', 'what is written is not known')
             s.show(area['below'].add(-1).plus(v, -1), 'the promise of the elements')
     def touch(s, x, n, write, z=1):
         area, o = s.reach(x, n, write, z)
         if area['kind'] == 'place': 
             if write: s.forget(o, n)
-        elif area['kind'] == 'doors' or area['mode'] == 'shared' or write and area['below'] is not None: raise Refused('4.6', 'not with this memory')
+        elif area['kind'] == 'doors' or area['mode'] == 'shared' or write and area['below'] is not None: refuse('4.6', 'not with this memory')
     def share(s, x, n):
         area, o = s.reach(x, n, True)
-        if area['mode'] != 'shared': raise Refused('4.6', 'this memory is not shared')
+        if area['mode'] != 'shared': refuse('4.6', 'this memory is not shared')
         s.used_shared = True
     used_shared = False; block = (0, 0); areas = {}

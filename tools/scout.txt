@@ -7,19 +7,24 @@ use x86, arm, fill
 const ENTRY = 192 const LS = 12352      # 64 bytes for the link: 0 seen, 8 depth, 16 names, 24 facts, then 64 entries
 const KEEPS = 0     # 0 nobody came yet, 1 always this sum, 2 this sum and STRIDE times a name of its own, 3 nothing
 const HOW = 8 const STRIDE = 16 const NAME = 24 const SUM = 32 const LEVEL = 160 const PLACE = 168 const BYTES4 = 176
-const FACTS_AT = 128 const FL = 18432 const GUESS = 144     # for each link up to 128 guesses: the sum, 128 alive
+const FACTS_AT = 128 const FL = 18432 const GUESS = 144     # for each link up to 128 guesses: the sum, 128 alive: 2 new, 1 survived a round
+const LANDRANGE = 78    # the ranges of the names of the link where the way began, as they were there
+const STEPS_ = 16 const BEHIND = 18     # s[BEHIND + k]: 1 for each link of loop k that gets the smaller number
 # Numbers in s[10]
+const STEPCOUNT = 168
+const SAME_ = 240000     # a total
 const WALK = 0 const CHANGED = 8 const LOST = 16 const PARTS = 24 const LEVELS = 32 const AT = 40 const FAIL = 48 const ANSWERSAT = 56 const NT = 64 const EB = 72 const EE = 80 const LOOPS = 88 const NEWPART = 96 const KEPTGOAL = 222464 const GOESTO = 160 const WISHES = 144 const LANDED = 152 const WISH = 217728 const WAYCOUNT = 128 const RANKING = 136 const LWHY = 104 const LAT = 112
 const PARTLIST = 256    # 16 times: the sum, k
 const TABLELIST = 2560
 const START_X = 5120    # s[11], for each link 32 names of 160: first sum, 128 kind (0 nobody, 1 sum, 2 none), 136 how much more each time, 144 kind of that
 
 fn main(table, d) {
-    s = list(16)
+    s = list(80)
     w = bytes(SIZE)
     s[0] = w s[1] = bytes(len(d) * 16 + 4194304) s[2] = table s[3] = bytes(20480) s[4] = bytes(get4(d, 12) * 16) s[5] = 0 s[6] = 300
     s[10] = bytes(8192)
     s[WAYS] = bytes(65536)
+    s[LANDRANGE] = bytes(2048)
     number_start(w)
     n = make(s, d)
     if n == 0 {
@@ -326,10 +331,12 @@ fn write_facts(s, i) {
     a = (get8(w, LINK) + i) * FL
     n = get8(s[7], link_record(s, i) + 24)
     k = 0
-    for j in 0 .. n { k += get8(g, a + j * GUESS + 128) != 0 }
+    # While new guesses are collected only those are believed that have survived a round. New ones exclude each other, and then nobody would get anywhere
+    worth = 2 - (v(s, WALK) == 2)
+    for j in 0 .. n { x = get8(g, a + j * GUESS + 128) k += x > 0 and x <= worth }
     if get8(s[7], link_record(s, i)) != 1 { put_byte(s, 1) put_byte(s, 0) small(w, N5, -1) put_z(s, N5) return 1 }
     put_byte(s, k)
-    for j in 0 .. n { x = a + j * GUESS if get8(g, x + 128) { paste(w, S0, g[x : x + 128]) put_sum_bytes(s, S0) } }
+    for j in 0 .. n { x = a + j * GUESS y = get8(g, x + 128) if y > 0 and y <= worth { paste(w, S0, g[x : x + 128]) put_sum_bytes(s, S0) } }
 }
 # A walk in which nothing is refused for good: every way is followed as far as it goes. Links nobody reached are left out
 fn walk_loosely(s, f, mode) {
@@ -360,6 +367,7 @@ fn walk_loosely(s, f, mode) {
                 set8(w, OPEN, 0)
                 if get8(s[7], link_record(s, i) + 32) { if not land(s, i) { missed(s) } }
                 v_set(s, LANDED, get8(w, FACTS))
+                if mode == 2 { a = RANGE + get8(w, FNAMES) * 32 paste(s[LANDRANGE], 0, w[a : a + 2048]) }
                 set8(w, READFIRST, 0)
                 set8(w, WRITTEN, 0)
                 i += 1
@@ -704,6 +712,7 @@ fn first_sums(s, i) {
     for j in 0 .. n {
         x = a + j * 160
         load_sum(w, D, LINKSUM + j * 128)
+        if narrower(s, j) { ends_of(s, i, j) }
         if get8(w, BEGAN) == i + 1 {
             add_name(w, D, get8(w, FNAMES) + j, LESS)
             k = 2
@@ -756,6 +765,21 @@ fn known_ones(w, t) {
         if mul(w, N7, f, r) { if add(w, N7, N7, t) { copy(w, t, N7) copy(w, f, ZERO) } }
     }
     return 1
+}
+# Did the way from the last link say more about a name that name j comes from? As with a comparison in the middle of a loop
+fn narrower(s, j) {
+    w = s[0]
+    a = LINKSUM + j * 128
+    f = get8(w, FNAMES)
+    l = s[LANDRANGE]
+    if get8(w, BEGAN) == 0 { return 0 }
+    k = get8(s[7], link_record(s, get8(w, BEGAN) - 1) + 16)
+    for m in 0 .. get8(w, a) {
+        x = w[a + 8 + m]
+        if x < f or x >= f + k { continue }
+        if w[RANGE + x * 32 : RANGE + x * 32 + 32] != l[(x - f) * 32 : (x - f) * 32 + 32] { return 1 }
+    }
+    return 0
 }
 # What the ranges say about the first sum of name j
 fn ends_of(s, i, j) {
@@ -911,16 +935,28 @@ fn guess(s, i) {
     h = s[7]
     shrink(w, A)
     if names_in(w, A) == 0 { return 0 }
+    thinner(w, A)
     if not keep(w, S0, A) { return 0 }
+    clean_sum(w, S0)
     c = link_record(s, i) + 24
     n = get8(h, c)
     if n >= 126 { return 0 }
     a = (get8(w, LINK) + i) * FL
     for j in 0 .. n { if g[a + j * GUESS : a + j * GUESS + 128] == w[S0 : S0 + 128] { return 0 } }
-    clean_sum(w, S0)
     paste(g, a + n * GUESS, w[S0 : S0 + 128])
-    set8(g, a + n * GUESS + 128, 1)
+    set8(g, a + n * GUESS + 128, 2)
     set8(h, c, n + 1)
+}
+# 6*x at most 102 says that x is at most 17, and nothing else
+fn thinner(w, t) {
+    g = 0
+    n = get8(w, t + 16)
+    for i in 0 .. n { f = t + 544 + w[t + 24 + i] * 16 if none(w, f) { continue } g = gcd(small_size(w, f), g) if g == 1 { return 0 } }
+    c = get8(w, t)
+    if g < 2 or c == 1 << 63 or get8(w, t + 8) != sar(c, 63) { return 0 }
+    if c < 0 { c = -((g - 1 - c) / g) } else { c = c / g }
+    small(w, t, c)
+    for i in 0 .. n { f = t + 544 + w[t + 24 + i] * 16 small(w, f, get8(w, f) / g) }
 }
 # What does not belong to a sum becomes 0, so that equal sums are equal bytes
 fn clean_sum(w, x) { n = get8(w, x) for i in n .. 6 { w[x + 8 + i] = 0 set8(w, x + 32 + i * 16, 0) set8(w, x + 40 + i * 16, 0) } }
@@ -1009,7 +1045,7 @@ fn closer(s, i) {
     n = get8(s[7], c)
     a = (get8(s[0], LINK) + i) * FL
     k = 0
-    for j in 0 .. n { if get8(g, a + j * GUESS + 128) { if k < j { paste(g, a + k * GUESS, g[a + j * GUESS : a + j * GUESS + GUESS]) } k += 1 } }
+    for j in 0 .. n { if get8(g, a + j * GUESS + 128) { if k < j { paste(g, a + k * GUESS, g[a + j * GUESS : a + j * GUESS + GUESS]) } set8(g, a + k * GUESS + 128, 1) k += 1 } }
     set8(s[7], c, k)
 }
 # Names that grow by fixed numbers stay in line with each other
@@ -1232,6 +1268,16 @@ fn loops(s) {
     x = s[10]
     n = v(s, LOOPS)
     most = 0
+    # One that begins inside another and ends behind it: the other one goes as far, and then this one lies in it
+    changed = 1
+    while changed {
+        changed = 0
+        for i in 0 .. n { for j in 0 .. n {
+            a = LOOP + i * 40
+            b = LOOP + j * 40
+            if get8(x, b) > get8(x, a) and get8(x, b) <= get8(x, a + 8) and get8(x, b + 8) > get8(x, a + 8) { set8(x, a + 8, get8(x, b + 8)) changed = 1 }
+        } }
+    }
     for i in 0 .. n {
         a = LOOP + i * 40
         l = 1
@@ -1273,16 +1319,70 @@ fn ranks(s) {
     for k in 0 .. v(s, LOOPS) {
         a = LOOP + k * 40
         v_set(s, RANKING, k)
-        s[13] = bytes(256)
+        s[13] = bytes(128)
+        s[STEPS_] = bytes(MOSTSTEPS * STEP_)
+        v_set(s, STEPCOUNT, 0)
         c = s[13]
         n = get8(s[7], link_record(s, get8(x, a)) + 24)
-        for j in 0 .. n { if get8(s[8], (get8(w, LINK) + get8(x, a)) * FL + j * GUESS + 128) { c[j] = 1 c[128 + j] = 1 } }
+        for j in 0 .. n { if get8(s[8], (get8(w, LINK) + get8(x, a)) * FL + j * GUESS + 128) { c[j] = 1 } }
+        c[ALWAYS0] = 1
+        for j in 0 .. get8(s[7], link_record(s, get8(x, a)) + 16) { n = bare(s, get8(x, a), j) if n >= 0 { c[n] = 1 } }
+        n = get8(s[7], link_record(s, get8(x, a)) + 24)
         walk_loosely(s, f, 5)
-        for j in 0 .. 256 { if c[j] { set8(x, a + 24, j & 127) set8(x, a + 32, j >> 7) break } }
+        if c[ALWAYS0] { if in_order(s, a, ALWAYS0) { set8(x, a + 24, ALWAYS0) } }
+        if get8(x, a + 24) < 0 { for j in 0 .. n { if c[j] { if in_order(s, a, j) { set8(x, a + 24, j) break } } } }
         if get8(x, a + 24) < 0 { return 0 }
     }
     for i in 0 .. get8(w, LINKS) { for l in 0 .. most { set_rank(s, i, l) } }
     return v_set(s, LEVELS, most)
+}
+# What was seen of the steps between links of the loop with each guess: from, to, and for each guess 1 if it may stay the same there.
+# The guess goes down somewhere on each way around. Before that the links lie behind the first one, and get the smaller of two numbers:
+# twice the guess, or one more. The first link has to be reached with a step down or from a link with the larger one
+# Name j of link i by itself, as something that may fall: which guess it is, or -1. If it is new it is none that is believed
+fn bare(s, i, j) {
+    w = s[0]
+    g = s[8]
+    c = link_record(s, i) + 24
+    name_sum(w, S0, get8(w, FNAMES) + j)
+    clean_sum(w, S0)
+    n = get8(s[7], c)
+    a = (get8(w, LINK) + i) * FL
+    for k in 0 .. n { if g[a + k * GUESS : a + k * GUESS + 128] == w[S0 : S0 + 128] { return k } }
+    if n >= 126 { return -1 }
+    paste(g, a + n * GUESS, w[S0 : S0 + 128])
+    set8(g, a + n * GUESS + 128, 0)
+    set8(g, a + n * GUESS + 136, 0)
+    set8(s[7], c, n + 1)
+    return n
+}
+const MOSTSTEPS = 600 const STEP_ = 144
+const ALWAYS0 = 127     # not a guess but the number 0: enough where code jumps back without a loop, to an end that lies earlier
+fn in_order(s, a, j) {
+    x = s[10]
+    e = s[STEPS_]
+    n = v(s, STEPCOUNT) * STEP_
+    first = get8(x, a)
+    r = bytes(get8(x, a + 8) - first + 1)
+    r[0] = 1
+    double = 0
+    loop {
+        more = 0
+        k = 0
+        while k < n {
+            if e[k + 16 + j] {
+                i = get8(e, k) - first
+                o = get8(e, k + 8) - first
+                if r[i] { if o == 0 { return 0 } if r[o] == 0 { r[o] = 1 more = 1 } }
+                if o == 0 { double = 1 }
+            }
+            k += STEP_
+        }
+        if more == 0 { break }
+    }
+    set8(x, a + 32, double)
+    s[BEHIND + (a - LOOP) / 40] = r
+    return 1
 }
 # The number l + 1 of link i, into s[9]
 fn set_rank(s, i, l) {
@@ -1296,8 +1396,17 @@ fn set_rank(s, i, l) {
         if get8(x, a) > i { more += 1 } else { if get8(x, a + 8) >= i { mine = a } }
     }
     clear(w, D)
-    if mine >= 0 { measure(s, i, mine, get8(x, mine + 24) + 128 * get8(x, mine + 32)) }
-    power(w, N1, 65)
+    if mine >= 0 {
+        measure(s, i, mine, get8(x, mine + 24))
+        if get8(x, mine + 32) {
+            small(w, N1, 2)
+            times(w, D, N1)
+            r = s[BEHIND + (mine - LOOP) / 40]
+            small(w, N1, 1 - r[i - get8(x, mine)])
+            add(w, D, D, N1)
+        }
+    }
+    power(w, N1, 67)
     small(w, N2, more)
     mul(w, N1, N1, N2)
     add(w, D, D, N1)
@@ -1306,18 +1415,16 @@ fn set_rank(s, i, l) {
     a = (get8(w, LINK) + i) * 512 + l * 128
     paste(b, a, w[S0 : S0 + 128])
 }
-# The guess j & 127 of the first link of the loop at a, with j >> 7 more at the other links, said with the registers of link i: total D. 0 if it cannot be
+# The guess j of the first link of the loop at a, said with the registers of link i: total D. 0 if it cannot be
 fn measure(s, i, a, j) {
     w = s[0]
-    more = j >> 7
-    j = j & 127
     g = s[8]
+    clear(w, D)
+    if j == ALWAYS0 { return 1 }
     first = get8(s[10], a)
     p = (get8(w, LINK) + first) * FL + j * GUESS
     paste(w, S6, g[p : p + 128])
-    clear(w, D)
     copy(w, D, S6 + 16)
-    if i != first { small(w, N1, more) add(w, D, D, N1) }
     n = get8(w, S6)
     f = get8(w, FNAMES)
     for k in 0 .. n {
@@ -1359,26 +1466,47 @@ fn test_ranks(s, i) {
     v_set(s, GOESTO, i)
     c = s[13]
     s[6] = 60
-    for j in 0 .. 256 {
+    k = -1
+    if from_ >= first and from_ <= get8(x, a + 8) {
+        k = step_between(s, from_, i)
+        if k < 0 { for j in 0 .. 128 { c[j] = 0 } return 1 }
+    }
+    for j in 0 .. 128 {
         if c[j] == 0 { continue }
         ok = measure(s, i, a, j)
         if ok { keep(w, S4, D) ok = with_link(s, TRY, S4) }
         if ok { ok = provable(s, TRY) }
-        if ok and from_ >= first and from_ <= get8(x, a + 8) { ok = falls_here(s, from_, a, j) }
+        if ok and k >= 0 { ok = falls_here(s, a, j, k) }
         if not ok { set8(w, WHY, 0) c[j] = 0 }
-        if i == first and from_ >= i and from_ == i { continue }
     }
     return 1
 }
-# S4 is the new number. The old one is that of the link where the way began
-fn falls_here(s, from_, a, j) {
+fn step_between(s, i, o) {
+    e = s[STEPS_]
+    n = v(s, STEPCOUNT)
+    for k in 0 .. n { if get8(e, k * STEP_) == i and get8(e, k * STEP_ + 8) == o { return k * STEP_ } }
+    if n == MOSTSTEPS { return -1 }
+    v_set(s, STEPCOUNT, n + 1)
+    set8(e, n * STEP_, i)
+    set8(e, n * STEP_ + 8, o)
+    return n * STEP_
+}
+# S4 is the new number. The old one is that of the link where the way began. It may not grow. If it may stay the same, that is noted
+fn falls_here(s, a, j, k) {
     w = s[0]
-    if not measure(s, from_, a, j) { return 0 }
+    e = s[STEPS_]
+    if not measure(s, get8(e, k), a, j) { return 0 }
     copy_total(w, TRY, D)
     if not with_link(s, D, S4) { return 0 }
     keep(w, S5, D)
     add_sum(w, TRY, S5, LESS)
-    if v(s, GOESTO) == get8(s[10], a) { add(w, TRY, TRY, LESS) }
+    copy_total(w, SAME_, TRY)
+    if e[k + 16 + j] == 0 {
+        add(w, TRY, TRY, LESS)
+        if provable(s, TRY) { return 1 }
+        copy_total(w, TRY, SAME_)
+    }
+    e[k + 16 + j] = 1
     return provable(s, TRY)
 }
 # ---- the real walk, with what was found. Its answers stay in the module
@@ -1417,7 +1545,7 @@ fn put_out(g, base_, j, how) {
     for i in j .. j + step {
         a = base_ + (i >> 7) * FL + (i & 127) * GUESS + 128
         x = get8(g, a)
-        if how == 2 and x == 1 { set8(g, a, 0) set8(g, a + 8, 1) k += 1 }
+        if how == 2 and x > 0 { set8(g, a, 0) set8(g, a + 8, 1) k += 1 }
         if how == 1 and get8(g, a + 8) { set8(g, a, 1) set8(g, a + 8, 0) }
         if how == 0 { set8(g, a + 8, 0) }
     }

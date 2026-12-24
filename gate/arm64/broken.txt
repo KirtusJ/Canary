@@ -1,5 +1,6 @@
 # Gates with one mistake each, to see whether the test notices. One that it could not notice is a wall that asks for a half of the
-# password only: nobody knows the password, the test neither.
+# password only: nobody knows the password, the test neither. The first one is a race: on a Neoverse V3 the test saw it 4 times in 4,000
+# loops, on an N2 not once. So GitHub asks that one eight times.
 #   humboldt run broken.txt gate.s =3 --output gate      the third one. Behind the last one it says so and ends with 1
 use gate
 # What it is, which lines are changed, and what they become

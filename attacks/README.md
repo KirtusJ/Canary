@@ -68,6 +68,7 @@ fine   a=[7 8 9] n=3 i=2 : 9
 pip install unicorn z3-solver capstone                          # and LLVM, to write new ones
 python3 judges/book.py x86-64.txt                               # are the bytes what the text beside them says?
 python3 judges/emulate.py x86-64.txt                            # runs all of them in an emulator that sees each access
+python3 judges/real.py                                          # the same on a real processor. It says how
 python3 judges/modules.py x86-64.txt                            # my reading of the rules, on both kinds
 python3 judges/forms.py /tmp/forms                              # writes the modules about the form, and reads them
 python3 judges/both.py "humboldt run check.hb table.bin" 600    # two checkers on the same modules, whole and damaged
@@ -83,6 +84,7 @@ Those above ask about rules and bytes. These start from the finished `canary` co
 | | asks | looks at |
 |---|---|---|
 | `command.py CANARY x86-64.txt` | does `canary make` take the good one of each pair and refuse the bad one? | the whole way from a text with bytes |
+| `calls.py HUMBOLDT CANARY SECONDS` | does `canary call` hand over what was written, and read what came back? | random functions and values against the same model. Then memory and results that a wrong function would have left: the tripwire has to notice each |
 | `meaning.py CANARY x86-64 SECONDS` | do rows mean what [the page](../tools/PAGE.md) says? | random functions in rows against a model written from the page, on the processor (`arm64`: in QEMU). It compares results and every byte of memory |
 | `lies.py HUMBOLDT CANARY x86-64 SECONDS` | does the checker believe something false? | changes the claims at links; compares each claim that is accepted with the registers, the stack and the facts of an emulated run |
 | `stale.py HUMBOLDT CANARY x86-64 SECONDS` | do old reasons show new code? | changes bytes of code and notes; runs whatever is accepted |

@@ -115,10 +115,10 @@ fn digits(w, a) {
     while l != 0 { l = l >> 1 k += 1 }
     return k
 }
-# The number from -2^(k-1) on that differs by a multiple of 2^k. k from 1 to 64
+# The number from -2^(k-1) on that differs by a multiple of 2^k, and for k = 1 the one from 0 on. k from 1 to 64
 fn round(w, d, a, k) {
     l = get8(w, a)
-    if k < 64 { l = sar(l << 64 - k, 64 - k) }
+    if k == 1 { l = l & 1 } else { if k < 64 { l = sar(l << 64 - k, 64 - k) } }
     set8(w, d, l)
     set8(w, d + 8, sar(l, 63))
 }

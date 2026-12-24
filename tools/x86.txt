@@ -213,7 +213,8 @@ fn x86_rest(s, key, r, start) {
     if op >> 3 & 7 == 6 { set8(w, XI, 1) }
     return 1
 }
-# A register from 0 on, -1 memory, -2 the number, -3 cl, -4 nothing, -10 refused. high: 4 to 7 would be ah to bh
+const UPPER = 64        # and behind it 0 to 3: ah, ch, dh, bh
+# A register from 0 on, -1 memory, -2 the number, -3 cl, -4 nothing. high: 4 to 7 are ah to bh
 fn x86_operand(w, k, high) {
     rex = get8(w, XREX)
     m = get8(w, XM)
@@ -226,7 +227,7 @@ fn x86_operand(w, k, high) {
     if k == 6 { return -2 }
     if k == 7 { return -3 }
     if k == 0 { return -2 }
-    if high and v > 3 { return -10 }
+    if high and v > 3 { return UPPER + v - 4 }
     return v
 }
 # The address as EX. 0 if it is a place in the data that is none
@@ -293,13 +294,15 @@ fn x86_alu(s, k) {
         if not st_set(s, d, g) { return 0 }
         return x86_put(s)
     }
-    if k == 0 { plus_x(w, 1) if not st_set(s, d, g) { return 0 } } else {
+    carry = 2
+    if k == 0 { carry = st_carry(s, g) if carry == 0 { return 0 } plus_x(w, 1) if not st_set(s, d, g) { return 0 } } else {
         op = 1
         if k == 4 { op = 0 }
         if k == 6 { op = 2 }
         if not st_bits(s, op, d, g) { return 0 }
     }
     if not st_result(s, d, g, 2 * (k != 0)) { return 0 }
+    if carry == 1 { set8(w, FLAGS + 40, 1) }
     return x86_put(s)
 }
 fn x86_carry(s, k) {
@@ -441,6 +444,27 @@ fn x86_mul(s) {
     if not st_under(s, RDX, g) { return 0 }
     return flags_none(s)
 }
+# The lowest 16 bits of rax by 8 bits: the quotient to al, the rest to ah
+fn x86_div8(s) {
+    w = s[0]
+    if not x86_value(s, EX, get8(w, XA)) { return 0 }
+    if not st_set(s, TT, 8) { return 0 }
+    register_x(w, EX, RAX)
+    register_x(w, EY, TT)
+    if not st_divide(s, UU, TT, 16 + 128) { return 0 }
+    register_x(w, EX, UU)
+    if not value(s, EX, 64) { return 0 }
+    paste(w, S1, w[RESULT + 32 : RESULT + 160])
+    number_sum(w, S2)
+    small(w, S2 + 16, 255)
+    if not show_gap(s, S2, S1, ZERO) { return 0 }
+    register_x(w, EX, UU)
+    more_x(w, EX, 256, TT)
+    if not st_set(s, UU, 64) { return 0 }
+    register_x(w, EX, UU)
+    if not st_merge(s, RAX, 16) { return 0 }
+    return flags_none(s)
+}
 fn x86_div(s) {
     w = s[0]
     g = get8(w, XW)
@@ -468,8 +492,26 @@ fn x86_vector(s, always) {
     }
     return 1
 }
+# One of ah, ch, dh, bh is read: it goes to TT, which takes its place. 0 where that is not allowed
+fn x86_upper(s, m) {
+    w = s[0]
+    a = get8(w, XA)
+    b = get8(w, XB)
+    r = b
+    if a >= UPPER { r = a if m >> 3 != 12 and m != 7 or b == -1 or b >= UPPER and b != a { return 0 } }
+    m = m >> 3
+    if b >= UPPER {
+        if m != 0 and m != 12 and m != 15 and m != 32 and m != 33 { return 0 }
+        if a == -1 and m != 15 { return 0 }
+        set8(w, XB, TT)
+    }
+    if a >= UPPER { set8(w, XA, TT) }
+    register_x(w, EX, r - UPPER)
+    return st_shift(s, TT, 8, 16)
+}
 fn x86_steps(s) {
     w = s[0]
+    if get8(w, XA) >= UPPER or get8(w, XB) >= UPPER { if not x86_upper(s, get8(w, XK)) { return 0 } }
     k = get8(w, XK)
     m = k >> 3
     k = k & 7
@@ -512,6 +554,7 @@ fn x86_steps(s) {
     if m == 24 { return x86_one(s, 1, -1, 1) }
     if m == 25 { return x86_mul(s) }
     if m == 26 { return x86_div(s) }
+    if m == 51 { return x86_div8(s) }
     return x86_more(s, m)
 }
 fn x86_imul(s) {
