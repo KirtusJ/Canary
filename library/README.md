@@ -33,6 +33,7 @@ int main(void) {
 Bytes and stack: x86-64 / ARM64. Speed: nanoseconds for one call on x86-64, in brackets the version of 0.1 for x86-64-v3 (compiled C with AVX2). More [below](#speed).
 
 <!-- functions -->
+Not filled yet: `judge/table.py` writes this table, and has not been run.
 <!-- end -->
 
 ## What is different from 0.1
@@ -47,9 +48,10 @@ Bytes and stack: x86-64 / ARM64. Speed: nanoseconds for one call on x86-64, in b
 
 ## Speed
 
-Intel Xeon (Sapphire Rapids or later, 2.1 GHz nominal), one core of a machine with other work on it, the best of 40 tries. gcc 14 or as installed. "gcc -O2": the C source of 0.1 for every x86-64. Nanoseconds for each call. ARM64 was not measured: there was only qemu.
+Intel Xeon (family 6, model 207, 2.1 GHz nominal), one core of a machine with other work on it, the best of 40 tries. gcc 13.3.0. "gcc -O2": the C source of 0.1 for every x86-64. Nanoseconds for each call. ARM64 was not measured: there was only qemu.
 
 <!-- speed -->
+Not filled yet: `judge/table.py` writes this table, and has not been run. The factors in notes/language.md are from a run of `judge/speed.c` before the last changes to `memory`, `search`, `text`, `tables` and `graph`.
 <!-- end -->
 
 ## Judges

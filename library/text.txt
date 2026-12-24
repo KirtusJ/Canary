@@ -52,6 +52,8 @@ fn canary_utf8(a: read u8[n], n) -> size gives result <= n
     i += 2
     -> next
   link three
+    # The same number as before. Said again, the checker's helper finds it at once.
+    left = n - i
     # What the second byte can be depends on the first.
     low = 0x80
     low = 0xa0 if c == 0xe0 else low
@@ -69,6 +71,7 @@ fn canary_utf8(a: read u8[n], n) -> size gives result <= n
     i += 3
     -> next
   link four
+    left = n - i
     if left < 4 -> stop
     d = a[i + 3]
     d = d & 0xc0

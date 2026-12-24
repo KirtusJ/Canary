@@ -1,12 +1,108 @@
-# What the scout did not see, and what helped
+# What the scout does not see, and what helps
 
-Collected while the library was written, on 24 December 2026, with the `canary` command built from `foundation` at `df2c9f3`. Every function here is honest: it stays inside its memory, keeps its contract and ends. Each case is the smallest text I found that shows it. The number in brackets says on which processor it is refused.
+Collected while the library was written, and tried again with the `canary` command of the branch `compiled` (33f10b3), with Humboldt 35907d0. Every text here is honest: it stays inside of its memory, keeps its contract and ends. Each is the smallest I found. The checker accepted nothing wrong; it refuses, or says "may never end".
 
-None of these is a mistake of the checker: it refuses or says "may never end" and accepts nothing wrong. All of them could be written in another way that costs nothing or one comparison.
+The order is by how often a case hurt while 61 functions were written.
 
-## Refused: a sum could not be shown
+## 1. A choice as a guard
 
-### 1. A difference that was compared with 0 (ARM64)
+Both processors. Four functions: the place in a map (`put`, `find`, `drop`) and once around its end.
+
+```
+fn f(x, c) -> u64 needs c >= 1 gives result < c
+    x = x if x < c else 0
+    return x
+```
+
+Helps: `d = c - 1` and `x = x if x <= d else d`. The scout tries the two values of a choice as its bounds, but not the comparison it was made by.
+
+## 2. How much is left, carried to the next link
+
+Both processors. `utf8`, with every new form of it. **The function of the commit 93e7f38 was accepted by the scout of df2c9f3 in one second and is refused by that of 33f10b3 after 70 seconds.** The smallest text:
+
+```
+fn f(a: read u8[n], n)
+    i = 0
+  link plain
+    left = n - i
+    if left < 64 -> next
+    x = a[i]
+    i += 64
+  link next
+    if i >= n -> all
+    c = a[i]
+    left = n - i
+    if left < 2 -> all
+    if c >= 0xe0 -> three
+  link three
+    if left < 4 -> all
+    i += 4
+    -> plain
+  link all
+    return
+```
+
+Without the line `if left < 2 -> all` it is accepted, but takes 9 seconds instead of 1. Helps: `left = n - i` once more behind `link three`. `utf8` in [`text.txt`](../text.txt) now says it so and is accepted by both, in half a second and in one.
+
+## 3. The last place where something fits
+
+x86-64; with the first two comparisons exchanged both processors. `find_text`, twice.
+
+```
+fn f(a: read u8[n], n, m)
+    if m == 0 -> none
+    if m > n -> none
+    e = n - m
+    i = 0
+  link more
+    if i > e -> none
+    x = a[i]
+    i += 1
+    -> more
+  link none
+    return
+```
+
+i ≤ n − m and m ≥ 1 give i < n. Helps: `e += 1` and `if i >= e -> none`, or `if i <= e -> more` at the end of the loop.
+
+## 4. Times a number
+
+ARM64. `within`, `place`.
+
+```
+fn f(a: read u8[6*n], n)
+    i = 0
+  link more
+    if i >= n -> done
+    j = i * 6
+    x = a[j]
+    i += 1
+    -> more
+  link done
+    return
+```
+
+On x86-64 the 6 stands in the instruction, and j is 6·i. On ARM64 it is first put into a register, and `mul` (rules 4.4) is only exact "if one is a number"; a register that holds the number 6 does not count as one. So this is a matter of the rules or of the translator, not of the scout. Helps: `j = i << 1`, `k = i << 2`, `j += k`.
+
+## 5. One of two values
+
+Both processors. `find_u8`, which compares i with n for this reason alone.
+
+```
+fn f(k, n) -> u64 needs n >= 8 gives result <= n
+    i = 0
+    if k == 0 -> on
+    i = n - 8
+  link on
+    i += 7
+    return i
+```
+
+i ≤ n − 8 holds on both ways, but no comparison says it. Helps: a comparison behind the addition that is never so.
+
+## 6. Numbers of 32 bits with a sign
+
+`compare`, twice. ARM64; if x is returned behind a link, x86-64 as well:
 
 ```
 fn f(a: read u8[1], b: read u8[1]) -> i32 gives result <= 255
@@ -19,11 +115,19 @@ fn f(a: read u8[1], b: read u8[1]) -> i32 gives result <= 255
     return 0
 ```
 
-Both numbers are from 0 to 255, so x is from −255 to 255. After `if x == 0` on ARM64 the scout asks for x + 255 with a new name and a multiple of 2^32. If the returned x comes through a link (`if x != 0 -> on` … `link on`, `return x`), x86-64 is refused as well.
+Both:
 
-Helps: compare the two numbers, then subtract, then return.
+```
+fn f(a, b) -> i32 gives result <= 1
+    x: i32 = 1 if a > b else -1
+    return x
+```
 
-### 2. n − 16 calculated after another comparison of n (ARM64)
+−1 stands in the register as 2^32 − 1, so the name of the choice lies between 1 and 2^32 − 1. Helps: compare first, then subtract, then return; and a link with two `return`.
+
+## 7. n − 16 behind another comparison of n
+
+ARM64. `find_u8`.
 
 ```
 fn f(a: read u8[n], n)
@@ -42,195 +146,11 @@ fn f(a: read u8[n], n)
     return
 ```
 
-At `rest` n ≥ 16 is known on both ways, but the scout forgets it on ARM64. Helps: `e = n - 16` directly behind `if n < 16`.
+At `rest` n ≥ 16 is known on both ways. Helps: `e = n - 16` directly behind `if n < 16`.
 
-### 3. The last place where something fits (x86-64; with the first two comparisons exchanged, both)
+## 8. May never end: the next place in another name
 
-```
-fn f(a: read u8[n], n, m)
-    if m == 0 -> none
-    if m > n -> none
-    e = n - m
-    i = 0
-  link more
-    if i > e -> none
-    x = a[i]
-    i += 1
-    -> more
-  link none
-    return
-```
-
-i ≤ n − m and m ≥ 1 give i < n. Which of the two processors is refused depends on the order of the first two comparisons. Helps: `e += 1` and `if i >= e`. `if i <= e` at the end of the loop instead of at its beginning helps, too.
-
-### 4. A choice as a guard (both)
-
-```
-fn f(x, c) -> u64 needs c >= 1 gives result < c
-    x = x if x < c else 0
-    return x
-```
-
-Helps: `d = c - 1` and `x = x if x <= d else d`. The scout seems to try the two values of a choice as its bounds, but not the comparison it was made by. The first form is the natural one: "if it were not below c, take 0".
-
-### 5. A choice between 1 and −1 (both)
-
-```
-fn f(a, b) -> i32 gives result <= 1
-    x: i32 = 1 if a > b else -1
-    return x
-```
-
-The −1 is written as 2^32 − 1 into a register of 32 bits, so the name of the choice lies between 1 and 2^32 − 1. Helps: a link and two `return`.
-
-### 6. Times a number (ARM64)
-
-```
-fn f(a: read u8[6*n], n)
-    i = 0
-  link more
-    if i >= n -> done
-    j = i * 6
-    x = a[j]
-    i += 1
-    -> more
-  link done
-    return
-```
-
-On x86-64 the 6 stands in the instruction, and j is 6·i. On ARM64 it is first put into a register, and step `mul` of the rules only calculates exactly "if one is a number"; the checker does not count a register that holds the number 6 as one. So j is some number up to 6·n. This is a matter of the rules (4.4) or of the translator, not of the scout: for small numbers it could write additions with a shift. Helps: `j = i << 1`, `k = i << 2`, `j += k`.
-
-### 7. A bound that is kept around a loop (both)
-
-```
-fn f(a: read u32[n], n) -> u64 gives result <= 7
-    k = 0
-    i = 0
-  link more
-    if i >= n -> done
-    x = a[i]
-    k = x if x < 8 else k
-    i += 1
-    -> more
-  link done
-    return k
-```
-
-k is 0 or was below 8 each time. Not needed in the library, found on the way.
-
-## Accepted, but "may never end"
-
-What the scout looks for is one number for each loop that falls on each way back, the same number at every link of the loop, or one more at all links but the first. So these are not seen:
-
-### 8. A jump back to a way out (both)
-
-```
-fn f(a: read u8[n], n) -> u64
-    i = 0
-  link more
-    if i >= n -> end
-    x = a[i]
-    i += 1
-    if x != 0 -> more
-  link none
-    return 0
-  link end
-    if i < 5 -> none
-    return i
-```
-
-`end` jumps back to `none`, which looks like a loop. Helps: ways out at the end of the function, after everything that jumps there. This was the most frequent case (`number_read`, `compare`, `json`), and it is easy to miss, because nothing loops there. **It would be worth a sentence on the page, or a hint from `canary make`: "may never end: line 13 jumps back to none".**
-
-### 9. Two loops that share a number (both)
-
-```
-fn f(a: read u8[n], n)
-    i = 0
-  link next
-    if i >= n -> done
-    x = a[i]
-    if x == 7 -> here
-    i += 1
-    if x != 0 -> next
-  link plain
-    if i >= n -> done
-    x = a[i]
-    if x != 0 -> next
-    i += 1
-    -> plain
-  link here
-    i += 1
-    -> next
-  link done
-    return
-```
-
-From `plain` back to `next` i stays, so `plain` needs n − i + 1. But `here` comes from `next` with the same i and needs n − i. One "more" for all links but the first does not fit both. Helps: the inner loop first, and every other way back to its beginning:
-
-```
-fn f(a: read u8[n], n)
-    i = 0
-  link plain
-    if i >= n -> done
-    x = a[i]
-    if x != 0 -> next
-    i += 1
-    -> plain
-  link next
-    if i >= n -> done
-    x = a[i]
-    if x == 7 -> here
-    i += 1
-    if x != 0 -> next
-    -> plain
-  link here
-    i += 1
-    -> plain
-  link done
-    return
-```
-
-### 10. The number may go beyond the end (both)
-
-```
-fn f(a: read u8[n], n)
-    i = 0
-  link more
-    if i >= n -> done
-    x = a[i]
-    i += x
-    i += 1
-    -> more
-  link done
-    return
-```
-
-i can become n + 255, and n − i is then below 0. n + 255 − i would do. Helps: one more comparison before the last addition.
-
-### 11. Two counts that grow in turns (both)
-
-```
-fn f(a: read u8[n], n, b: read u8[m], m)
-    i = 0
-    j = 0
-  link next
-    if i >= n -> done
-    if j >= m -> done
-    x = a[i]
-    y = b[j]
-    if x < y -> first
-    j += 1
-    -> next
-  link first
-    i += 1
-    -> next
-  link done
-    return
-```
-
-(n − i) + (m − j) falls each time. Helps: two loops, one inside the other, or a third name that counts down from n + m.
-
-### 12. The next place in another name (both)
+Both processors. `json`, where one comparison (`if e <= i -> never`) in front of the only way back is enough.
 
 ```
 fn f(a: read u8[n], n)
@@ -251,24 +171,109 @@ fn f(a: read u8[n], n)
     return
 ```
 
-i < e ≤ n holds on both ways to `one`, but the scout does not find it there. Helps: `if e <= i -> done` before `i = e`. In `json` this one comparison in front of the only way back was enough; without it the whole function was said to maybe never end.
+i < e ≤ n holds on both ways to `one`.
 
-## Comparisons that are there only for the checker
+## 9. May never end: two counts that grow in turns
 
-They never go the other way. In the texts a line says so.
+Both processors. `join_u32`.
 
-| Function | What | Why it is needed |
-|---|---|---|
-| `find_u8`, 8 to 15 bytes | `if i > n` | that z is not 0 is known where it is compared, but not behind the link, and then `first z` is any number |
-| `find_text` | `if i >= e` | that `first v` is below 16 follows from `if any v`, which the checker does not connect |
-| `count_u8` | `c if c <= n else n` | nobody counts what the lanes hold |
-| `where_u32`, `alive`, `within`, `zeros`, `reach` | `if k > i` | k ≤ i follows from the loop (k grows by at most 1). Not tried without it for each of them |
-| `map_*` | x ≤ c − 1 | `top x * c` is below c, but a product of two names has no bound |
-| `sort_*` | `if c >= n` | the places come from counts in memory |
-| `links`, `layers`, `reach` | places read from memory | the same. A promise (`below`) would do it for numbers that are written by the caller |
-| `json` | `if e <= i`, `if x >= room` | case 12; a place that is kept in memory |
-| `number_write` | 4 ≤ i ≤ 23 | which digits are 0 |
+```
+fn f(a: read u8[n], n, b: read u8[m], m)
+    i = 0
+    j = 0
+  link next
+    if i >= n -> done
+    if j >= m -> done
+    x = a[i]
+    y = b[j]
+    if x < y -> first
+    j += 1
+    -> next
+  link first
+    i += 1
+    -> next
+  link done
+    return
+```
+
+(n − i) + (m − j) falls each time. Helps: two loops, one inside of the other, or a third name that counts down from n + m.
+
+## 10. May never end: the number may go beyond the end
+
+Both processors. An early form of `utf8`.
+
+```
+fn f(a: read u8[n], n)
+    i = 0
+  link more
+    if i >= n -> done
+    x = a[i]
+    i += x
+    i += 1
+    -> more
+  link done
+    return
+```
+
+i can become n + 255, and n − i is then below 0. n + 255 − i would do. Helps: one more comparison before the last addition.
+
+## 11. A bound that is kept around a loop
+
+Both processors. Not needed in the library.
+
+```
+fn f(a: read u32[n], n) -> u64 gives result <= 7
+    k = 0
+    i = 0
+  link more
+    if i >= n -> done
+    x = a[i]
+    k = x if x < 8 else k
+    i += 1
+    -> more
+  link done
+    return k
+```
+
+k is 0 or was below 8 each time.
+
+## Not a matter of the scout
+
+- **Rounds inside of rounds.** `count_u8` first counted 63 rounds in an inner loop and went back to the outer one when the count was 0. That each turn of the outer loop makes at least one inner round is not a fact about sums, so no number falls on the way back, and the rules cannot show it:
+
+```
+fn f(a: read u8[n], n)
+    i = 0
+  link outer
+    if i >= n -> done
+    k = 63
+  link inner
+    if k == 0 -> outer
+    k -= 1
+    x = a[i]
+    i += 1
+    if i < n -> inner
+  link done
+    return
+```
+
+  Helps: one loop that sets k again on its way.
+- **`first v` behind `if any v`.** Then it is below 16, but the two rows ask the vector anew, and the checker knows only "at most 16". `find_text` compares once for that.
+- **Values from memory** and a product of two names have no bound: `sort`, `links`, `layers`, `reach`, `json`, the map. `count_u8` cannot know that nobody counts more than n.
+
+## Solved by 33f10b3
+
+A jump back to a way out (it was the most frequent case), and two loops that share a number. Both ended only in special forms before. Also, `left` carried through a link in one form that was refused before (`if n == 7 -> three` in place of the comparison of c, and without `if left < 2`).
 
 ## Time
 
-`canary make` for the whole library takes about a minute for each processor on this machine, most of it in the scout: `search.txt` 5 to 8 seconds, `graph.txt` 7, `text.txt` 5 to 9, `json.txt` 4 to 5. The other files are below 4 seconds. `canary check` of the finished modules is fast.
+Seconds of one core for one function with its parts, x86-64 / ARM64, in brackets with df2c9f3. All others take less than 1.6.
+
+| | |
+|---|---|
+| `json` | 14.4 / 13.7 (5.0 / 4.7) |
+| `find_text` | 10.5 / 8.6 (8.7 / 7.9) |
+| `within` | 6.9 / 6.1 (4.5 / 4.3) |
+| `base64_read` | 3.4 / 4.7 (2.3 / 3.1) |
+
+All 61 together: 52 / 49 (33 / 33).
