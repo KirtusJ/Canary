@@ -6,6 +6,7 @@ const CB = 8 const CP = 9       # the contract, and how long it is
 const PN = 10 const PCOUNT = 11 # inputs: each a list of name, type, kept, and for memory length, promise or nil, size of an element
 const RET = 12                  # type of the result, 0 none, or -1 - i for the address given as input i
 const LIKE = 13
+const DOORS = 14                # tables of doors: each a list of name, how many, the doors, bytes. A door: name, inputs, how many, result
 
 fn cbyte(s, v) { b = s[CB] b[s[CP]] = v s[CP] = s[CP] + 1 return 0 }
 fn cz(s, v) { if v < 0 { v = -2 * v - 1 } else { v = 2 * v } while v > 127 { cbyte(s, v & 127 | 128) v = v >> 7 } return cbyte(s, v) }
@@ -40,7 +41,7 @@ fn sum(s, result) {
         return x
     }
 }
-# Size of an element, 64 signed, 128 vector, 256 memory, 512 fraction, 1024 a block
+# Size of an element, 64 signed, 128 vector, 256 memory, 512 fraction, 1024 a block, 2048 doors, 4096 shared
 fn scalar(s) {
     w = word(s)
     if w == "size" { return 8 }
@@ -55,7 +56,7 @@ fn kind_of(t) {
     n = t & 63
     k = (n > 1) + (n > 2) + (n > 4) + 1
     if t & 1024 { if n == 16 { return 12 } return 13 }
-    if t & 512 { return 7 + k }
+    if t & 512 { return 6 + k }
     return k + 4 * (t >> 6 & 1)
 }
 fn head(s) {
@@ -122,10 +123,11 @@ fn memory_or_not(s, x) {
     if is(s, "read") { how = 16 }
     if is(s, "write") { how = 17 }
     if is(s, "shared") { how = 18 }
+    if how < 0 { i = doors_called(s, s[W]) if i >= 0 { next(s) x[1] = 8 | 2048 x[6] = i cbyte(s, 32) return cbyte(s, i) } }
     if how < 0 { x[1] = scalar(s) if x[1] & 1152 { fail(s, "this can only be an element of memory") } return cbyte(s, kind_of(x[1])) }
     next(s)
     t = scalar(s)
-    x[1] = t | 256
+    x[1] = t | 256 | 4096 * (how == 18)
     if how == 18 and t & 1536 { fail(s, "shared memory has whole numbers as elements") }
     x[5] = t & 63
     cbyte(s, how)
@@ -137,6 +139,7 @@ fn memory_or_not(s, x) {
     if take(s, "below") { x[4] = sum(s, 0) cbyte(s, 1) return csum(s, x[4]) }
     return cbyte(s, 0)
 }
+fn doors_called(s, w) { l = s[DOORS] for i in 0 .. l[0] { x = l[i + 1] if x[0] == w { return i } } return -1 }
 fn returns(s) {
     s[RET] = 0
     if not take(s, "->") { return cbyte(s, 0) }
@@ -191,9 +194,9 @@ fn likeness(s) {
     for i in 0 .. 16 { v[i] = 1 }
     if next_clause(s, "like") { loop { i = input(s, s[W]) if i < 0 { fail(s, "this is no input") } next(s) need(s, "=") sign = 1 if take(s, "-") { sign = -1 } if s[K] != 2 { fail(s, "a number is needed") } v[i] = s[V] * sign fixed[i] = 1 next(s) if not take(s, ",") { break } } }
     l = s[PN]
-    for i in 0 .. n { x = l[i] if x[1] & 768 { fixed[i] = 1 v[i] = 0 } }
+    for i in 0 .. n { x = l[i] if x[1] & 2816 { fixed[i] = 1 v[i] = 0 } }
     if not likely(s, v, fixed, 0) { stop("line ", decimal(s[LINE]), ": no example was found that fulfils the contract of ", s[FNAME], ". Give one: like n = 4") }
-    for i in 0 .. n { x = l[i] if x[1] & 768 == 0 { cz(s, v[i]) } }
+    for i in 0 .. n { x = l[i] if x[1] & 2816 == 0 { cz(s, v[i]) } }
 }
 fn likely(s, v, fixed, i) {
     if i == s[PCOUNT] { return fits(s, v) }

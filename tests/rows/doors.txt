@@ -1,0 +1,43 @@
+doors host
+  door log(p: read u8[n], n) -> i32 stack 8192 ends many
+  door next(limit) -> u64 needs limit >= 1 gives result < limit ends
+  door blend(a: f64, k, b: f64) -> f64
+
+table hello: u8 = 0x68 0x65 0x6c 0x6c 0x6f
+
+fn greet(h: host) -> i32
+    t = hello
+    r = h.log(t, 5)
+    return r
+
+fn roll(keep h: host, keep a: write u32[n], keep n, keep times) -> u64 needs n >= 1
+    keep k = times
+    keep done = 0
+  link more
+    if k == 0 -> out
+    i = h.next(n)
+    x: u32 = a[i]
+    x += 1
+    a[i] = x
+    done += 1
+    k -= 1
+    -> more
+  link out
+    return done
+
+fn swapped(h: host, a: f64, b: f64, k) -> f64
+    x: f64 = h.blend(b, k, a)
+    x += 1
+    return x
+
+fn plus(a: f64, b: f64, c: f32, n, m) -> f64
+    x: f64 = a - b
+    y: f64 = c
+    x += y
+    z = n - m
+    y = z
+    x += y
+    return x
+fn turned(a: f64, b: f64, c: f32, n, m) -> f64
+    x: f64 = plus(b, a, c, m, n)
+    return x
