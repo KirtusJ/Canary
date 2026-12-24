@@ -1,4 +1,5 @@
 # Text: UTF-8, hexadecimal digits, base64, numbers. JSON stands in json.txt.
+# Functions named canary_part_ are for the others in this file only.
 
 # How many bytes from the start are valid UTF-8: n if all are. After RFC 3629: no overlong forms, no surrogates, nothing above 10ffff.
 fn canary_utf8(a: read u8[n], n) -> size gives result <= n
@@ -357,7 +358,7 @@ fn canary_number_read(a: read u8[n], n, out: write u64[1]) -> size gives result 
     return 0
 
 # Eight digits as bytes, the first in the lowest. x has to be below 100000000.
-fn eight(x) -> u64
+fn canary_part_eight(x) -> u64
     # Twice four digits, then four times two, then eight times one. Dividing by 100 and by 10 is multiplying and shifting.
     k = 109951163
     q = x * k
@@ -392,11 +393,11 @@ fn canary_number_write(v: u64, keep out: write u8[20]) -> size gives result >= 1
     v = v / ten
     keep h = v % ten
     v = v / ten
-    x = eight(v)
+    x = canary_part_eight(v)
     room[0] = x
-    x = eight(h)
+    x = canary_part_eight(h)
     room[1] = x
-    z = eight(w)
+    z = canary_part_eight(w)
     # Which of the 24 digits is the first that is not 0?
     x = room[0]
     y = room[1]

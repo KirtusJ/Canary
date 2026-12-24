@@ -9,7 +9,7 @@ fn canary_crc32c_ni(start: u32, a: read u8[n], n) -> u32
     on arm64 256863380050c51a630400917f0002eb83ffff54e003202ac0035fd6
 
 # SHA-256 of whole blocks with sha256rnds2 and its like, or sha256h and its like. k: the 64 constants.
-fn sha_ni(state: write u32[8], a: read u8[64*blocks], blocks, k: read u32[64])
+fn canary_part_sha_ni(state: write u32[8], a: read u8[64*blocks], blocks, k: read u32[64])
     on x86-64 f30f6f0ff30f6f5710660f70c9b1660f70d21b660f6fd9660f3a0fca08660f3a0ed3f048b8030201000706050466480f
     on x86-64 6ef848b80b0a09080f0e0d0c66480f6ed8660f6cfb4531c04939d00f83f60200004d89c149c1e10666440f6fc966440f
     on x86-64 6fd2f3420f6f1c0ef3420f6f640e10f3420f6f6c0e20f3420f6f740e30660f3800df660f3800e7660f3800ef660f3800
@@ -54,7 +54,7 @@ table sha: u32 =
 # SHA-256 (FIPS 180-4) of whole blocks of 64 bytes, with the instructions of newer processors.
 fn canary_sha256_blocks_ni(state: write u32[8], a: read u8[64*blocks], blocks)
     k = sha
-    sha_ni(state, a, blocks, k)
+    canary_part_sha_ni(state, a, blocks, k)
     return
 
 # The sum in 16 rows, eight vectors of two: (p + q) + (r + s), then these four one after the other, then what is left. The order and the result of 0.1, not of canary_sum_f64.

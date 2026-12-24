@@ -1,5 +1,6 @@
 # Sums, extremes, random numbers
 
+# The sum of all.
 fn canary_sum_u32(a: read u32[n], n) -> u64
     s = 0
     i = 0

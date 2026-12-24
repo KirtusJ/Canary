@@ -1,7 +1,8 @@
 # Tables: columns of the same length, and a map in two columns
+# Functions named canary_part_ are for the others in this file only.
 
 # Where the search for a key begins
-fn home(key, c) -> size needs c >= 1 gives result < c
+fn canary_part_home(key, c) -> size needs c >= 1 gives result < c
     x = key >> 32
     x = x ^ key
     x = x * 0x9e3779b97f4a7c15
@@ -18,7 +19,7 @@ fn home(key, c) -> size needs c >= 1 gives result < c
 fn canary_map_put(keep keys: write u64[c], keep values: write u64[c], keep c, keep key, keep value) -> size gives result <= c
     if key == 0xffffffffffffffff -> none
     if c == 0 -> none
-    i = home(key, c)
+    i = canary_part_home(key, c)
     left = c
   link more
     x = keys[i]
@@ -41,7 +42,7 @@ fn canary_map_put(keep keys: write u64[c], keep values: write u64[c], keep c, ke
 fn canary_map_find(keep keys: read u64[c], keep c, keep key) -> size gives result <= c
     if key == 0xffffffffffffffff -> none
     if c == 0 -> none
-    i = home(key, c)
+    i = canary_part_home(key, c)
     left = c
   link more
     x = keys[i]
@@ -71,7 +72,7 @@ fn canary_map_drop(keep keys: write u64[c], keep values: write u64[c], keep c, a
   link look
     x = keys[i]
     if x == 0xffffffffffffffff -> free
-    h = home(x, c)
+    h = canary_part_home(x, c)
     # It can stay if its home lies behind the hole and not behind its place, once around.
     if hole <= i -> before
     if h > hole -> stay
@@ -105,7 +106,6 @@ fn canary_where_u32(a: read u32[n], n, low: u32, high: u32, out: write u32[n]) -
     if n == 0 -> done
   link more
     # k never stands behind i.
-    if k > i -> done
     x: u32 = a[i]
     out[k] = i
     x -= low
@@ -114,7 +114,6 @@ fn canary_where_u32(a: read u32[n], n, low: u32, high: u32, out: write u32[n]) -
     i += 1
     if i < n -> more
   link done
-    k = k if k <= n else n
     return k
 
 # out[i] = a[which[i]]. Gives how many: fewer than m if a place is not in a.

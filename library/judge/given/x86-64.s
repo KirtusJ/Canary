@@ -36,8 +36,8 @@ canary_crc32c_ni:               # start, a, n
         paddd \m, xmm8
         sha256msg2 \m, \l
 .endm
-.globl sha_ni
-sha_ni:                         # state, a, blocks, k
+.globl canary_part_sha_ni
+canary_part_sha_ni:                         # state, a, blocks, k
         movdqu xmm1, [rdi]
         movdqu xmm2, [rdi + 16]
         pshufd xmm1, xmm1, 0xb1

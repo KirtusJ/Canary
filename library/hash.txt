@@ -1,5 +1,6 @@
 # Checksums and hashes: SHA-256, CRC-32C, a number for tables
 # The versions for processors with instructions of their own stand in given.txt.
+# Functions named canary_part_ are for the others in this file only.
 
 # The first 32 bits behind the point of the cube roots of the first 64 primes
 table sha: u32 =
@@ -25,7 +26,7 @@ fn canary_sha256_start(state: write u32[8])
     return
 
 # From one block the 64 words of its rounds, the constants already added
-fn words(w: write u32[64], a: read u8[64])
+fn canary_part_words(w: write u32[64], a: read u8[64])
     b: u32[] = a + 0
     i = 0
   link first
@@ -67,7 +68,7 @@ fn words(w: write u32[64], a: read u8[64])
     return
 
 # The 64 rounds. The names turn, so that nothing has to be moved.
-fn rounds(s: write u32[8], w: read u32[64])
+fn canary_part_rounds(s: write u32[8], w: read u32[64])
     a: u32 = s[0]
     b: u32 = s[1]
     c: u32 = s[2]
@@ -316,8 +317,8 @@ fn canary_sha256_blocks(keep state: write u32[8], keep a: read u8[64*blocks], ke
     if i >= blocks -> done
     x = i << 6
     b: u8[] = a + x
-    words(w, b)
-    rounds(state, w)
+    canary_part_words(w, b)
+    canary_part_rounds(state, w)
     i += 1
     -> more
   link done

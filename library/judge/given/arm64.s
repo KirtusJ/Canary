@@ -34,8 +34,8 @@ canary_crc32c_ni:               // start, a, n
         sha256su0 \m\().4s, \n\().4s
         sha256su1 \m\().4s, \o\().4s, \l\().4s
 .endm
-.globl sha_ni
-sha_ni:                         // state, a, blocks, k
+.globl canary_part_sha_ni
+canary_part_sha_ni:                         // state, a, blocks, k
         ldr q0, [x0]
         ldr q1, [x0, #16]
         mov x4, #0

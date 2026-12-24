@@ -1,8 +1,9 @@
 # JSON (RFC 8259) as a flat list
+# Functions named canary_part_ are for the others in this file only.
 
 # From behind the opening mark of a text to its closing mark. Gives the place of that mark, or -(place + 1) of the first mistake;
 # the end of a is one, too. Mistakes are below 0, as numbers of 64 bits with a sign.
-fn text_end(a: read u8[n], n, i) -> u64 needs i <= n
+fn canary_part_text_end(a: read u8[n], n, i) -> u64 needs i <= n
   link next
     if i >= n -> bad
     c = a[i]
@@ -56,7 +57,7 @@ fn text_end(a: read u8[n], n, i) -> u64 needs i <= n
     return i
 
 # Behind the digits that begin at i
-fn digits_end(a: read u8[n], n, i) -> size needs i <= n gives result <= n, result >= i
+fn canary_part_digits_end(a: read u8[n], n, i) -> size needs i <= n gives result <= n, result >= i
     j = i
   link next
     if j >= n -> end
@@ -69,7 +70,7 @@ fn digits_end(a: read u8[n], n, i) -> size needs i <= n gives result <= n, resul
     return j
 
 # From the beginning of a number, a digit or -, to behind it. Gives that place, or -(place + 1) of the first mistake, as above.
-fn number_end(keep a: read u8[n], keep n, i) -> u64 needs i < n
+fn canary_part_number_end(keep a: read u8[n], keep n, i) -> u64 needs i < n
     keep at = i
     c = a[at]
     if c != 45 -> whole
@@ -81,7 +82,7 @@ fn number_end(keep a: read u8[n], keep n, i) -> u64 needs i < n
     at += 1
     -> point
   link many
-    e = digits_end(a, n, at)
+    e = canary_part_digits_end(a, n, at)
     if e == at -> bad
     at = e
   link point
@@ -89,7 +90,7 @@ fn number_end(keep a: read u8[n], keep n, i) -> u64 needs i < n
     c = a[at]
     if c != 46 -> power
     at += 1
-    e = digits_end(a, n, at)
+    e = canary_part_digits_end(a, n, at)
     if e == at -> bad
     at = e
     if at >= n -> end
@@ -105,7 +106,7 @@ fn number_end(keep a: read u8[n], keep n, i) -> u64 needs i < n
   link sign
     at += 1
   link least
-    e = digits_end(a, n, at)
+    e = canary_part_digits_end(a, n, at)
     if e == at -> bad
     at = e
   link end
@@ -118,7 +119,7 @@ fn number_end(keep a: read u8[n], keep n, i) -> u64 needs i < n
 # Kinds: 1 object, 2 list, 3 text, 4 number, 5 true, 6 false, 7 null. In an object names and values alternate.
 # Texts stand there without their marks and as they are written, with every \. Gives the number of entries, or -(place + 1) of the first
 # mistake, or -(n + 2) if there is no room. It goes as deep as there is room, for what is open is kept in the list itself.
-fn canary_json(keep a: read u8[n], keep n, keep t: write u32[4*room], keep room) -> i64 needs n <= 4294967294 gives result <= room
+fn canary_json(keep a: read u8[n], keep n, keep entries: write u32[4*room], keep room) -> i64 needs n <= 4294967294 gives result <= room
     own: local u64[3]
     # own[0]: the innermost open entry, or none = 2^32 - 1. Its fourth number is the one around it.
     # own[1]: what can come. 0 a value, 1 a value or the end, 2 a name or the end, 3 a name, 4 a colon, 5 a comma or the end, 6 nothing
@@ -177,7 +178,7 @@ fn canary_json(keep a: read u8[n], keep n, keep t: write u32[4*room], keep room)
     e += 1
     -> plain
   link number
-    e = number_end(a, n, i)
+    e = canary_part_number_end(a, n, i)
     # A mistake is below 0, so it is above every place here.
     if e > n -> error
     if e <= i -> error
@@ -188,25 +189,25 @@ fn canary_json(keep a: read u8[n], keep n, keep t: write u32[4*room], keep room)
     # An entry of kind d from i to e
     x = k << 2
     k += 1
-    t[x] = d
-    t[x + 1] = i
-    t[x + 2] = e
-    t[x + 3] = k
+    entries[x] = d
+    entries[x + 1] = i
+    entries[x + 2] = e
+    entries[x + 3] = k
     o[2] = k
     -> value
   link text
     i += 1
-    e = text_end(a, n, i)
+    e = canary_part_text_end(a, n, i)
     if e >= n -> error
     if e < i -> error
     k = o[2]
     if k >= room -> full
     d = k << 2
     k += 1
-    t[d] = 3
-    t[d + 1] = i
-    t[d + 2] = e
-    t[d + 3] = k
+    entries[d] = 3
+    entries[d + 1] = i
+    entries[d + 2] = e
+    entries[d + 3] = k
     o[2] = k
     e += 1
     # A name, if one was asked for. Then comes the colon.
@@ -219,10 +220,10 @@ fn canary_json(keep a: read u8[n], keep n, keep t: write u32[4*room], keep room)
     e = k << 2
     x = o[0]
     d = 1 if c == 123 else 2
-    t[e] = d
-    t[e + 1] = i
-    t[e + 2] = 0
-    t[e + 3] = x
+    entries[e] = d
+    entries[e + 1] = i
+    entries[e + 2] = 0
+    entries[e + 3] = x
     o[0] = k
     # 2 a name or the end, 1 a value or the end
     d = 3 - d
@@ -241,7 +242,7 @@ fn canary_json(keep a: read u8[n], keep n, keep t: write u32[4*room], keep room)
     x = o[0]
     if x >= room -> bad
     x = x << 2
-    d = t[x]
+    d = entries[x]
     d = 3 if d == 1 else 0
     o[1] = d
     i += 1
@@ -252,17 +253,17 @@ fn canary_json(keep a: read u8[n], keep n, keep t: write u32[4*room], keep room)
     # An object ends with } after a name or a value, a list with ]
     d = 1 if c == 125 else 2
     x = x << 2
-    e = t[x]
+    e = entries[x]
     if e != d -> bad
     if w == 5 -> closed
     d = 3 - d
     if w != d -> bad
   link closed
     e = i + 1
-    d = t[x + 3]
+    d = entries[x + 3]
     k = o[2]
-    t[x + 2] = e
-    t[x + 3] = k
+    entries[x + 2] = e
+    entries[x + 3] = k
     o[0] = d
   link value
     # A value is over, and e is the place behind it: that was all, or a comma or an end comes.

@@ -1,5 +1,6 @@
 # A graph in columns. A node has a place and a size in three dimensions, place[6*i …]: x y z, width height depth,
 # and a time in which it is there, life[2*i …]: from, and up to but not including. Links go from one node to another.
+# Functions named canary_part_ are for the others in this file only.
 
 # The nodes that are there at time t, in order. Gives how many. No branch depends on the times.
 fn canary_alive(life: read i64[2*n], n, t: i64, out: write u32[n]) -> size gives result <= n
@@ -8,7 +9,6 @@ fn canary_alive(life: read i64[2*n], n, t: i64, out: write u32[n]) -> size gives
     if n == 0 -> done
   link more
     # k never stands behind i.
-    if k > i -> done
     j = i << 1
     x: i64 = life[j]
     y: i64 = life[j + 1]
@@ -19,7 +19,6 @@ fn canary_alive(life: read i64[2*n], n, t: i64, out: write u32[n]) -> size gives
     i += 1
     if i < n -> more
   link done
-    k = k if k <= n else n
     return k
 
 # The nodes that are there at time t and touch a box, which is given like a node. Gives how many.
@@ -75,14 +74,12 @@ fn canary_within(place: read f32[6*n], life: read i64[2*n], n, box: read f32[6],
     if z < low -> a6
     -> next
   link a6
-    if k > i -> done
     out[k] = i
     k += 1
   link next
     i += 1
     -> more
   link done
-    k = k if k <= n else n
     return k
 
 # Groups links by where they start: those of node i are to[first[i]] up to first[i + 1]. 1 if all nodes exist, else 0.
@@ -136,7 +133,7 @@ fn canary_links(from: read u32[m], target: read u32[m], m, first: write u32[n + 
     return 0
 
 # How many links go to each node, as far as those exist
-fn arriving(layer: write u32[n], n, to: read u32[m], m)
+fn canary_part_arriving(layer: write u32[n], n, to: read u32[m], m)
     i = 0
   link clear
     if i >= n -> cleared
@@ -158,12 +155,11 @@ fn arriving(layer: write u32[n], n, to: read u32[m], m)
     return
 
 # The nodes with a layer of 0, in order. Gives how many.
-fn zeros(layer: read u32[n], n, order: write u32[n]) -> size gives result <= n
+fn canary_part_zeros(layer: read u32[n], n, order: write u32[n]) -> size gives result <= n
     i = 0
     k = 0
   link more
     if i >= n -> done
-    if k > i -> done
     x = layer[i]
     order[k] = i
     y = k + 1
@@ -171,11 +167,10 @@ fn zeros(layer: read u32[n], n, order: write u32[n]) -> size gives result <= n
     i += 1
     -> more
   link done
-    k = k if k <= n else n
     return k
 
 # The nodes that are not among the first tail of the order never came. They still have a count; it becomes 2^32 - 1. Gives tail.
-fn never_reached(layer: write u32[n], n, order: read u32[n], tail) -> size needs tail <= n gives result <= n
+fn canary_part_never_reached(layer: write u32[n], n, order: read u32[n], tail) -> size needs tail <= n gives result <= n
     i = 0
   link mark
     if i >= n -> marked
@@ -210,12 +205,11 @@ fn never_reached(layer: write u32[n], n, order: read u32[n], tail) -> size needs
 # An order in which every node comes after all that lead to it, and its layer: the longest way to it. Gives how many nodes have one.
 # If that is fewer than n, the others are in a circle or behind one, and their layer is 2^32 - 1.
 fn canary_layers(keep first: read u32[n + 1], keep n, keep to: read u32[m], keep m, keep layer: write u32[n], keep order: write u32[n]) -> size needs n <= 2147483647 gives result <= n
-    arriving(layer, n, to, m)
-    tail = zeros(layer, n, order)
+    canary_part_arriving(layer, n, to, m)
+    tail = canary_part_zeros(layer, n, order)
     head = 0
   link node
     if head >= tail -> walked
-    if tail > n -> walked
     v = order[head]
     head += 1
     if v >= n -> node
@@ -242,7 +236,7 @@ fn canary_layers(keep first: read u32[n + 1], keep n, keep to: read u32[m], keep
     -> arrow
   link walked
     if tail >= n -> all
-    tail = never_reached(layer, n, order, tail)
+    tail = canary_part_never_reached(layer, n, order, tail)
     return tail
   link all
     return n
@@ -254,7 +248,6 @@ fn canary_reach(first: read u32[n + 1], n, to: read u32[m], m, distance: write u
     tail = 0
   link begin
     if i >= n -> begun
-    if tail > i -> begun
     x = distance[i]
     queue[tail] = i
     y = tail + 1
@@ -268,7 +261,6 @@ fn canary_reach(first: read u32[n + 1], n, to: read u32[m], m, distance: write u
     head = 0
   link node
     if head >= tail -> done
-    if tail > n -> done
     v = queue[head]
     head += 1
     if v >= n -> node
@@ -290,7 +282,6 @@ fn canary_reach(first: read u32[n + 1], n, to: read u32[m], m, distance: write u
     tail += 1
     -> arrow
   link done
-    tail = tail if tail <= n else n
     return tail
 
 # Gives each node a place by its layer: side by side in x, layers in y, groups in z. count is for working.

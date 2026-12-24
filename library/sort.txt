@@ -1,7 +1,8 @@
 # Sorting
+# Functions named canary_part_ are for the others in this file only.
 
 # Up to about 48 numbers: each goes to its place among those before it.
-fn few_u32(a: write u32[n], n)
+fn canary_part_few_u32(a: write u32[n], n)
     i = 1
   link next
     if i >= n -> done
@@ -22,7 +23,7 @@ fn few_u32(a: write u32[n], n)
     return
 
 # Puts the numbers of a into b, sorted by their byte k, 0 the lowest. Equal ones keep their order.
-fn pass_u32(a: read u32[n], b: write u32[n], n, k) needs n <= 4294967295, k <= 3
+fn canary_part_pass_u32(a: read u32[n], b: write u32[n], n, k) needs n <= 4294967295, k <= 3
     # Byte k of each number, the numbers being next to each other
     q: u8[] = a + k
     at: local u32[256]
@@ -73,7 +74,7 @@ fn pass_u32(a: read u32[n], b: write u32[n], n, k) needs n <= 4294967295, k <= 3
 # Sorts, the smallest first. work is for working. Two passes each time, there and back, for two bytes; not if they are the same everywhere.
 fn canary_sort_u32(keep a: write u32[n], keep n, keep work: write u32[n]) needs n <= 4294967295
     if n >= 48 -> many
-    few_u32(a, n)
+    canary_part_few_u32(a, n)
     return
   link many
     all = 0xffffffffffffffff
@@ -90,9 +91,9 @@ fn canary_sort_u32(keep a: write u32[n], keep n, keep work: write u32[n]) needs 
   link two
     x = differ & 0xffff
     if x == 0 -> next
-    pass_u32(a, work, n, k)
+    canary_part_pass_u32(a, work, n, k)
     x = k + 1
-    pass_u32(work, a, n, x)
+    canary_part_pass_u32(work, a, n, x)
   link next
     differ = differ >> 16
     k += 2
@@ -100,7 +101,7 @@ fn canary_sort_u32(keep a: write u32[n], keep n, keep work: write u32[n]) needs 
     return
 
 # Up to about 48 numbers: each goes to its place among those before it.
-fn few_u64(a: write u64[n], n)
+fn canary_part_few_u64(a: write u64[n], n)
     i = 1
   link next
     if i >= n -> done
@@ -121,7 +122,7 @@ fn few_u64(a: write u64[n], n)
     return
 
 # Puts the numbers of a into b, sorted by their byte k, 0 the lowest. Equal ones keep their order.
-fn pass_u64(a: read u64[n], b: write u64[n], n, k) needs n <= 4294967295, k <= 7
+fn canary_part_pass_u64(a: read u64[n], b: write u64[n], n, k) needs n <= 4294967295, k <= 7
     # Byte k of each number, the numbers being next to each other
     q: u8[] = a + k
     at: local u32[256]
@@ -172,7 +173,7 @@ fn pass_u64(a: read u64[n], b: write u64[n], n, k) needs n <= 4294967295, k <= 7
 # Sorts, the smallest first. work is for working. Two passes each time, there and back, for two bytes; not if they are the same everywhere.
 fn canary_sort_u64(keep a: write u64[n], keep n, keep work: write u64[n]) needs n <= 4294967295
     if n >= 48 -> many
-    few_u64(a, n)
+    canary_part_few_u64(a, n)
     return
   link many
     all = 0xffffffffffffffff
@@ -189,9 +190,9 @@ fn canary_sort_u64(keep a: write u64[n], keep n, keep work: write u64[n]) needs 
   link two
     x = differ & 0xffff
     if x == 0 -> next
-    pass_u64(a, work, n, k)
+    canary_part_pass_u64(a, work, n, k)
     x = k + 1
-    pass_u64(work, a, n, x)
+    canary_part_pass_u64(work, a, n, x)
   link next
     differ = differ >> 16
     k += 2
