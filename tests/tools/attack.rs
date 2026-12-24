@@ -94,6 +94,8 @@ fn main() {
     // More fraction arguments than there are registers for them: the runtime would read past its eight places.
     list.push(("nine fraction arguments", module(1, vec![(Contract { inputs: vec![Kind::Fraction(8); 9], free: 0, output: None, needs: vec![], gives: vec![] }, Some(body(&[0xc3])), vec![])])));
     list.push(("a fraction that is not 4 or 8 bytes", module(1, vec![(Contract { inputs: vec![Kind::Fraction(2)], free: 0, output: None, needs: vec![], gives: vec![] }, Some(body(&[0xc3])), vec![])])));
+    // f1 needs no feature but calls f0, which does: whoever reads f1's features is told the wrong thing. popcnt eax, edi.
+    list.push(("a call to a function that needs a feature not named here", module(1, vec![(number(), Some(Body { features: 1, ..body(&[0xf3, 0x0f, 0xb8, 0xc7, 0xc3]) }), vec![]), (number(), Some(Body { calls: vec![(0, 0)], ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])));
     // mov [rsp-136], rax: further below the stack pointer than the 128 bytes that are safe there
     list.push(("memory too far below the stack pointer", module(1, vec![(number(), Some(Body { stack: 136, ..body(&[0x48, 0x89, 0x84, 0x24, 0x78, 0xff, 0xff, 0xff, 0xc3]) }), vec![])])));
     list.push(("a stack pointer lower than is said: sub rsp, 64; add rsp, 64", module(1, vec![(number(), Some(body(&[0x48, 0x83, 0xec, 64, 0x48, 0x83, 0xc4, 64, 0xc3])), vec![])])));
