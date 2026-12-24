@@ -29,7 +29,7 @@ There has to be a link at this place in this function. Then:
    - V (w), not clear: it is read at w bits and has to give a sum with W = w: H.
    - V (w, clear): if it holds `s (w, clear)`, H is s. Otherwise it is read at 64 bits and has to give a sum H with W = 64, and H and then 2^w − 1 − H are shown.
 
-   With byte 1, if V is just a name of the link, once and with nothing added, and that name does not stand for anything yet, it now stands for H. Otherwise V, with what its names stand for in their place, and H have to be **equal at w bits**: their difference reduced to w bits is 0; or else H − V and then V − H are shown.
+   With byte 1, if V is just a name of the link, once and with nothing added, and that name does not stand for anything yet, it now stands for H. Otherwise V, with what its names stand for in their place (a name that stands for nothing yet is refused), and H have to be **equal at w bits**: their difference reduced to w bits is 0; or else H − V and then V − H are shown.
 3. **Values on the stack**, in the order of the list: there has to be a value with this place and size. H and V are found and compared as for a register. A value *up to m* on the stack is first given a name, 0 to m, as in 3.3.
 4. Every name of the link now has to stand for something. For each one, in order: `sum − low` and `high − sum` are shown.
 5. **Facts** of the link, in order: each is shown, with what the names stand for in their place, and then noted.
@@ -57,7 +57,7 @@ Then, if the way began at a link: `old` are the numbers of that link, in its own
 
 If no pair falls, the place of the link has to be behind the place where the way began. Else, if the order has at least one number, refused.
 
-**A function ends** if its order has at least one number, or no jump of it arrives at a link that is not behind the beginning of its way; and if every function and every door that it calls ends too.
+**A function ends** if its order has at least one number, or no way that began at a link arrives at a link that is not behind that one; and if every function and every door that it calls ends too.
 
 Why this is right: from link to link the numbers never grow, compared like words in a dictionary, and where they stay the same the place grows. Neither can go on for ever.
 
@@ -84,7 +84,7 @@ If nothing could be learned in step 1, nothing is noted in 2 and 3.
 1. The stack pointer minus what the call puts on the stack has to be S + f with f a multiple of 16 on ARM64, and f + 8 on x86-64. The depth of what is called, added to the depth here and to the 8 bytes, counts for the deepest place of this function, which stays at most 2^30. What is called needs, this function needs.
 2. **Inputs**, in order. *Whole numbers* of w bits: the register is read at w bits. If that gives a sum with W = w, it is made exact, with or without a sign as the kind says. If there is none, or that fails, a new name stands for it, with the range of the kind. *Fractions*: nothing, and no name of the contract can mean them. *Memory, doors*: the register is read at 64 bits and has to give a sum with W = 64.
 3. For each input that is **memory**, in order: a is its address, L its length and B its promise, with the inputs in place of their names.
-   - The base is found, as in 3.4, steps 3 and 4. A place on the stack is not enough; it has to be the block. An input to write needs memory to write or the block, a shared one shared memory, one to read any of these but shared.
+   - The base is found, as in 3.4, steps 3 and 4. If the offset or the length is long, refused. A place on the stack is not enough; it has to be the block. An input to write needs memory to write or the block, a shared one shared memory, one to read any of these but shared.
    - `bytes` is L times the size of the element. If `offset`, `bytes` and `bytes of the base − offset − bytes` have lower ends of at least 0, nothing is read. Otherwise one byte, 0 or 1, as in 3.4, step 6. Then the three are shown.
    - The memory has to begin at a multiple of the size of the element of the input, and all numbers of the offset have to be multiples of it, as in 3.4, step 7.
    - *Promises.* The base has one, B₀, and the input is to be written: the input needs one as well, for an element of the same size, and B₀ − B and B − B₀ are shown. The input has one and is only read: the base needs one for an element of the same size, and B − B₀ is shown; or it is a constant table with elements of the same size and the largest element m, and B − 1 − m is shown. In all other cases an input with a promise is refused.

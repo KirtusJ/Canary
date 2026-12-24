@@ -1,0 +1,249 @@
+# Page 1 of the rules, the part that only calculates: numbers, sums, totals.
+# Everything lies in one block of bytes, w, at fixed places, so that the same layout serves a checker in rows.
+# A number has 16 bytes, two halves of 64 bits, with a sign. Between -2^126 and 2^126, or the function says 0.
+# A sum has 128 bytes: how many names (8), the names (one byte each), at 16 the constant, from 32 on six factors.
+# A total is a sum with any number of names: the constant, at 16 how many names were touched, their list from 24 on, marks from 280, factors from 544.
+const TOTAL = 4640
+const ZERO = 0 const ONE = 16 const LESS = 32
+const N0 = 48 const N1 = 64 const N2 = 80 const N3 = 96 const N4 = 112 const N5 = 128 const N6 = 144 const N7 = 160 const N8 = 176 const N9 = 192
+const A = 512 const B = 5152 const G = 9792
+const RANGE = 16384     # 32 bytes for each name: low, high
+const EDGE = 0x4000000000000000
+
+fn number_start(w) { set8(w, ONE, 1) set8(w, LESS, -1) set8(w, LESS + 8, -1) }
+fn small(w, d, v) { set8(w, d, v) set8(w, d + 8, sar(v, 63)) }
+# v counted from 0 on
+fn plain(w, d, v) { set8(w, d, v) set8(w, d + 8, 0) }
+fn copy(w, d, a) { set8(w, d, get8(w, a)) set8(w, d + 8, get8(w, a + 8)) }
+fn power(w, d, k) { if k < 64 { set8(w, d, 1 << k) set8(w, d + 8, 0) } else { set8(w, d, 0) set8(w, d + 8, 1 << k - 64) } }
+# 2^k - 1
+fn ones(w, d, k) { power(w, d, k) add(w, d, d, LESS) }
+fn inside(l, h) { if h >= EDGE { return 0 } if h > -EDGE { return 1 } return h == -EDGE and l != 0 }
+fn add(w, d, a, b) {
+    x = get8(w, a)
+    l = add64(x, get8(w, b))
+    h = add64(add64(get8(w, a + 8), get8(w, b + 8)), below64(l, x))
+    set8(w, d, l)
+    set8(w, d + 8, h)
+    return inside(l, h)
+}
+fn minus(w, d, a) {
+    l = get8(w, a)
+    h = get8(w, a + 8)
+    set8(w, d, add64((l ^ -1), 1))
+    set8(w, d + 8, add64((h ^ -1), l == 0))
+}
+fn sub(w, d, a, b) {
+    x = get8(w, a)
+    y = get8(w, b)
+    l = add64(x, add64((y ^ -1), 1))
+    h = add64(add64(get8(w, a + 8), (get8(w, b + 8) ^ -1)), 1 - below64(x, y))
+    set8(w, d, l)
+    set8(w, d + 8, h)
+    return inside(l, h)
+}
+fn negative(w, a) { return get8(w, a + 8) < 0 }
+fn none(w, a) { return get8(w, a) == 0 and get8(w, a + 8) == 0 }
+fn less(w, a, b) {
+    x = get8(w, a + 8)
+    y = get8(w, b + 8)
+    if x != y { return x < y }
+    return below64(get8(w, a), get8(w, b))
+}
+fn mul(w, d, a, b) {
+    al = get8(w, a) ah = get8(w, a + 8)
+    bl = get8(w, b) bh = get8(w, b + 8)
+    if bh == 0 { if bl == 1 { set8(w, d, al) set8(w, d + 8, ah) return 1 } if bl == 0 { set8(w, d, 0) set8(w, d + 8, 0) return 1 } }
+    s = 0
+    if ah < 0 { s = 1 al = add64((al ^ -1), 1) ah = add64((ah ^ -1), al == 0) }
+    if bh < 0 { s = 1 - s bl = add64((bl ^ -1), 1) bh = add64((bh ^ -1), bl == 0) }
+    l = mul64(al, bl)
+    h = high64(al, bl)
+    if h < 0 { return 0 }
+    if ah != 0 {
+        if bh != 0 or high64(ah, bl) != 0 { return 0 }
+        x = mul64(ah, bl)
+        if x < 0 or x >= EDGE or h >= EDGE { return 0 }
+        h += x
+    }
+    if bh != 0 {
+        if high64(bh, al) != 0 { return 0 }
+        x = mul64(bh, al)
+        if x < 0 or x >= EDGE or h >= EDGE { return 0 }
+        h += x
+    }
+    if h >= EDGE { return 0 }
+    if s { l = add64((l ^ -1), 1) h = add64((h ^ -1), l == 0) }
+    set8(w, d, l)
+    set8(w, d + 8, h)
+    return 1
+}
+# Divided by 2^k, rounded down
+fn half(w, d, a, k) {
+    l = get8(w, a) h = get8(w, a + 8)
+    if k == 0 { set8(w, d, l) set8(w, d + 8, h) return 1 }
+    if k >= 64 { l = h h = sar(h, 63) k -= 64 }
+    if k > 0 { l = l >> k | h << 64 - k h = sar(h, k) }
+    set8(w, d, l)
+    set8(w, d + 8, h)
+    return 1
+}
+# The rest of that
+fn rest(w, d, a, k) {
+    l = get8(w, a) h = get8(w, a + 8)
+    if k < 64 { l = l & add64(1 << k, -1) h = 0 } else { if k < 128 { h = h & add64(1 << k - 64, -1) } }
+    set8(w, d, l)
+    set8(w, d + 8, h)
+    return 1
+}
+# How often 2 divides it: 128 for 0
+fn twos(w, a) {
+    l = get8(w, a)
+    k = 0
+    if l == 0 { l = get8(w, a + 8) k = 64 if l == 0 { return 128 } }
+    if (l & 0xffffffff) == 0 { l = l >> 32 k += 32 }
+    if (l & 0xffff) == 0 { l = l >> 16 k += 16 }
+    if (l & 0xff) == 0 { l = l >> 8 k += 8 }
+    while (l & 1) == 0 { l = l >> 1 k += 1 }
+    return k
+}
+# How many digits a number from 0 on has in twos
+fn digits(w, a) {
+    l = get8(w, a + 8)
+    k = 64
+    if l == 0 { l = get8(w, a) k = 0 }
+    while l != 0 { l = l >> 1 k += 1 }
+    return k
+}
+# The number from -2^(k-1) on that differs by a multiple of 2^k. k from 1 to 64
+fn round(w, d, a, k) {
+    l = get8(w, a)
+    if k < 64 { l = sar(l << 64 - k, 64 - k) }
+    set8(w, d, l)
+    set8(w, d + 8, sar(l, 63))
+}
+
+# ---- totals
+fn clear(w, t) {
+    n = get8(w, t + 16)
+    for i in 0 .. n {
+        x = w[t + 24 + i]
+        w[t + 280 + x] = 0
+        set8(w, t + 544 + x * 16, 0)
+        set8(w, t + 552 + x * 16, 0)
+    }
+    set8(w, t, 0) set8(w, t + 8, 0) set8(w, t + 16, 0)
+}
+fn copy_total(w, d, t) {
+    clear(w, d)
+    copy(w, d, t)
+    n = get8(w, t + 16)
+    set8(w, d + 16, n)
+    for i in 0 .. n {
+        x = w[t + 24 + i]
+        w[d + 24 + i] = x
+        w[d + 280 + x] = 1
+        copy(w, d + 544 + x * 16, t + 544 + x * 16)
+    }
+}
+# The place of the factor of a name
+fn factor(w, t, x) {
+    if w[t + 280 + x] == 0 {
+        n = get8(w, t + 16)
+        w[t + 280 + x] = 1
+        w[t + 24 + n] = x
+        set8(w, t + 16, n + 1)
+    }
+    return t + 544 + x * 16
+}
+# t += k * the sum s. k is the place of a number, not N9.
+fn add_sum(w, t, s, k) {
+    if not mul(w, N9, s + 16, k) { return 0 }
+    if not add(w, t, t, N9) { return 0 }
+    n = get8(w, s)
+    for i in 0 .. n {
+        f = factor(w, t, w[s + 8 + i])
+        if not mul(w, N9, s + 32 + i * 16, k) { return 0 }
+        if not add(w, f, f, N9) { return 0 }
+    }
+    return 1
+}
+fn add_name(w, t, x, k) {
+    f = factor(w, t, x)
+    return add(w, f, f, k)
+}
+fn times(w, t, k) {
+    if not mul(w, t, t, k) { return 0 }
+    n = get8(w, t + 16)
+    for i in 0 .. n {
+        f = t + 544 + w[t + 24 + i] * 16
+        if not mul(w, f, f, k) { return 0 }
+    }
+    return 1
+}
+fn load_sum(w, t, s) { clear(w, t) return add_sum(w, t, s, ONE) }
+# How many names have a factor that is not 0
+fn names_in(w, t) {
+    n = get8(w, t + 16)
+    c = 0
+    for i in 0 .. n { f = t + 544 + w[t + 24 + i] * 16 if not none(w, f) { c += 1 } }
+    return c
+}
+# As a sum, names rising. 0 if it is long.
+fn keep(w, s, t) {
+    n = get8(w, t + 16)
+    c = 0
+    for i in 0 .. n {
+        x = w[t + 24 + i]
+        f = t + 544 + x * 16
+        if none(w, f) { continue }
+        if c == 6 { return 0 }
+        j = c
+        while j > 0 { if w[s + 7 + j] < x { break } w[s + 8 + j] = w[s + 7 + j] j -= 1 }
+        w[s + 8 + j] = x
+        c += 1
+    }
+    set8(w, s, c)
+    copy(w, s + 16, t)
+    for i in 0 .. c { copy(w, s + 32 + i * 16, t + 544 + w[s + 8 + i] * 16) }
+    return 1
+}
+# The lower end (up = 0) or the upper one, as N0. 0 if there is none.
+fn end(w, t, up) {
+    copy(w, N0, t)
+    copy(w, N1, t)
+    if negative(w, N1) { minus(w, N1, N1) }
+    n = get8(w, t + 16)
+    for i in 0 .. n {
+        x = w[t + 24 + i]
+        f = t + 544 + x * 16
+        h = get8(w, f + 8)
+        if h == 0 { if get8(w, f) == 0 { continue } }
+        r = RANGE + x * 32
+        if (h < 0) != up { r += 16 }
+        if not mul(w, N2, f, r) { return 0 }
+        if not add(w, N0, N0, N2) { return 0 }
+        if negative(w, N2) { minus(w, N2, N2) }
+        if not add(w, N1, N1, N2) { return 0 }
+    }
+    return 1
+}
+fn shrink(w, t) {
+    n = get8(w, t + 16)
+    k = 128
+    for i in 0 .. n {
+        z = twos(w, t + 544 + w[t + 24 + i] * 16)
+        if z == 0 { return 0 }
+        if z < k { k = z }
+    }
+    if k == 128 { return 0 }
+    half(w, t, t, k)
+    for i in 0 .. n { f = t + 544 + w[t + 24 + i] * 16 half(w, f, f, k) }
+}
+fn reduce(w, t, k) {
+    round(w, t, t, k)
+    n = get8(w, t + 16)
+    for i in 0 .. n { f = t + 544 + w[t + 24 + i] * 16 round(w, f, f, k) }
+}
+fn same_sum(w, a, b) { n = get8(w, a) if n != get8(w, b) { return 0 } n = 32 + n * 16 return w[a : a + n] == w[b : b + n] }
+fn number_sum(w, s) { set8(w, s, 0) set8(w, s + 8, 0) }

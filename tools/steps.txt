@@ -1,0 +1,541 @@
+# Page 4 of the rules: what each step does to the state. Expressions wait in EX and EY.
+use state
+# set d = EX, k
+fn st_set(s, d, k) {
+    w = s[0]
+    if not value(s, EX, k) { return 0 }
+    if get8(w, RESULT) == 0 { return put_up_to(s, d, get8(w, RESULT + 8)) }
+    g = get8(w, RESULT + 8)
+    if g == k {
+        if k == 64 or k == 8 or k == 16 or k == 32 { return put_sum(s, d, RESULT + 32, k + 128) }
+        r = cut(s, RESULT + 32, k)
+        if r == 0 { return 0 }
+        if r == 1 { return put_sum(s, d, S13, 64) }
+        return put_up_to(s, d, all_ones(k))
+    }
+    if k == 32 or k == 64 { return put_sum(s, d, RESULT + 32, g) }
+    return put_up_to(s, d, all_ones(k))
+}
+fn st_merge(s, d, k) {
+    w = s[0]
+    if not value(s, EX, k) { return 0 }
+    a = reg(d)
+    known = 0
+    if get8(w, a) == 1 { known = get8(w, a + 8) == 64 and get8(w, a + 32) == 0 }
+    high = 0
+    if known { high = get8(w, a + 48) & (all_ones(k) ^ -1) }
+    if get8(w, RESULT) == 0 {
+        if known { return put_up_to(s, d, high + get8(w, RESULT + 8)) }
+        return put_up_to(s, d, -1)
+    }
+    g = get8(w, RESULT + 8)
+    if known and g == k {
+        load_sum(w, C, RESULT + 32)
+        if within(w, C, k) {
+            small(w, N1, high)
+            add(w, C, C, N1)
+            keep(w, S0, C)
+            return put_sum(s, d, S0, 64)
+        }
+    }
+    return put_sum(s, d, RESULT + 32, g)
+}
+fn st_some(s, d, m) { return put_up_to(s, d, m) }
+# sign d = EX, k (w)
+fn st_sign(s, d, k, g) {
+    w = s[0]
+    if not value(s, EX, k) { return 0 }
+    if not gave(w, k) { return put_up_to(s, d, all_ones(g)) }
+    paste(w, S0, w[RESULT + 32 : RESULT + 160])
+    r = exact(s, S0, k, 1)
+    if r == 0 { return 0 }
+    if r == 2 { return put_up_to(s, d, all_ones(g)) }
+    return put_sum(s, d, S10, g + 128)
+}
+fn holds_up_to(w, e) { r = just(w, e) if r < 0 { return 0 } return not holds_sum(w, r) }
+# shr and sar d = EX, k (w). g is w, and with 128 more it keeps the sign
+fn st_shift(s, d, k, g) {
+    w = s[0]
+    signed = g >> 7
+    g = g & 127
+    if signed { most = all_ones(g) } else { most = all_ones(g) >> k if holds_up_to(w, EX) { return put_up_to(s, d, size(w, EX, g) >> k) } }
+    if not value(s, EX, g) { return 0 }
+    if not gave(w, g) { return put_up_to(s, d, most) }
+    paste(w, S0, w[RESULT + 32 : RESULT + 160])
+    r = exact(s, S0, g, signed)
+    if r == 0 { return 0 }
+    if r == 1 {
+        paste(w, S0, w[S10 : S10 + 128])
+        r = cut(s, S0, k)
+        if r == 0 { return 0 }
+    }
+    if r == 2 { return put_up_to(s, d, most) }
+    if signed { return put_sum(s, d, S12, g + 128) }
+    return put_sum(s, d, S12, 64)
+}
+fn st_align(s, d, k, g) {
+    w = s[0]
+    if holds_up_to(w, EX) { return put_up_to(s, d, size(w, EX, g)) }
+    if not value(s, EX, g) { return 0 }
+    if not gave(w, g) { return put_up_to(s, d, all_ones(g)) }
+    paste(w, S0, w[RESULT + 32 : RESULT + 160])
+    r = 1
+    if g < 64 { r = exact(s, S0, g, 0) if r == 0 { return 0 } if r == 1 { paste(w, S0, w[S10 : S10 + 128]) } }
+    if r == 1 { r = cut(s, S0, k) if r == 0 { return 0 } }
+    if r == 2 { return put_up_to(s, d, all_ones(g)) }
+    gap(w, C, S0, S13)
+    if not keep(w, S1, C) { return put_up_to(s, d, all_ones(g)) }
+    return put_sum(s, d, S1, 64)
+}
+fn swap_x(w) { b = bytes(48) paste(b, 0, w[EX : EX + 48]) paste(w, EX, w[EY : EY + 48]) paste(w, EY, b) }
+fn width_of(m) { k = 0 while m != 0 { m = m >> 1 k += 1 } return k }
+# op 0 and, 1 or, 2 xor. d = EX, EY (w)
+fn st_bits(s, op, d, g) {
+    w = s[0]
+    if is_number(w, EX) and not is_number(w, EY) { swap_x(w) }
+    full = all_ones(g)
+    x = just(w, EX)
+    y = just(w, EY)
+    if x >= 0 and x == y or is_number(w, EX) and is_number(w, EY) and get8(w, EX) == get8(w, EY) {
+        if op == 2 { return st_number(s, d, 0) }
+        return st_set(s, d, g)
+    }
+    if is_number(w, EY) {
+        b = get8(w, EY) & full
+        if op == 0 {
+            if b == 0 { return st_number(s, d, 0) }
+            if b == full { return st_set(s, d, g) }
+            k = width_of(b)
+            if b == all_ones(k) { return st_set(s, d, k) }
+            k = width_of(full ^ b)
+            if b == (full ^ all_ones(k)) { return st_align(s, d, k, g) }
+            return put_up_to(s, d, lower64(b, size(w, EX, g)))
+        }
+        if b == 0 { return st_set(s, d, g) }
+        if b == full {
+            if op == 1 { return st_number(s, d, full) }
+            not_x(w, EX)
+            return st_set(s, d, g)
+        }
+        if x >= 0 { if holds_sum(w, x) {
+            r = 3
+            if op == 1 { r = or_number(s, d, b, g) } else { if b == all_ones(width_of(b)) { r = xor_ones(s, d, b, g) } }
+            if r < 3 { return r }
+        } }
+    }
+    m = size(w, EX, g)
+    n = size(w, EY, g)
+    if op > 0 { return put_up_to(s, d, all_ones(width_of(m | n))) }
+    m = lower64(m, n)
+    if x >= 0 and y >= 0 { if not holds_sum(w, x) and not holds_sum(w, y) { return put_up_to(s, d, m) } }
+    return st_and(s, d, m, g)
+}
+fn st_number(s, d, v) { w = s[0] number_sum(w, S0) plain(w, S0 + 16, v) return put_sum(s, d, S0, 64) }
+fn not_x(w, e) { set8(w, e, add64(get8(w, e) ^ -1, 0)) set8(w, e + 8, add64(get8(w, e + 8) ^ -1, 1)) set8(w, e + 24, add64(get8(w, e + 24) ^ -1, 1)) }
+fn or_number(s, d, b, g) {
+    w = s[0]
+    if not value(s, EX, g) { return 0 }
+    if not gave(w, g) { return 3 }
+    load_sum(w, C, RESULT + 32)
+    k = width_of(b)
+    z = C + 16
+    n = get8(w, z)
+    for i in 0 .. n { if twos(w, C + 544 + w[C + 24 + i] * 16) < k { return 3 } }
+    low = get8(w, C) & all_ones(k)
+    small(w, N1, (low | b) - low)
+    if k == 64 { small(w, N1, add64(low | b, add64(low ^ -1, 1))) }
+    add(w, C, C, N1)
+    keep(w, S0, C)
+    return put_sum(s, d, S0, g + 128)
+}
+fn xor_ones(s, d, b, g) {
+    w = s[0]
+    if not value(s, EX, g) { return 0 }
+    if not gave(w, g) { return 3 }
+    load_sum(w, C, RESULT + 32)
+    if not within(w, C, width_of(b)) { return 3 }
+    times(w, C, LESS)
+    plain(w, N1, b)
+    add(w, C, C, N1)
+    keep(w, S0, C)
+    return put_sum(s, d, S0, 64)
+}
+fn st_and(s, d, m, g) {
+    w = s[0]
+    if not value(s, EX, g) { return 0 }
+    a = gave(w, g)
+    paste(w, S0, w[RESULT + 32 : RESULT + 160])
+    if not value(s, EY, g) { return 0 }
+    b = gave(w, g)
+    paste(w, S1, w[RESULT + 32 : RESULT + 160])
+    plain(w, N1, m)
+    v = new_name(s, ZERO, N1)
+    if v < 0 { return 0 }
+    name_sum(w, S2, v)
+    for i in 0 .. 2 {
+        if i { a = b }
+        if not a { continue }
+        r = exact(s, S0 + i * 128, g, 0)
+        if r == 0 { return 0 }
+        if r == 1 { if not note_gap(s, S10, S2, ZERO) { return 0 } }
+    }
+    return put_sum(s, d, S2, 64)
+}
+# d = EX * EY (w)
+fn st_mul(s, d, g) {
+    w = s[0]
+    if is_number(w, EX) { swap_x(w) }
+    if is_number(w, EY) {
+        k = get8(w, EY)
+        for i in 0 .. 3 { a = EX + i * 8 if i == 2 { a = EX + 24 } set8(w, a, mul64(get8(w, a), k)) }
+        return st_set(s, d, g)
+    }
+    if holds_sum(w, just(w, EX)) and holds_sum(w, just(w, EY)) {
+        if not value(s, EX, g) { return 0 }
+        a = gave(w, g)
+        paste(w, S0, w[RESULT + 32 : RESULT + 160])
+        if not value(s, EY, g) { return 0 }
+        if a and gave(w, g) {
+            n = get8(w, PRODUCTS)
+            for i in 0 .. n {
+                p = PRODUCT + i * 384
+                if same_word(w, S0, p, g) and same_word(w, RESULT + 32, p + 128, g) or same_word(w, S0, p + 128, g) and same_word(w, RESULT + 32, p, g) { return put_sum(s, d, p + 256, g + 128) }
+            }
+        }
+    }
+    a = size(w, EX, g)
+    b = size(w, EY, g)
+    m = mul64(a, b)
+    full = all_ones(g)
+    if high64(a, b) != 0 or below64(full, m) { m = full }
+    return put_up_to(s, d, m)
+}
+# a, reduced to k bits, is b reduced to k bits
+fn same_word(w, a, b, k) { gap(w, C, a, b) reduce(w, C, k) return none(w, C) and names_in(w, C) == 0 }
+fn st_under(s, d, g) { w = s[0] return put_up_to(s, d, lower64(size(w, EX, g), size(w, EY, g))) }
+# The number at EX or EY as an exact one without a sign, as S0 or S1
+fn number_of(s, e, to, g) {
+    if not value(s, e, g) { return 0 }
+    w = s[0]
+    if not gave(w, g) { return no(s, 40) }
+    paste(w, to, w[RESULT + 32 : RESULT + 160])
+    r = exact(s, to, g, 0)
+    if r == 0 { return 0 }
+    if r == 2 { return no(s, 40) }
+    paste(w, to, w[S10 : S10 + 128])
+    return 1
+}
+fn upper(w, x, g) {
+    load_sum(w, C, x)
+    m = all_ones(g)
+    if end(w, C, 1) { if get8(w, N0 + 8) == 0 { return lower64(get8(w, N0), m) } }
+    return m
+}
+# d, e = EX / EY (w). how: w, and 128 more if dividing by 0 stops
+fn st_divide(s, d, e, how) {
+    w = s[0]
+    g = how & 127
+    if not number_of(s, EX, S0, g) { return 0 }
+    if not number_of(s, EY, S1, g) { return 0 }
+    load_sum(w, C, S1)
+    low = 0
+    if end(w, C, 0) { if not negative(w, N0) { low = get8(w, N0) } }
+    number_sum(w, S2)
+    ask_it = 1
+    if how < 128 {
+        if low != 0 { ask_it = 0 } else {
+            want(s, 6)
+            r = byte(s)
+            if r < 0 { return 0 }
+            if r > 1 { return no(s, 24) }
+            if r == 0 { if not put_up_to(s, d, size(w, EX, g)) { return 0 } return put_up_to(s, e, -1) }
+        }
+    }
+    if ask_it { small(w, S2 + 16, 0) if not show_gap(s, S1, S2, LESS) { return 0 } }
+    if low == 0 { low = 1 }
+    hx = upper(w, S0, g)
+    hy = upper(w, S1, g)
+    plain(w, N1, divide64(hx, low))
+    q = new_name(s, ZERO, N1)
+    if q < 0 { return 0 }
+    plain(w, N1, lower64(hx, add64(hy, -1)))
+    r = new_name(s, ZERO, N1)
+    if r < 0 { return 0 }
+    name_sum(w, S2, q)
+    name_sum(w, S3, r)
+    if get8(w, S1) == 0 {
+        minus(w, N8, S1 + 16)
+        load_sum(w, C, S0)
+        add_sum(w, C, S2, N8)
+        add_sum(w, C, S3, LESS)
+        copy_total(w, A, C)
+        if not note(s, A) { return 0 }
+        copy_total(w, A, C)
+        times(w, A, LESS)
+        if not note(s, A) { return 0 }
+    } else {
+        if not note_gap(s, S0, S2, ZERO) { return 0 }
+        if not note_gap(s, S0, S3, ZERO) { return 0 }
+        if not note_gap(s, S1, S3, LESS) { return 0 }
+    }
+    gap(w, C, S0, S3)
+    n = get8(w, PRODUCTS)
+    if keep(w, S4, C) {
+        if n >= 32 { return no(s, 25) }
+        p = PRODUCT + n * 384
+        paste(w, p, w[S2 : S2 + 128])
+        paste(w, p + 128, w[S1 : S1 + 128])
+        paste(w, p + 256, w[S4 : S4 + 128])
+        set8(w, PRODUCTS, n + 1)
+    }
+    if not put_sum(s, d, S2, 64) { return 0 }
+    return put_sum(s, e, S3, 64)
+}
+# a / b, both counted from 0 to 2^64 - 1
+fn divide64(a, b) {
+    if a >= 0 and b > 0 { return a / b }
+    if b < 0 { return not below64(a, b) }
+    q = (a >> 1) / b << 1
+    r = add64(a, add64(mul64(q, b) ^ -1, 1))
+    if not below64(r, b) { q += 1 }
+    return q
+}
+fn st_zero(s, g) {
+    if not value(s, EX, g) { return 0 }
+    w = s[0]
+    if gave(w, g) { if get8(w, RESULT + 32) == 0 and none(w, RESULT + 48) { return 1 } }
+    return no(s, 41)
+}
+# what: 0 ones, 1 first, 2 top, 3 zeros, 4 turn. d = EX (w)
+fn st_count(s, what, d, g) {
+    w = s[0]
+    if what == 0 { return put_up_to(s, d, width_of(size(w, EX, g))) }
+    sure = 0
+    x = just(w, EX)
+    if x >= 0 { if holds_sum(w, x) {
+        if not value(s, EX, g) { return 0 }
+        if gave(w, g) { load_sum(w, C, RESULT + 32) if within(w, C, g) { sure = not none(w, N3) } }
+    } }
+    if what == 1 { if sure { return put_up_to(s, d, digits(w, N4) - 1) } return put_up_to(s, d, -1) }
+    if what == 2 { if sure { return put_up_to(s, d, g - 1) } return put_up_to(s, d, -1) }
+    if what == 3 { if sure { g -= digits(w, N3) } return put_up_to(s, d, g) }
+    if not sure { return put_up_to(s, d, all_ones(g)) }
+    ones(w, N1, g)
+    v = new_name(s, ONE, N1)
+    if v < 0 { return 0 }
+    name_sum(w, S0, v)
+    return put_sum(s, d, S0, 64)
+}
+# d = c ? EX : EY (w)
+fn st_pick(s, d, c, g) {
+    w = s[0]
+    x = just(w, EX)
+    y = just(w, EY)
+    full = all_ones(g)
+    if x >= 0 and y >= 0 { if not holds_sum(w, x) and not holds_sum(w, y) {
+        m = size(w, EX, g)
+        n = size(w, EY, g)
+        if below64(m, n) { m = n }
+        return put_up_to(s, d, m)
+    } }
+    if not value(s, EX, g) { return 0 }
+    x = gave(w, g)
+    paste(w, S0, w[RESULT + 32 : RESULT + 160])
+    if not value(s, EY, g) { return 0 }
+    if not x or not gave(w, g) { return put_up_to(s, d, full) }
+    paste(w, S1, w[RESULT + 32 : RESULT + 160])
+    if same_sum(w, S0, S1) { return put_sum(s, d, S0, g + 128) }
+    for i in 0 .. 2 {
+        load_sum(w, C, S0 + i * 128)
+        if not end(w, C, 0) { return put_up_to(s, d, full) }
+        if i { if less(w, N0, S2) { copy(w, S2, N0) } } else { copy(w, S2, N0) }
+        if not end(w, C, 1) { return put_up_to(s, d, full) }
+        if i { if less(w, S2 + 16, N0) { copy(w, S2 + 16, N0) } } else { copy(w, S2 + 16, N0) }
+    }
+    paste(w, S3, w[S2 : S2 + 32])
+    paste(w, S4, w[S0 : S0 + 128])
+    paste(w, S5, w[S1 : S1 + 128])
+    r = ask(s, c)
+    if r == 0 { return 0 }
+    v = new_name(s, S3, S3 + 16)
+    if v < 0 { return 0 }
+    set8(w, LONG, c * 256 + v)
+    if not chosen(s, c, v, r) { return 0 }
+    name_sum(w, S2, v)
+    n = get8(w, CHOICES)
+    if n < 4 and get8(w, FLAGS) == 1 {
+        a = CHOICE + n * 400
+        set8(w, a, c)
+        paste(w, a + 16, w[S2 : S2 + 128])
+        paste(w, a + 144, w[S4 : S4 + 128])
+        paste(w, a + 272, w[S5 : S5 + 128])
+        set8(w, CHOICES, n + 1)
+    }
+    return put_sum(s, d, S2, g + 128)
+}
+# 4.5, steps 6 to 9. X is S4 and Y is S5
+fn chosen(s, c, v, sure) {
+    w = s[0]
+    want(s, 7)
+    n = byte(s)
+    if n < 0 { return 0 }
+    if n > 8 { return no(s, 26) }
+    at = get8(w, POS)
+    for i in 0 .. n { if not read_sum(s, S0, get8(w, NAMES)) { return 0 } }
+    for k in 0 .. 2 {
+        save(s)
+        if sure == 1 { if k { r = learn(s, opposite(c)) } else { r = learn(s, c) } if not r { return 0 } }
+        for i in 0 .. n {
+            if not again(s, at, i) { return 0 }
+            # x in place of v
+            load_sum(w, A, S0)
+            f = factor(w, A, v)
+            copy(w, N8, f)
+            copy(w, f, ZERO)
+            if not add_sum(w, A, S4 + k * 128, N8) { return no(s, 17) }
+            if not show(s) { return 0 }
+        }
+        restore(s)
+    }
+    for i in 0 .. n { if not again(s, at, i) { return 0 } load_sum(w, A, S0) if not note(s, A) { return 0 } }
+    return 1
+}
+# The sum with the number i of those that begin at `at`, as S0
+fn again(s, at, i) {
+    w = s[0]
+    p = get8(w, POS)
+    set8(w, POS, at)
+    loop { if not read_sum(s, S0, 256) { return 0 } if i == 0 { break } i -= 1 }
+    set8(w, POS, p)
+    return 1
+}
+# load d = [EX], n. sign: 0 zeros, 32, 64
+fn st_load(s, d, n, sign) {
+    w = s[0]
+    z = 1
+    if sign > 255 { z = n sign = sign & 255 }       # 256 more: aligned
+    r = reach(s, n, 0, z)
+    if r == 0 { return 0 }
+    most = all_ones(n * 8)
+    if r == 1 {
+        if sign == 0 {
+            k = get8(w, SLOTS)
+            f = get8(w, OFFSET)
+            for i in 0 .. k { a = SLOT + i * 176 if get8(w, a + 160) == f and get8(w, a + 168) == n { paste(w, reg(d), w[a : a + 160]) return wrote(s, d) } }
+        }
+    } else {
+        b = get8(w, BASE) - 7 - 6 * get8(w, ARM)
+        if get8(w, MODE) == 32 {
+            if n != 8 or sign != 0 or names_in(w, D) != 0 or get8(w, D) & 7 != 0 { return no(s, 35) }
+            a = reg(d)
+            set8(w, a, 2)
+            set8(w, a + 8, get8(w, D) / 8)
+            set8(w, a + 16, b)
+            return wrote(s, d)
+        }
+        if sign == 0 and get8(w, BASE) > 0 {
+            if b >= get8(w, INPUTS) {
+                f = s[1]
+                a = get8(w, HEAD) + get8(w, USED + (b - get8(w, INPUTS)) * 8) * 24
+                if n == get4(f, a + 16) { if multiple(w, D, n) { return put_up_to(s, d, get8(f, a + 8)) } }
+            } else {
+                a = OWN + b * 288
+                if get8(w, a + 24) and n == get8(w, a + 8) { if multiple(w, D, n) {
+                    ones(w, N1, n * 8)
+                    v = new_name(s, ZERO, N1)
+                    if v < 0 { return 0 }
+                    name_sum(w, S0, v)
+                    if not note_gap(s, a + 160, S0, LESS) { return 0 }
+                    return put_sum(s, d, S0, 64)
+                } }
+            }
+        }
+    }
+    if sign == 0 { return put_up_to(s, d, most) }
+    power(w, N1, n * 8 - 1)
+    add(w, N2, N1, LESS)
+    minus(w, N1, N1)
+    v = new_name(s, N1, N2)
+    if v < 0 { return 0 }
+    name_sum(w, S0, v)
+    return put_sum(s, d, S0, sign + 128)
+}
+# store [EX], n = EY
+fn st_store(s, n, z) {
+    w = s[0]
+    r = reach(s, n, 1, z)
+    if r == 0 { return 0 }
+    if r == 1 {
+        f = get8(w, OFFSET)
+        forget(w, f, n)
+        if n < 4 { return 1 }
+        x = just(w, EY)
+        if n == 8 {
+            if is_number(w, EY) { if not value(s, EY, 64) { return 0 } x = RESULT } else {
+                if x < 0 { return 1 }
+                x = reg(x)
+                if get8(w, x) == 2 { return 1 }
+            }
+        } else {
+            if not value(s, EY, 32) { return 0 }
+            x = RESULT
+            if get8(w, x) == 1 { if get8(w, x + 8) != 32 { return 1 } paste(w, S0, w[x + 32 : x + 160]) hold(w, x, S0, 160) }
+        }
+        k = get8(w, SLOTS)
+        if k >= 32 { return no(s, 27) }
+        a = SLOT + k * 176
+        paste(w, a, w[x : x + 160])
+        set8(w, a + 160, f)
+        set8(w, a + 168, n)
+        set8(w, SLOTS, k + 1)
+        return 1
+    }
+    if promised(w) {
+        a = OWN + (get8(w, BASE) - 7 - 6 * get8(w, ARM)) * 288
+        if n != get8(w, a + 8) or not multiple(w, D, n) { return no(s, 36) }
+        if not number_of(s, EY, S0, n * 8) { return 0 }
+        return show_gap(s, a + 160, S0, LESS)
+    }
+    return 1
+}
+# Has the memory that was reached a promise?
+fn promised(w) {
+    b = get8(w, BASE) - 7 - 6 * get8(w, ARM)
+    if get8(w, BASE) == 0 or b >= get8(w, INPUTS) { return 0 }
+    return get8(w, OWN + b * 288 + 24)
+}
+# touch [EX], n. write or not
+fn st_touch(s, n, write, z) {
+    r = reach(s, n, write, z)
+    if r == 0 { return 0 }
+    w = s[0]
+    if r == 1 { if write { forget(w, get8(w, OFFSET), n) } return 1 }
+    if get8(w, MODE) == 18 or get8(w, MODE) == 32 { return no(s, 32) }
+    if write { if promised(w) { return no(s, 36) } }
+    return 1
+}
+fn st_shared(s, n) { w = s[0] set8(w, MARKS, get8(w, MARKS) | 2) return reach(s, n, 2, n) }
+fn st_compare(s, g) {
+    w = s[0]
+    flags_none(s)
+    if not value(s, EX, g) { return 0 }
+    a = gave(w, g)
+    paste(w, FLAGS + 64, w[RESULT + 32 : RESULT + 160])
+    if not value(s, EY, g) { return 0 }
+    if not a or not gave(w, g) { return 1 }
+    paste(w, FLAGS + 192, w[RESULT + 32 : RESULT + 160])
+    set8(w, FLAGS, 1)
+    set8(w, FLAGS + 8, g)
+    set8(w, FLAGS + 16, 1)
+    set8(w, FLAGS + 32, 0)
+    return 1
+}
+fn st_result(s, d, g, full) {
+    w = s[0]
+    flags_none(s)
+    set8(w, FLAGS, 2)
+    set8(w, FLAGS + 8, g)
+    set8(w, FLAGS + 16, full)
+    set8(w, FLAGS + 24, d)
+    return 1
+}

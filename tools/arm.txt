@@ -1,0 +1,456 @@
+# Page 6 of the rules, ARM64: from the 32 bits of an instruction to steps.
+use walk
+const AI = 163840 const AW = 163848 const AX = 163856   # the instruction, its width, an expression kept for a while
+data ACC = 00 01 03 02 0a 0b 0c 0c 05 04 07 06 09 08
+
+fn field(w, low, n) { return get8(w, AI) >> low & (1 << n) - 1 }
+fn field_s(w, low, n) { v = field(w, low, n) return v - (v >> n - 1 << n) }
+fn arm_instruction(s, at) {
+    w = s[0]
+    b = s[1]
+    t = s[2]
+    if at + 4 > get8(w, NEXT) { return no(s, 81) }
+    i = get4(b, get8(w, CODE) + at)
+    set8(w, AI, i)
+    q = get4(t, 8) + (i >> 21 & 255) * 2
+    n = get2(t, q + 2)
+    q = get2(t, q)
+    r = get4(t, 12) + q * 12
+    while q < n { if (i ^ get4(t, r)) & get4(t, r + 4) == 0 { break } q += 1 r += 12 }
+    if q == n { return no(s, 80) }
+    g = 32 << (i >> 31)
+    set8(w, AW, g)
+    if not arm_fits(w, t[r + 10], i) { return no(s, 80) }
+    if t[r + 11] { set8(w, NEEDS, get8(w, NEEDS) | t[r + 11]) }
+    if not arm_steps(s, at, t[r + 9]) { return no(s, 80) }
+    return at + 4
+}
+fn arm_fits(w, c, i) {
+    if c == 0 { return 1 }
+    size_ = i >> 30
+    two = i >> 22 & 3
+    if c == 1 { return two != 3 }
+    if c == 2 { return i >> 8 & 3 != 0 }
+    if c == 3 { return (i >> 10 & 3 == 3) == (i >> 31) }
+    if c == 4 { return i >> 31 or i >> 10 & 3 != 3 }
+    if c == 5 { return size_ != 3 }
+    if c == 6 { return i >> 23 & 3 != 0 }
+    if c == 7 { return size_ < 2 or two != 3 }
+    if c == 8 { return i >> 23 & 1 == 0 or size_ == 0 }
+    return i >> 10 & 3 != 3 or size_ & 1
+}
+# A register as something read. sp: 31 is the stack pointer
+fn arm_x(w, e, r, sp) { if r == 31 and not sp { number_x(w, e, 0) } else { register_x(w, e, r) } }
+# A register as something written, or -1
+fn arm_d(r) { if r == 18 { return -1 } if r == 31 { return UU } return r }
+fn keep_x(w) { paste(w, AX, w[EX : EX + 48]) }
+# EX = k * that
+fn times_x(w, k) { for i in 0 .. 3 { a = EX + i * 8 if i == 2 { a = EX + 24 } set8(w, a, mul64(get8(w, a), k)) } }
+# EX + k * the expression kept
+fn add_kept(w, k) {
+    set8(w, EX, add64(get8(w, EX), mul64(k, get8(w, AX))))
+    if get8(w, AX + 40) { more_x(w, EX, mul64(k, get8(w, AX + 8)), get8(w, AX + 16)) }
+}
+# Address: n or sp, plus i
+fn arm_at(w, i) { register_x(w, EX, field(w, 5, 5)) set8(w, EX, i) }
+fn arm_logic_number(w, i) {
+    g = get8(w, AW)
+    s = i >> 10 & 63
+    r = i >> 16 & 63
+    n = i >> 22 & 1
+    e = width_of(n << 6 | 63 - s) - 1
+    if e < 1 or g == 32 and n { return 0 }
+    z = 1 << e
+    s = s & z - 1
+    r = r & z - 1
+    if s == z - 1 { return 0 }
+    v = add64(1 << s + 1, -1)
+    if s == 63 { v = -1 }
+    if r { v = (v >> r | v << z - r) & all_ones(z) }
+    while z < 64 { v = v | v << z z = z * 2 }
+    return v & all_ones(g)
+}
+# m moved, as EX: 0 refused
+fn arm_moved(s) {
+    w = s[0]
+    g = get8(w, AW)
+    k = field(w, 10, 6)
+    how = field(w, 22, 2)
+    if k >= g { return 0 }
+    arm_x(w, EX, field(w, 16, 5), 0)
+    if k == 0 { return 1 }
+    if how == 0 { times_x(w, 1 << k) return 1 }
+    if how == 3 { if not st_some(s, UU, all_ones(g)) { return 0 } } else { if not st_shift(s, UU, k, g + 128 * (how == 2)) { return 0 } }
+    register_x(w, EX, UU)
+    return 1
+}
+# m widened, times 2^k, as EX
+fn arm_widened(s, k) {
+    w = s[0]
+    how = field(w, 13, 3)
+    arm_x(w, EX, field(w, 16, 5), 0)
+    if how & 3 != 3 {
+        if how < 4 { if not st_set(s, UU, 8 << how) { return 0 } } else { if not st_sign(s, UU, 8 << how - 4, 64) { return 0 } }
+        register_x(w, EX, UU)
+    }
+    times_x(w, 1 << k)
+    return 1
+}
+# n + or - what is kept. form: 0 number, 1 moved, 2 widened
+fn arm_add(s, form) {
+    w = s[0]
+    g = get8(w, AW)
+    minus_ = field(w, 30, 1)
+    flags = field(w, 29, 1)
+    n = field(w, 5, 5)
+    d = field(w, 0, 5)
+    if form == 0 { number_x(w, EX, field(w, 10, 12) << 12 * field(w, 22, 1)) }
+    if form == 1 { if not arm_moved(s) { return 0 } }
+    if form == 2 { if field(w, 10, 3) > 4 { return 0 } if not arm_widened(s, field(w, 10, 3)) { return 0 } }
+    keep_x(w)
+    if flags and (minus_ or form == 0) {
+        paste(w, EY, w[AX : AX + 48])
+        if not minus_ { if get8(w, AX) == 0 { return 0 } set8(w, EY, -get8(w, AX)) }
+        arm_x(w, EX, n, form != 1)
+        if not st_compare(s, g) { return 0 }
+    }
+    to = arm_d(d)
+    if d == 31 and not flags and form != 1 { if g == 32 { return 0 } to = 31 }
+    if to < 0 { return 0 }
+    arm_x(w, EX, n, form != 1)
+    add_kept(w, 1 - 2 * minus_)
+    if not st_set(s, to, g) { return 0 }
+    if flags and not minus_ and form > 0 { return st_result(s, to, g, 0) }
+    return 1
+}
+fn arm_logic(s, form) {
+    w = s[0]
+    g = get8(w, AW)
+    op = field(w, 29, 2)
+    n = field(w, 5, 5)
+    d = field(w, 0, 5)
+    to = arm_d(d)
+    if form == 0 {
+        b = arm_logic_number(w, get8(w, AI))
+        if b == 0 { return 0 }
+        number_x(w, EX, b)
+        if d == 31 and op != 3 { if g == 32 { return 0 } to = 31 }
+    } else {
+        if not arm_moved(s) { return 0 }
+        if field(w, 21, 1) { not_x(w, EX) }
+        if op == 0 or op == 3 or n != 31 { if not is_number(w, EX) and just(w, EX) < 0 { if not st_set(s, TT, g) { return 0 } register_x(w, EX, TT) } }
+    }
+    if to < 0 { return 0 }
+    if n == 31 and (op == 1 or op == 2) { return st_set(s, to, g) }
+    paste(w, EY, w[EX : EX + 48])
+    arm_x(w, EX, n, 0)
+    if not st_bits(s, op % 3, to, g) { return 0 }
+    if op == 3 { return st_result(s, to, g, 1) }
+    return 1
+}
+fn arm_move(s) {
+    w = s[0]
+    g = get8(w, AW)
+    v = field(w, 5, 16)
+    k = field(w, 21, 2) * 16
+    op = field(w, 29, 2)
+    d = arm_d(field(w, 0, 5))
+    if d < 0 or k >= g or op == 1 { return 0 }
+    v = v << k
+    if op == 0 { v = v ^ -1 }
+    if op == 3 {
+        arm_x(w, EX, field(w, 0, 5), 0)
+        if not st_set(s, UU, 64) { return 0 }
+        a = reg(UU)
+        if get8(w, a) != 1 or get8(w, a + 8) != 64 or get8(w, a + 32) != 0 { return st_some(s, d, all_ones(g)) }
+        v = v | get8(w, a + 48) & (0xffff << k ^ -1)
+    }
+    number_x(w, EX, v)
+    return st_set(s, d, g)
+}
+fn arm_field(s) {
+    w = s[0]
+    g = get8(w, AW)
+    r = field(w, 16, 6)
+    k = field(w, 10, 6)
+    op = field(w, 29, 2)
+    d = arm_d(field(w, 0, 5))
+    if d < 0 or r >= g or k >= g or op == 3 or field(w, 22, 1) != field(w, 31, 1) { return 0 }
+    if op == 1 { return st_some(s, d, all_ones(g)) }
+    arm_x(w, EX, field(w, 5, 5), 0)
+    if k == g - 1 {
+        if r == 0 { return st_set(s, d, g) }
+        return st_shift(s, d, r, g + 128 * (op == 0))
+    }
+    if op == 2 {
+        if k + 1 == r { times_x(w, 1 << g - r) return st_set(s, d, g) }
+        if not st_set(s, UU, k + 1) { return 0 }
+        register_x(w, EX, UU)
+        if k < r { times_x(w, 1 << g - r) return st_set(s, d, g) }
+        if r == 0 { return st_set(s, d, 64) }
+        return st_shift(s, d, r, 64)
+    }
+    if not st_sign(s, UU, k + 1, 64) { return 0 }
+    register_x(w, EX, UU)
+    if k < r { times_x(w, 1 << g - r) return st_set(s, d, g) }
+    if r { if not st_shift(s, UU, r, 64 + 128) { return 0 } register_x(w, EX, UU) }
+    return st_set(s, d, g)
+}
+fn arm_select(s) {
+    w = s[0]
+    c = field(w, 12, 4)
+    d = arm_d(field(w, 0, 5))
+    if d < 0 or c > 13 { return 0 }
+    how = field(w, 30, 1) * 2 + field(w, 10, 1)
+    arm_x(w, EX, field(w, 16, 5), 0)
+    if how == 1 { set8(w, EX, 1) }
+    if how == 2 { not_x(w, EX) }
+    if how == 3 { times_x(w, -1) }
+    paste(w, EY, w[EX : EX + 48])
+    arm_x(w, EX, field(w, 5, 5), 0)
+    return st_pick(s, d, ACC[c], get8(w, AW))
+}
+# a + or - n * m, the numbers in EX and EY
+fn arm_mul_add(s, g) {
+    w = s[0]
+    d = arm_d(field(w, 0, 5))
+    a = field(w, 10, 5)
+    if d < 0 { return 0 }
+    if a == 31 and field(w, 15, 1) == 0 { return st_mul(s, d, g) }
+    if not st_mul(s, UU, g) { return 0 }
+    arm_x(w, EX, a, 0)
+    more_x(w, EX, 1 - 2 * field(w, 15, 1), UU)
+    return st_set(s, d, g)
+}
+fn arm_mul_long(s) {
+    w = s[0]
+    for i in 0 .. 2 {
+        arm_x(w, EX, field(w, 5 + 11 * i, 5), 0)
+        if field(w, 23, 1) { r = st_set(s, TT + i, 32) } else { r = st_sign(s, TT + i, 32, 64) }
+        if not r { return 0 }
+    }
+    register_x(w, EX, TT)
+    register_x(w, EY, UU)
+    return arm_mul_add(s, 64)
+}
+fn arm_test_bit(s, at) {
+    w = s[0]
+    k = field(w, 31, 1) << 5 | field(w, 19, 5)
+    set_ = field(w, 24, 1)
+    arm_x(w, EX, field(w, 0, 5), 0)
+    c = set_
+    if k == 31 or k == 63 { c = 7 - set_ g = k + 1 } else {
+        g = 64
+        if not st_set(s, UU, k + 1) { return 0 }
+        register_x(w, EX, UU)
+        if k { if not st_shift(s, UU, k, 64) { return 0 } register_x(w, EX, UU) }
+    }
+    number_x(w, EY, 0)
+    if not st_compare(s, g) { return 0 }
+    if not st_jump(s, c, at + 4 * field_s(w, 5, 14)) { return 0 }
+    return flags_none(s)
+}
+fn arm_steps(s, at, m) {
+    w = s[0]
+    g = get8(w, AW)
+    d = arm_d(field(w, 0, 5))
+    if m == 1 { return arm_add(s, 0) }
+    if m == 2 { return arm_add(s, 1) }
+    if m == 3 { return arm_add(s, 2) }
+    if m == 4 { return arm_logic(s, 0) }
+    if m == 5 { return arm_logic(s, 1) }
+    if m == 6 { return arm_move(s) }
+    if m == 7 { return arm_field(s) }
+    if m == 9 { return arm_select(s) }
+    if m == 20 { return arm_mul_long(s) }
+    if m == 22 { return st_go(s, at + 4 * field_s(w, 0, 26)) }
+    if m == 23 { return st_call(s, at + 4 * field_s(w, 0, 26)) }
+    if m == 24 { d = field(w, 5, 5) if d == 31 { return 0 } return st_call_door(s, d) }
+    if m == 25 { return st_return(s) }
+    if m == 26 { d = field(w, 0, 4) if d > 13 { return 0 } return st_jump(s, ACC[d], at + 4 * field_s(w, 5, 19)) }
+    if m == 27 {
+        arm_x(w, EX, field(w, 0, 5), 0)
+        number_x(w, EY, 0)
+        if not st_compare(s, g) { return 0 }
+        if not st_jump(s, field(w, 24, 1), at + 4 * field_s(w, 5, 19)) { return 0 }
+        return flags_none(s)
+    }
+    if m == 28 { return arm_test_bit(s, at) }
+    if m == 29 { return flags_none(s) }
+    if m == 30 { return 1 }
+    if m > 30 { return arm_memory(s, at, m) }
+    if d < 0 { return 0 }
+    return arm_plain(s, at, m, d)
+}
+# What only writes d
+fn arm_plain(s, at, m, d) {
+    w = s[0]
+    g = get8(w, AW)
+    if m == 0 { if not data_place(s, at + (field_s(w, 5, 19) * 4 | field(w, 29, 2))) { return 0 } return st_set(s, d, 64) }
+    if m == 8 { if not st_some(s, d, all_ones(g)) { return 0 } if field(w, 29, 1) { return flags_none(s) } return 1 }
+    if m > 11 and m < 17 {
+        if m > 12 { g = 8 << m - 13 }
+        return st_some(s, d, all_ones(g))
+    }
+    arm_x(w, EX, field(w, 5, 5), 0)
+    if m == 17 { return st_count(s, 4, d, g) }
+    if m == 18 { return st_count(s, 3, d, g) }
+    arm_x(w, EY, field(w, 16, 5), 0)
+    if m == 10 {
+        if field(w, 10, 1) { return st_some(s, d, all_ones(g)) }
+        if not st_divide(s, TT, UU, g) { return 0 }
+        register_x(w, EX, TT)
+        return st_set(s, d, 64)
+    }
+    if m == 11 { paste(w, EY, w[EX : EX + 48]) return st_under(s, d, g) }
+    if m == 19 { return arm_mul_add(s, g) }
+    if m == 21 { return st_under(s, d, 64) }
+    return 0
+}
+# ---- memory
+# A vector register that is written
+fn arm_vector(r) { r = r & 31 return r < 8 or r > 15 }
+fn arm_back(s, i) {
+    w = s[0]
+    n = field(w, 5, 5)
+    if n == 18 { return 0 }
+    if i == 0 { return 1 }
+    register_x(w, EX, n)
+    set8(w, EX, i)
+    return st_set(s, n, 64)
+}
+fn arm_memory(s, at, m) {
+    w = s[0]
+    if m < 38 and m != 31 and m != 37 { return arm_single(s, m) }
+    if m == 37 { return arm_pair(s) }
+    if m == 31 { return arm_literal(s, at) }
+    if m == 46 { return arm_vector(field(w, 0, 5)) }
+    if m == 44 or m == 45 { return arm_many(s, m) }
+    n = 1 << field(w, 30, 2)
+    arm_at(w, 0)
+    d = arm_d(field(w, 0, 5))
+    if m == 40 { if d < 0 { return 0 } return st_load(s, d, n, 256) }
+    if m == 41 { arm_x(w, EY, field(w, 0, 5), 0) return st_store(s, n, n) }
+    if not st_shared(s, n) { return 0 }
+    if m == 39 or m == 43 {
+        r = field(w, 16, 5)
+        if m == 39 { if r != 31 and (r == field(w, 0, 5) or r == field(w, 5, 5)) { return 0 } n = 0 }
+        d = arm_d(r)
+        if d < 0 { return 0 }
+        if n == 0 { return st_some(s, d, 1) }
+        return st_some(s, d, all_ones(n * 8))
+    }
+    if d < 0 { return 0 }
+    return st_some(s, d, all_ones(n * 8))
+}
+fn arm_literal(s, at) {
+    w = s[0]
+    if not data_place(s, at + 4 * field_s(w, 5, 19)) { return 0 }
+    k = field(w, 30, 2)
+    if field(w, 26, 1) { if not arm_vector(field(w, 0, 5)) { return 0 } return st_touch(s, 4 << k, 0, 1) }
+    d = arm_d(field(w, 0, 5))
+    if d < 0 { return 0 }
+    return st_load(s, d, 4 << (k == 1), 64 * (k == 2))
+}
+fn arm_single(s, m) {
+    w = s[0]
+    v = field(w, 26, 1)
+    k = field(w, 30, 2)
+    o = field(w, 22, 2)
+    n = 1 << k
+    if v and o > 1 { n = 16 }
+    hint = not v and k == 3 and o == 2
+    moves = m == 35 or m == 36
+    r = field(w, 5, 5)
+    if moves { if hint or r == 18 or not v and r != 31 and r == field(w, 0, 5) { return 0 } }
+    if hint { if m == 34 { return arm_widened(s, 0) } return 1 }
+    if m == 34 {
+        k = 0
+        if field(w, 12, 1) { k = width_of(n) - 1 }
+        if not arm_widened(s, k) { return 0 }
+        keep_x(w)
+        arm_at(w, 0)
+        add_kept(w, 1)
+        return arm_access(s, n, o, v)
+    }
+    i = field_s(w, 12, 9)
+    if m == 36 { if not arm_back(s, i) { return 0 } }
+    if moves { arm_at(w, 0) } else { if m == 32 { i = field(w, 10, 12) * n } arm_at(w, i) }
+    if not arm_access(s, n, o, v) { return 0 }
+    if m == 35 { return arm_back(s, i) }
+    return 1
+}
+fn arm_access(s, n, o, v) {
+    w = s[0]
+    d = field(w, 0, 5)
+    if v { if o & 1 and not arm_vector(d) { return 0 } return st_touch(s, n, 1 - (o & 1), 1) }
+    if o == 0 { arm_x(w, EY, d, 0) return st_store(s, n, 1) }
+    d = arm_d(d)
+    if d < 0 { return 0 }
+    k = 0
+    if o == 2 { k = 64 }
+    if o == 3 { k = 32 }
+    return st_load(s, d, n, k)
+}
+fn arm_pair(s) {
+    w = s[0]
+    v = field(w, 26, 1)
+    k = field(w, 30, 2)
+    n = 4
+    if v { n = 4 << k } else { if k == 2 { n = 8 } }
+    from_ = field(w, 22, 1)
+    a = field(w, 0, 5)
+    b = field(w, 10, 5)
+    r = field(w, 5, 5)
+    i = field_s(w, 15, 7) * n
+    how = field(w, 23, 2)
+    if k == 3 or k == 1 and not v and not from_ { return 0 }
+    if from_ and a == b { return 0 }
+    if how & 1 { if r == 18 or not v and r != 31 and (r == a or r == b) { return 0 } }
+    if how == 3 { if not arm_back(s, i) { return 0 } }
+    if how & 1 { arm_at(w, 0) } else { arm_at(w, i) }
+    if from_ and not v and how & 1 == 0 { if not st_set(s, UU, 64) { return 0 } register_x(w, EX, UU) }
+    keep_x(w)
+    o = from_
+    if from_ and k == 1 and not v { o = 2 }
+    if not arm_access(s, n, o, v) { return 0 }
+    paste(w, EX, w[AX : AX + 48])
+    set8(w, EX, get8(w, EX) + n)
+    # the second register in the place of the first
+    set8(w, AI, get8(w, AI) & 0xffffffe0 | b)
+    if not arm_access(s, n, o, v) { return 0 }
+    if how == 1 { return arm_back(s, i) }
+    return 1
+}
+fn arm_many(s, m) {
+    w = s[0]
+    n = 8 << field(w, 30, 1)
+    if m == 44 {
+        k = field(w, 12, 4)
+        r = 2
+        if k == 0 or k == 2 { r = 4 }
+        if k == 4 or k == 6 { r = 3 }
+        if k == 7 { r = 1 }
+    } else {
+        r = field(w, 13, 1) * 2 + field(w, 21, 1) + 1
+        k = field(w, 14, 2)
+        n = 1 << k
+        if k == 2 and field(w, 10, 1) { n = 8 }
+        if k == 3 { n = 1 << field(w, 10, 2) }
+    }
+    n = n * r
+    from_ = field(w, 22, 1)
+    if from_ { for i in 0 .. r { if not arm_vector(field(w, 0, 5) + i) { return 0 } } }
+    arm_at(w, 0)
+    if not st_touch(s, n, 1 - from_, 1) { return 0 }
+    if field(w, 23, 1) {
+        m = field(w, 16, 5)
+        r = field(w, 5, 5)
+        if m == 31 { return arm_back(s, n) }
+        if r == 18 { return 0 }
+        register_x(w, EX, r)
+        more_x(w, EX, 1, m)
+        return st_set(s, r, 64)
+    }
+    return 1
+}
