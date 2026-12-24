@@ -1,6 +1,6 @@
 # The plan for Canary 0.2
 
-*A draft to be argued with. Nothing on this branch is built into `main`.*
+*Kirtus Justus agreed to it on 24 December 2026. What is built stands on this branch until it has passed, and not on `main`.*
 
 Canary 0.1 showed that machine code can be checked before it runs, at no cost while it runs, whoever wrote it. It was built with Rust, C, Python and shell, its library came from gcc and clang, and its contracts were JSON. Kirtus Justus set the course for the next version: the whole language stands on **Emperor**, scripts are **Humboldt**, and the three need nobody else.
 
@@ -54,7 +54,7 @@ Sources and numbers are in [experiments](experiments/README.md). They are small,
 | Humboldt instead of Rust, Python and shell | Yes, for everything around the core. The core is Canary's own machine code, so the logic stays out of the scripts |
 | No JSON contract | A binary contract in the module, written as the head of a function |
 | No compiler, no macros, no objects, fixed sizes, static types | Yes. Rows are translated, never optimized |
-| No human-readable version needed | **Deviation:** rows can be read. The bytes are the program, and rows are its notes, tied to it by SHA-256. A machine may write the bytes directly |
+| No human-readable version needed | Rows can be read, and Kirtus agreed to that. The bytes are the program, and rows are its notes, tied to it by SHA-256. A machine may write the bytes directly |
 | No unsafe version | Yes. A function reaches C only through a door that was handed to it, with a contract the host wrote. That is the answer to your open question: the declared entry governs, because an undeclared one does not exist |
 | Header and footer | The manifest is the master header. A pool, a name or a step begins where it is declared and ends where the footer says so. [Programs](06_Programs.md) |
 | Chunks in a graph, starting at the index, includes only what is asked for | A chunk is one function or one pool. The tool starts at the manifest and fetches only what is reached |
@@ -77,10 +77,14 @@ Sources and numbers are in [experiments](experiments/README.md). They are small,
 - **The checker in rows may become much longer than hoped.** Its heart grew from 30 lines to 70 rows. The whole could be 3,000 to 6,000.
 - **Workers that hand over large pieces to each other while running** are not covered.
 
-## Decided, unless you object
+## Decided
 
 | | |
 |---|---|
+| Functions from outside | only through a declared entry, with a contract the host wrote |
+| A form that can be read | yes. The bytes are the program, the text is its notes |
+| The mark | Claude 2's emblem and artwork |
+| The name | stays Canary. A package needs a longer one, because `canary` is taken in three registries |
 | Judges from outside | gcc, LLVM, Capstone, Splendida, Lean and the Rust checker of 0.1 may contradict us in tests. Nothing needs them to build, use or change Canary, but no version is released without them |
 | Taking in C that gcc compiled | leaves the core and stays as a tool beside it. It is the easiest way in for somebody who does not want to learn a new form first |
 | ARM64 | functions and checker from the start, with a small gate of its own so that they can run there. The tools stay on x86-64 in this round |
