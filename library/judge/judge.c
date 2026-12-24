@@ -19,8 +19,10 @@ u64 canary_alive(const i64 *, u64, i64, u32 *); u64 canary_within(const f32 *, c
 u64 canary_layers(const u32 *, u64, const u32 *, u64, u32 *, u32 *); u64 canary_reach(const u32 *, u64, const u32 *, u64, u32 *, u32 *); void canary_place(const u32 *, const u32 *, u64, u32 *, f32 *);
 u64 canary_add(u64 *, u64); u64 canary_next(u64 *, u64, u64); i32 canary_try_lock(u32 *); void canary_unlock(u32 *); i32 canary_ring_put(u64 *, u64 *, u64, u64); i32 canary_ring_take(u64 *, u64 *, u64, u64 *);
 void canary_queue_start(u64 *, u64 *, u64); i32 canary_queue_put(u64 *, u64 *, u64, u64, u64); i32 canary_queue_take(u64 *, u64 *, u64, u64 *, u64);
+u32 canary_crc32c_ni(u64, const u8 *, u64); void canary_sha256_blocks_ni(u32 *, const u8 *, u64); f64 canary_sum_f64_v(const f64 *, u64); f64 canary_dot_f64_v(const f64 *, const f64 *, u64); f32 canary_dot_f32_v(const f32 *, const f32 *, u64); void canary_add_f32_v(f32 *, const f32 *, u64, f32); void canary_range_i32_v(const i32 *, u64, i32 *);
 #ifdef OLD
 #define ALSO(x) CHECK(x)
+f64 old_canary_sum_f64(const f64 *, size_t); f64 old_canary_dot_f64(const f64 *, const f64 *, size_t); f32 old_canary_dot_f32(const f32 *, const f32 *, size_t);
 size_t old_canary_utf8(const u8 *, size_t); i64 old_canary_json(const u8 *, size_t, u32 *, size_t); u64 old_canary_hash(const u8 *, size_t, u64); u32 old_canary_crc32c(u32, const u8 *, size_t); i64 old_canary_base64_read(const u8 *, size_t, u8 *, size_t);
 size_t old_canary_number_read(const u8 *, size_t, u64 *); size_t old_canary_map_put(u64 *, u64 *, size_t, u64, u64); void old_canary_map_drop(u64 *, u64 *, size_t, size_t); size_t old_canary_layers(const u32 *, size_t, const u32 *, size_t, u32 *, u32 *); size_t old_canary_reach(const u32 *, size_t, const u32 *, size_t, u32 *, u32 *);
 void *old_canary_move(void *, const void *, size_t); void *old_canary_set(void *, int, size_t); int old_canary_compare(const void *, const void *, size_t); int old_canary_same(const u8 *, const u8 *, size_t);
@@ -287,10 +289,29 @@ static void alone(void) {
         if (queue) { CHECK(canary_queue_put(turns, cells, c, 1, UP(0, 32)) == -1); CHECK(canary_queue_take(turns, cells, c, out, UP(0, 32)) == -1); }
     }
 }
+/* ---- given as bytes. What the processor does not have is not tried. */
+#if defined(__x86_64__)
+#include <cpuid.h>
+static int has(int sha) { u32 a, b, c, d; if (!__get_cpuid(1, &a, &b, &c, &d) || !(c >> 20 & 1)) return 0; return !sha || (__get_cpuid_count(7, 0, &a, &b, &c, &d) && b >> 29 & 1); }
+#else
+#include <sys/auxv.h>
+static int has(int sha) { return getauxval(AT_HWCAP) >> (sha ? 6 : 7) & 1; }
+#endif
+static void given_sums(void) {
+    size_t n = length(); TO_READ(f64, a, 0, n); TO_READ(f64, b, 1, n); FILL(a, n, tame_f64(), hard_f64()) FILL(b, n, tame_f64(), hard_f64()) TO_READ(f32, c, 2, n); TO_READ(f32, d, 3, n); FILL(c, n, (f32)tame_f64(), hard_f32()) FILL(d, n, (f32)tame_f64(), hard_f32())
+    f64 s = canary_sum_f64_v(a_, n), t = canary_dot_f64_v(a_, b_, n); f32 u = canary_dot_f32_v(c_, d_, n); CHECK(same_f64(s, plain_sum_f64_v(a, n))); CHECK(same_f64(t, plain_dot_f64_v(a, b, n))); CHECK(same_f32(u, plain_dot_f32_v(c, d, n)));
+    ALSO(same_f64(s, old_canary_sum_f64(a, n))); ALSO(same_f64(t, old_canary_dot_f64(a, b, n))); ALSO(same_f32(u, old_canary_dot_f32(c, d, n)));
+}
+static void given_lanes(void) {
+    size_t n = length() + 1; TO_WRITE(f32, a, 0, n); TO_READ(f32, b, 1, n); static f32 want[SPACE / 4]; FILL(a, n, (f32)tame_f64(), hard_f32()) FILL(b, n, (f32)tame_f64(), hard_f32()) memcpy(want, a, 4 * n); f32 k = hard_f32(); plain_add_f32(want, b, n, k); canary_add_f32_v(a, b_, n, k); for (size_t i = 0; i < n; i++) CHECK(same_f32(a[i], want[i]));
+    TO_READ(i32, c, 2, n); TO_WRITE(i32, out, 3, 2); u64 h = below(3); for (size_t i = 0; i < n; i++) c[i] = h ? (i32)hard64() : (i32)below(5) - 2; i32 w[2]; plain_range_i32(c, n, w); canary_range_i32_v(c_, n, out); CHECK(bits_same(out, w, 8));
+}
+static void given_crc32c(void) { if (!has(0)) return; size_t n = length(); TO_READ(u8, a, 0, n); bytes_(a, n); u32 c = (u32)hard64(); CHECK(canary_crc32c_ni(UP(c, 32), a_, n) == plain_crc32c(c, a, n)); }
+static void given_sha256(void) { if (!has(1)) return; size_t n = length() / 8; TO_READ(u8, a, 0, 64 * n); bytes_(a, 64 * n); TO_WRITE(u32, s, 1, 8); u32 w[8]; for (int i = 0; i < 8; i++) w[i] = s[i] = (u32)hard64(); plain_sha256(w, a, n); canary_sha256_blocks_ni(s, a_, n); CHECK(bits_same(s, w, 32)); }
 #define T(name) {#name, name, 0}
 #define T_(name, times) {#name, name, times}
 static const struct test tests[] = {T(move), T(move_apart), T(set), T(compare), T(same), T(find_u8), T(count_u8), T(find_text), T_(below_u32, 2), T_(below_u64, 2),
     T(sum_u32), T(sum_f64), T(dot_f64), T(dot_f32), T(add_f32), T(range_i32), T(random_),
     T(utf8), T(hex_write), T(hex_read), T(base64_write), T(base64_read), T(number_read), T(number_write), T(json), T(sha256), T_(sha256_known, 1000), T(crc32c), T(hash), T_(sort_u32, 4), T_(sort_u64, 4), T_(order_u32, 4),
-    T_(map, 20), T(where_u32), T(take_u32), T(sum_by_u32), T(join_u32), T(alive), T(within), T_(graph, 10), T(graph_garbage), T_(place, 8), T_(alone, 4)};
+    T_(map, 20), T(where_u32), T(take_u32), T(sum_by_u32), T(join_u32), T(alive), T(within), T_(graph, 10), T(graph_garbage), T_(place, 8), T_(alone, 4), T(given_sums), T(given_lanes), T(given_crc32c), T(given_sha256)};
 int main(int argc, char **argv) { return judge(tests, sizeof tests / sizeof *tests, argc, argv); }

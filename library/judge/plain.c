@@ -212,3 +212,8 @@ size_t plain_reach(const u32 *from, const u32 *target, size_t m, size_t n, const
 void plain_place(const u32 *layer, const u32 *group, size_t n, f32 *p) {
     for (size_t i = 0; i < n; i++, p += 6) { u32 k = 0; if (layer[i] < n) for (size_t j = 0; j < i; j++) k += layer[j] == layer[i]; p[0] = 1.5f * (f32)k; p[1] = 2.f * (f32)layer[i]; p[2] = 2.f * (f32)group[i]; p[3] = p[4] = p[5] = 1; }
 }
+/* ---- given as bytes: the sums with more rows. k at a time make a quarter: (first + second) + (third + fourth), place by place, then these one after the other to 0 */
+#define ROWS(T, k, term) T s[4 * k] = {0}; size_t i = 0; for (; i < n / (4 * k) * (4 * k); i++) s[i % (4 * k)] += term; T t = 0; for (int j = 0; j < k; j++) t += (s[j] + s[k + j]) + (s[2 * k + j] + s[3 * k + j]); for (; i < n; i++) t += term; return t;
+f64 plain_sum_f64_v(const f64 *a, size_t n) { ROWS(f64, 4, a[i]) }
+f64 plain_dot_f64_v(const f64 *a, const f64 *b, size_t n) { ROWS(f64, 4, a[i] * b[i]) }
+f32 plain_dot_f32_v(const f32 *a, const f32 *b, size_t n) { ROWS(f32, 8, a[i] * b[i]) }

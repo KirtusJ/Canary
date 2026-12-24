@@ -45,3 +45,6 @@ i32 plain_links(const u32 *from, const u32 *target, size_t m, u32 *first, size_t
 size_t plain_layers(const u32 *from, const u32 *target, size_t m, size_t n, u32 *layer);
 size_t plain_reach(const u32 *from, const u32 *target, size_t m, size_t n, const u8 *start, u32 *distance);
 void plain_place(const u32 *layer, const u32 *group, size_t n, f32 *place);
+f64 plain_sum_f64_v(const f64 *a, size_t n);
+f64 plain_dot_f64_v(const f64 *a, const f64 *b, size_t n);
+f32 plain_dot_f32_v(const f32 *a, const f32 *b, size_t n);
