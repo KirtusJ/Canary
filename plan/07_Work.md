@@ -19,6 +19,8 @@ Every step ends with something that can fail. Nothing of 0.1 leaves `main` befor
 | 9 | **The proof** in Lean about the text of the rules | the definition runs on all modules and agrees, and Lean accepts the whole proof | Claude 2 |
 | 10 | **A new Adversarial Claim Review**, its claims fixed before the last tests | | the last word is somebody else's |
 
+**The yardstick** for steps 3 to 8 is [Tern's function](experiments/tern/README.md): from text to checked bytes in an image, with nothing installed but the family.
+
 Side by side: 2a and 2b, then 2c with 3a and 3b. The witness and the checker are written by different hands, and neither looks at the other's code before both pass 2a. Neither may read `check.rs` of 0.1 while writing.
 
 ## Cheap tests to do first

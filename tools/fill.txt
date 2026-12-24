@@ -150,14 +150,69 @@ fn choice_answer(s) {
     }
     s[5] = 0
     n = (good & 1) + (good >> 1 & 1) + (good >> 2 & 1) + (good >> 3)
-    put_byte(s, n)
+    big = 0
     name_sum(w, S6, v)
+    if sure and kind(s[EXACT]) == 1 { big = switched(s, v, c) }
+    put_byte(s, n + (big & 1) + (big >> 1))
     for j in 0 .. 4 {
         if good >> j & 1 == 0 { continue }
         if j < 2 { gap(w, TRY, S4 + (j & 1) * 128, S6) } else { gap(w, TRY, S6, S4 + (j & 1) * 128) }
         if keep(w, S7, TRY) { put_sum_bytes(s, S7) } else { s[5] = 0 return put_byte(s, 0) }
     }
+    for j in 0 .. 2 { if big >> j & 1 { paste(w, S7, w[SWITCH + j * 128 : SWITCH + j * 128 + 128]) put_sum_bytes(s, S7) } }
     return 1
+}
+# If v is a number for each side, two numbers that differ by 1, then v tells which side it was. With D = x - y of the comparison, from
+# lo to hi, and t = 1 for the side where D is at most a, 0 for the other, where it is at least b:  D <= hi - (hi - a) t  and
+# D >= b - (b - lo) t. Written down when v is made, both stay true after the flags are gone. Which of the two there are: 1, 2 or both
+const EXACT = 14          # in s: whether such sums are written down
+const SWITCH = 229376     # the two sums, then lo, hi, a, b, and t = the number at 80 + the number at 64 times v
+const LO = 229632 const HI = 229648 const LOW1 = 229664 const HIGH1 = 229680 const T1 = 229696 const T0 = 229712
+fn switched(s, v, c) {
+    w = s[0]
+    if get8(w, S4) != 0 or get8(w, S5) != 0 { return 0 }
+    sub(w, T1, S4 + 16, S5 + 16)
+    if get8(w, T1) + 1 > 2 or get8(w, T1) == 0 { return 0 }
+    gap(w, TRY, FLAGS + 64, FLAGS + 192)
+    if c > 5 { c -= 4 }
+    if c > 5 or not end(w, TRY, 0) { return 0 }
+    copy(w, LO, N0)
+    if not end(w, TRY, 1) { return 0 }
+    copy(w, HI, N0)
+    small(w, LOW1, -(c == 2 or c == 3))
+    small(w, HIGH1, c == 4 or c == 5)
+    # t is 1 if v is x; for the conditions above and not equal it is the other way round
+    mul(w, T0, T1, S5 + 16)
+    minus(w, T0, T0)
+    if c == 1 or c == 3 or c == 5 { minus(w, T1, T1) sub(w, T0, ONE, T0) }
+    if c < 2 {
+        # equal or not: D = 0, and on the other side at least 1 if D is never below 0
+        small(w, LOW1, 0)
+        small(w, HIGH1, not negative(w, LO))
+        if negative(w, LO) { copy(w, HIGH1, LO) small(w, LO, 0) }
+    }
+    return one_side(s, 0) + one_side(s, 1) * 2
+}
+fn one_side(s, j) {
+    w = s[0]
+    clear(w, TRY)
+    if j {
+        # D - b + (b - lo) t
+        gap(w, TRY, FLAGS + 64, FLAGS + 192)
+        sub(w, TRY, TRY, HIGH1)
+        if not sub(w, N3, HIGH1, LO) { return 0 }
+    } else {
+        # hi - (hi - a) t - D
+        gap(w, TRY, FLAGS + 192, FLAGS + 64)
+        if not add(w, TRY, TRY, HI) { return 0 }
+        if not sub(w, N3, LOW1, HI) { return 0 }
+    }
+    if none(w, N3) { return 0 }
+    if not mul(w, N4, N3, T0) { return 0 }
+    if not add(w, TRY, TRY, N4) { return 0 }
+    if not mul(w, N4, N3, T1) { return 0 }
+    if not add_sum(w, TRY, S6, N4) { return 0 }
+    return keep(w, SWITCH + j * 128, TRY)
 }
 # Writing sums. The place is POS + s[5]
 fn put_z(s, a) {
