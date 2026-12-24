@@ -526,7 +526,7 @@ fn st_compare(s, g) {
     paste(w, FLAGS + 192, w[RESULT + 32 : RESULT + 160])
     set8(w, FLAGS, 1)
     set8(w, FLAGS + 8, g)
-    set8(w, FLAGS + 16, 1)
+    set8(w, FLAGS + 16, 2)
     set8(w, FLAGS + 32, 0)
     return 1
 }

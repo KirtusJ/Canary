@@ -132,7 +132,7 @@ n is 1, 2, 4 or 8 for `load`, `store` and `shared`, and up to 64 for `touch`.
 
 **`compare x, y (w)`** Machine: the flags say how x and y are related at w bits, for all conditions. State: x is read at w bits, then y. If both give sums with W = w, the flags hold their comparison. Otherwise nothing.
 
-**`result d (w)`**, *full* or not. Machine: the flags say whether the lowest w bits of d are 0, and what the highest of them is. If full, they are those of a comparison with 0. State: the flags hold the result in d.
+**`result d (w)`**, *plain*, *signed* or *full*. Machine: the flags say whether the lowest w bits of d are 0, and what the highest of them is. That is plain. If signed, they answer the conditions with a sign as a comparison with 0 would. If full, all conditions. (On ARM64 `ands` clears the carry where a comparison with 0 would set it. So it is signed and not full.) State: the flags hold the result in d.
 
 **`lost`** Machine: the flags become anything. State: they hold nothing.
 

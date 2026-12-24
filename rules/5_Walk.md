@@ -81,7 +81,7 @@ If nothing could be learned in step 1, nothing is noted in 2 and 3.
 
 ## 5.6 To call
 
-1. The stack pointer minus what the call puts on the stack has to be S + f with f a multiple of 16 on ARM64, and f + 8 on x86-64. The depth of what is called, added to the depth here and to the 8 bytes, counts for the deepest place of this function, which stays at most 2^30. What is called needs, this function needs.
+1. The stack pointer minus what the call puts on the stack has to be S + f with f a multiple of 16. (This is where what is called starts, and it relies on the same as this function.) The depth of what is called, added to the depth here and to the 8 bytes, counts for the deepest place of this function, which stays at most 2^30. What is called needs, this function needs.
 2. **Inputs**, in order. *Whole numbers* of w bits: the register is read at w bits. If that gives a sum with W = w, it is made exact, with or without a sign as the kind says. If there is none, or that fails, a new name stands for it, with the range of the kind. *Fractions*: nothing, and no name of the contract can mean them. *Memory, doors*: the register is read at 64 bits and has to give a sum with W = 64.
 3. For each input that is **memory**, in order: a is its address, L its length and B its promise, with the inputs in place of their names.
    - The base is found, as in 3.4, steps 3 and 4. If the offset or the length is long, refused. A place on the stack is not enough; it has to be the block. An input to write needs memory to write or the block, a shared one shared memory, one to read any of these but shared.
@@ -121,9 +121,10 @@ If the checker accepts a module, then a function of it, called with registers an
 
 **Whoever calls it** has to see to it that
 
+- the stack pointer is as the convention of the processor says: on x86-64 eight less than a multiple of 16 when the function starts, on ARM64 a multiple of 16,
 - the needs hold, and memory has the length, the beginning and the rights that the contract says, for as long as the call lasts,
 - memory that is written does not overlap memory with a promise, nor a table of doors, nor the constant tables, the code, or the stack below the stack pointer,
 - promises are true when the call begins, and nobody else changes that memory,
-- doors do what their contracts say,
+- doors do what their contracts say, and keep no address they were given after they have returned,
 - there is as much stack as the checker says, and the processor has what is needed,
 - the bytes that run are the bytes that were checked.

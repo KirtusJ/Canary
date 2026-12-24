@@ -74,7 +74,7 @@ A need is a sum that is not negative when the function starts. A give is one tha
 
 ## 2.4 Doors
 
-A door table stands in the notes as: how many doors (one byte, 1 to 64), and for each its name (one byte for the length, 1 to 63, then bytes from `a-z 0-9 _`), its contract, the bytes of stack it may use (`n`, at most 2^20, a multiple of 16), and marks (one byte): 1 it always returns, 2 several may use it at once, 4 it keeps no address after it has returned. Higher marks are refused.
+A door table stands in the notes as: how many doors (one byte, 1 to 64), and for each its name (one byte for the length, 1 to 63, then bytes from `a-z 0-9 _`), its contract, the bytes of stack it may use (`n`, at most 2^20, a multiple of 16), and marks (one byte, 0 to 3): 1 it always returns, 2 several may use it at once.
 
 The contract of a door has no input of kind 32.
 
@@ -101,7 +101,7 @@ Without a gap: all door tables; the contracts of all functions; then for each fu
 
 ## 2.7 Answers
 
-Everything a rule reads "from the answers" comes from here, one after the other, in the order in which the rules ask. When the walk through the function is over, all of them have been read.
+Everything a rule reads "from the answers" comes from here, one after the other, in the order in which the rules ask. Where a rule says what the values of a byte mean, every other value is refused. When the walk through the function is over, all of them have been read.
 
 ## 2.8 Links
 

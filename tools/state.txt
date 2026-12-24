@@ -9,7 +9,7 @@ const S0 = 14464 const S1 = 14592 const S2 = 14720 const S3 = 14848 const S4 = 1
 const S8 = 15488 const S9 = 15616 const S10 = 15744 const S11 = 15872 const S12 = 16000 const S13 = 16128 const S14 = 16256
 # A register: 0 kind (0 up to, 1 sum, 2 door), 8 m or width or door, 16 clear or input, 32 the sum. 34 of them.
 const REGS = 24576 const REG = 160
-const FLAGS = 30208     # 0 kind (0 nothing, 1 comparison, 2 result), 8 w, 16 full, 24 register, 32 asked in this way (0, 1 equal, 2 without, 3 with a sign), 64 x, 192 y
+const FLAGS = 30208     # 0 kind (0 nothing, 1 comparison, 2 result), 8 w, 16 plain, signed or full, 24 register, 32 asked in this way (0, 1 equal, 2 without, 3 with a sign), 64 x, 192 y
 const CHOICE = 30592    # 0 condition, 16 v, 144 x, 272 y: 400 each
 const SLOT = 32256      # like a register, and 160 place, 168 size: 176 each
 const CUT = 37888       # 0 k, 8 name, 32 the sum: 160 each
@@ -619,7 +619,8 @@ fn ask(s, c) {
         set8(w, FLAGS + 32, 0)
     }
     if get8(w, FLAGS) == 0 or c == 12 { return 2 }
-    if not get8(w, FLAGS + 16) and c > 1 and c < 10 { return 2 }
+    full = get8(w, FLAGS + 16)      # 0 plain, 1 signed, 2 full
+    if full < 2 and c > 1 and c < 6 or full < 1 and c > 5 and c < 10 { return 2 }
     if c > 9 { if get8(w, FLAGS + 192) != 0 or not none(w, FLAGS + 208) { return 2 } }
     way = 1
     if c > 1 { way = 2 }

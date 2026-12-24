@@ -317,7 +317,7 @@ fn x86_alu(s, k) {
         if k == 6 { op = 2 }
         if not st_bits(s, op, d, g) { return 0 }
     }
-    if not st_result(s, d, g, k != 0) { return 0 }
+    if not st_result(s, d, g, 2 * (k != 0)) { return 0 }
     return x86_put(s)
 }
 fn x86_carry(s, k) {
@@ -548,7 +548,7 @@ fn x86_test(s) {
     if a >= 0 and a == get8(w, XB) { register_x(w, EX, a) number_x(w, EY, 0) return st_compare(s, get8(w, XW)) }
     if not x86_both(s) { return 0 }
     if not st_bits(s, 0, TT, get8(w, XW)) { return 0 }
-    return st_result(s, TT, get8(w, XW), 1)
+    return st_result(s, TT, get8(w, XW), 2)
 }
 fn x86_more(s, m) {
     w = s[0]

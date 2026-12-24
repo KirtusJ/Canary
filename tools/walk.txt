@@ -244,7 +244,7 @@ fn notes_start(s, d, f) {
             if k < 0 { return 0 }
             if k & 15 != 0 { return no(s, 7) }
             k = byte(s)
-            if k < 0 or k > 7 { return no(s, 7) }
+            if k < 0 or k > 3 { return no(s, 7) }
         }
     }
     for i in 0 .. f {
@@ -832,7 +832,7 @@ fn call_function(s, f, pushed) {
 fn stack_for(s, deep, pushed) {
     w = s[0]
     f = get8(w, SP) - pushed
-    if (f + 8 - 8 * get8(w, ARM)) & 15 != 0 { return no(s, 72) }
+    if f & 15 != 0 { return no(s, 72) }
     if deep - f > 0x40000000 { return no(s, 72) }
     if deep - f > get8(w, DEEP) { set8(w, DEEP, deep - f) }
     return 1
