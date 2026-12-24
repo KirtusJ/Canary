@@ -92,6 +92,9 @@ pub fn coff(m: &Module) -> Result<Vec<u8>, String> {
     };
     let bodies: Vec<Option<Vec<u8>>> = (0..m.functions.len()).map(|i| body(m, i)).collect();
     let count = bodies.iter().flatten().count();
+    // COFF counts sections and a section's relocations in sixteen bits each. More would be written short and come out wrong.
+    if count > u16::MAX as usize { return Err("too many functions for one COFF object file".into()) }
+    if let Some(i) = m.functions.iter().position(|f| f.body.as_ref().is_some_and(|b| b.calls.len() > u16::MAX as usize)) { return Err(format!("{} has too many calls for one COFF section", m.names[i])) }
     let (mut heads, mut raw, mut symbols) = (vec![], vec![], vec![]);
     let base = 20 + 40 * count;
     let mut k = 0u16;
