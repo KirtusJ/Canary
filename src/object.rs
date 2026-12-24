@@ -9,7 +9,9 @@ fn body(m: &Module, i: usize) -> Option<Vec<u8>> {
     if !b.data.is_empty() { v.resize(b.data_at(), canary::module::machine(m.machine).unwrap().fill); v.extend(&b.data) }
     Some(v)
 }
-pub fn elf(m: &Module) -> Vec<u8> {
+pub fn elf(m: &Module) -> Result<Vec<u8>, String> {
+    // Sections are counted in sixteen bits, and the numbers from 0xff00 on mean something else. Each function has up to two.
+    if m.functions.len() > 0x7f00 { return Err("too many functions for one object file".into()) }
     let machine: u16 = if m.machine == 1 { 62 } else { 183 };
     let mut names = vec![0u8];
     let mut text = |s: &str| { let at = names.len() as u32; names.extend(s.as_bytes()); names.push(0); at };
@@ -19,6 +21,11 @@ pub fn elf(m: &Module) -> Vec<u8> {
     let mut symbols: Vec<u8> = vec![0; 24];
     let mut at = vec![];
     let place = |file: &mut Vec<u8>, b: &[u8], align: usize| { pad(file, align); let p = file.len() as u64; file.extend(b); p };
+    // A call inside the module goes to the section of the function called, not to its name: in a shared library, a function of
+    // the same name in the program would take its place, and nobody has checked that one.
+    let mut own = vec![0u64; m.functions.len()];
+    for (i, f) in m.functions.iter().enumerate() { if f.body.is_some() { own[i] = symbols.len() as u64 / 24; symbols.extend([0, 0, 0, 0, 3, 0]); symbols.extend((own[i] as u16).to_le_bytes()); symbols.extend([0; 16]) } }
+    let locals = symbols.len() as u64 / 24;
     for i in 0..m.functions.len() {
         let name = text(&m.names[i]);
         match body(m, i) {
@@ -43,7 +50,7 @@ pub fn elf(m: &Module) -> Vec<u8> {
             // x86-64: PLT32 at the distance. ARM64: CALL26 and JUMP26 at the instruction
             let (o, kind, add) = if m.machine == 1 { (place + 1, 4u64, -4i64) } else { (place, if b.code[place + 3] >> 7 == 1 { 283 } else { 282 }, 0) };
             r.extend((o as u64).to_le_bytes());
-            r.extend(((g as u64 + 1) << 32 | kind).to_le_bytes());
+            r.extend(((if own[g] > 0 { own[g] } else { locals + g as u64 }) << 32 | kind).to_le_bytes());
             r.extend(add.to_le_bytes());
         }
         let p = place(&mut file, &r, 8);
@@ -52,7 +59,7 @@ pub fn elf(m: &Module) -> Vec<u8> {
     let table = sections.len() as u64;
     for s in &mut sections[count..] { s[5] = table }
     let p = place(&mut file, &symbols, 8);
-    sections.push([text(".symtab") as u64, 2, 0, p, symbols.len() as u64, table + 1, 1, 8, 24]);
+    sections.push([text(".symtab") as u64, 2, 0, p, symbols.len() as u64, table + 1, locals, 8, 24]);
     sections.push([text(".strtab") as u64, 3, 0, 0, 0, 0, 0, 1, 0]);
     sections.push([text(".note.GNU-stack") as u64, 1, 0, 0, 0, 0, 0, 1, 0]);
     let p = file.len() as u64;
@@ -74,7 +81,7 @@ pub fn elf(m: &Module) -> Vec<u8> {
     file[20..24].copy_from_slice(&1u32.to_le_bytes());
     file[40..48].copy_from_slice(&heads.to_le_bytes());
     for (o, v) in [(52, 64u16), (58, 64), (60, sections.len() as u16), (62, last as u16)] { file[o..o + 2].copy_from_slice(&v.to_le_bytes()) }
-    file
+    Ok(file)
 }
 /// For Windows. The functions keep the calling convention of System V: `canary.h` and Rust's `extern "sysv64"` say so.
 pub fn coff(m: &Module) -> Result<Vec<u8>, String> {
