@@ -40,24 +40,25 @@ def judge(jobs):
         assert len(rows) == len(part) and [int(r[0]) for r in rows] == list(range(len(part))), (p.returncode, p.stderr[:300], len(rows), len(part))
         out += [r[1] == 'PROVED' for r in rows]
     return out
-R = random.Random(1); bad = 0
+R = random.Random(1); bad = 0; total = {'confirmed': set(), 'refused': set(), 'left out': set()}
 for m in modules:
     all_ = [json.loads(l) for l in subprocess.check_output([reasons, m]).splitlines()]
     seen = collections.Counter(json.dumps([r['goal'], r['times'], r['facts']]) for r in all_)
-    jobs, broken, skipped = [], [], collections.Counter()
+    jobs, broken, skipped, asked = [], [], collections.Counter(), []
     for t in seen:
         r = dict(zip(('goal', 'times', 'facts'), json.loads(t))); facts, goal, times, rest = claim(r)
         names = {x: 'abcdefghijklmnopqrstuvwxyz'[i] for i, x in enumerate(sorted({x for p in [goal] + [f for _, f in facts] for x in p if x}))}
-        if not names or len(names) > 8 or len(facts) > 8: skipped['too large for Splendida'] += 1; continue
+        if not names or len(names) > 8 or len(facts) > 8: skipped['too large for Splendida'] += 1; total['left out'].add(t); continue
         at = point(facts, names)
-        if at == 'unsat': skipped['about places no run gets to, where the facts exclude each other'] += 1; continue
-        if at == 'unknown': skipped['without numbers for which the facts hold'] += 1; continue
-        jobs.append(document(facts, goal, times, rest, names, at))
+        if at == 'unsat': skipped['about places no run gets to, where the facts exclude each other'] += 1; total['left out'].add(t); continue
+        if at == 'unknown': skipped['without numbers for which the facts hold'] += 1; total['left out'].add(t); continue
+        jobs.append(document(facts, goal, times, rest, names, at)); asked.append(t)
         # The same with one thing wrong: a claim one larger than the reason shows, or a fact taken once more.
         w = R.randrange(3)
         if w == 0 or not facts: broken.append(document(facts, plus(goal, {0: -1 - (rest - 1) // times}), times, max(rest, 1), names, at))
         elif w == 1: i = R.randrange(len(facts)); broken.append(document([(k + (j == i), f) for j, (k, f) in enumerate(facts)], goal, times, rest, names, at))
         else: broken.append(document(facts, goal, times + 1, rest, names, at))
-    good, wrong = judge(jobs), judge(broken); bad += good.count(False) + wrong.count(True)
+    good, wrong = judge(jobs), judge(broken); [total['confirmed' if g else 'refused'].add(t) for g, t in zip(good, asked)]; bad += good.count(False) + wrong.count(True)
     print(f'{m}: {len(all_)} reasons, {len(seen)} different: Splendida confirms {sum(good)} of {len(jobs)}, refuses {wrong.count(False)} of {len(broken)} damaged ones' + ''.join(f'; {n} {what}' for what, n in skipped.items()), flush=True)
+if len(modules) > 1: print(f"all together, those that several modules share counted once: {len(set.union(*total.values()))} different, {len(total['confirmed'])} confirmed, {len(total['refused'])} not confirmed, {len(total['left out'])} not asked")
 sys.exit(bad > 0)

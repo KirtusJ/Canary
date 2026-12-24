@@ -7,13 +7,14 @@ On x86-64 Linux, with the version this file is part of. GitHub's machines run th
 | | |
 |---|---|
 | `tests/run.sh quick`, with Splendida | all right |
-| `tests/edges.py` | 212 of 212, and 209 of 209 on ARM64, where three checks do not apply |
-| `tests/edges_mutants.py` | 38 mistakes put back, one at a time, all noticed |
-| `tests/splendida.py` on all three libraries | 9,364 confirmed, 9,364 damaged ones refused |
+| `tests/edges.py` | 233 of 233, and 230 of 230 on ARM64, where three checks do not apply |
+| `tests/edges_mutants.py` | 49 mistakes put back, one at a time, all noticed |
+| `tests/splendida.py` on all three libraries | 7,462 of 7,516 different reasons confirmed, all damaged ones refused |
 | The five files of the checker against Emperor's profile | the same, byte for byte. [Pull request 4](https://github.com/KirtusJ/Canary/pull/4) will change one line in both |
 | `design/render.py` twice | the same five files, byte for byte |
 | Both examples of `examples/family` | as printed |
 | The examples of `README.md` and `docs/contracts.md`, from the text of the pages | as printed |
+| A last reading by a fresh instance of Claude, from a new clone | ten findings, [repaired](04_Demolition.md#what-broke-in-my-own-tests) |
 
 ## Why this stage stays open
 

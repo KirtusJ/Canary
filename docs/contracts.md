@@ -54,12 +54,12 @@ canary header scale.json -o scale.h
 
 The object file and the header go into a program in C or C++ like any others.
 
-Each flag takes away something that a function should not have when it stands alone.
+This is for gcc. clang does not know the two flags marked with gcc below, and does without them. Each flag takes away something that a function should not have when it stands alone.
 
 | | |
 |---|---|
 | `-ffunction-sections` | each function by itself, so a linker keeps only what is used |
-| `-ffreestanding -fno-tree-loop-distribute-patterns` | loops do not turn into calls of `memset` and `memcpy`. With the standard library (`--with std`) such calls are allowed: Canary connects them to its own |
+| `-ffreestanding`, gcc: `-fno-tree-loop-distribute-patterns` | loops do not turn into calls of `memset` and `memcpy`. With the standard library (`--with std`) such calls are allowed: Canary connects them to its own |
 | `-fno-stack-protector` | no calls of the C library |
 | `-fno-jump-tables` | no jumps through a table of addresses |
 | `-fcf-protection=none`, on ARM64 `-ffixed-x18` | nothing that belongs to the system |
@@ -80,9 +80,9 @@ If nothing is accepted, `-o` leaves the file that was there as it is.
 | fractions | as they are, and `"NaN"`, `"Infinity"` and `"-Infinity"`, for which JSON has no numbers |
 | memory | a list of numbers, a text (its bytes in UTF-8), or `{"zero": 40}` for 40 elements that are 0. Blocks of 16 or 32 bytes are given and shown as bytes |
 
-A number that does not fit its type is refused. It is never cut.
+A whole number that does not fit its type is refused. It is never cut. A fraction is rounded to the nearest one its type has, and refused if it is too large.
 
-A module knows how *large* the elements of its memory are, but not whether they are fractions or have a sign: for the question whether a function stays inside, that makes no difference. The contract knows it, so give it along with `--contracts`. Without it numbers are taken as whole ones without a sign, and Canary says so. A list with one fraction in it is a list of fractions. The standard library and what a language model adopts in the tool server bring their contracts with them.
+A module knows how *large* the elements of its memory are, but not whether they are fractions or have a sign: for the question whether a function stays inside, that makes no difference. The contract knows it, so give it along with `--contracts`. Without it Canary goes by what it is given: a list with one fraction in it is a list of fractions, and one with a negative number has signs. Everything else is taken as whole numbers without a sign, and for elements of 4 and 8 bytes Canary says so. The functions of the standard library, in whatever file they are, and what a language model adopts in the tool server bring their contracts with them.
 
 The exit status is 0 if all is well, 1 if something was refused, 2 if the question could not be answered, such as a missing file or a mistake in a contract, and 3 if something happened that the checker had excluded.
 
@@ -98,7 +98,7 @@ There are three possibilities, and all have happened while this was written.
 
 1. **The function is wrong.** An index goes one too far, or a copy of 129 to 159 bytes writes behind the end. Repair it.
 2. **The contract is incomplete.** Here the array may be empty. Add `"needs":["n >= 1"]`, or handle the case.
-3. **The scout did not find the reason.** Say what you know about the place: `"facts":[{"at":"0x1c","fact":"r1 + 4 <= 4*n"}]`. The place is one of those the messages name, in hexadecimal as a text or as a number. `r0` to `r31` are the registers of the processor in its own numbering (rax is 0, rcx 1, rdx 2, rbx 3, rsp 4, rbp 5, rsi 6, rdi 7). A fact is tried like everything else and never believed, so a wrong one does no harm. Often it is easier to write the C code in another way: count with the index and not with a pointer, compare with `<` and not with `!=`.
+3. **The scout did not find the reason.** Say what you know about the place: `"facts":[{"at":"0x1c","fact":"r1 + 4 <= 4*n"}]`. The place has to be one where a jump arrives, in hexadecimal as a text or as a number. For any other, the refusal says that the fact was not used, and where jumps do arrive. `r0` to `r31` are the registers of the processor in its own numbering (rax is 0, rcx 1, rdx 2, rbx 3, rsp 4, rbp 5, rsi 6, rdi 7). A fact is tried like everything else and never believed, so a wrong one does no harm. Often it is easier to write the C code in another way: count with the index and not with a pointer, compare with `<` and not with `!=`.
 
 A limit can help as well: `--limit 10000000` lets it search five times as long. With `NOTES=1` before the command the scout says what it tries, at length.
 

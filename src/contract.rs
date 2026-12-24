@@ -60,6 +60,7 @@ pub fn read(j: &Json) -> Result<Named, String> {
     let output = if out.is_empty() { None } else if let Some(i) = names[..inputs.len()].iter().position(|n| *n == out) { Some(Kind::Same(i as u32)) } else { Some(kind(&out, &names).map_err(&say)?) };
     let rules = |k: &str| -> Result<Vec<Sum>, String> { let mut v = vec![]; for r in list(k)? { v.extend(rule(r.text().ok_or(say(format!("{k} holds texts")))?, &names).map_err(&say)?) } Ok(v) };
     let contract = Contract { needs: rules("needs")?, gives: rules("gives")?, inputs, free, output };
+    if !contract.gives.is_empty() && contract.output.is_none() { return Err(say("gives says something about the result, and there is no \"out\"".into())) }
     let texts = |k: &str| list(k).unwrap_or_default().iter().filter_map(|t| t.text().map(|t| t.to_string())).collect();
     let pieces = match j.get("pieces").and_then(Json::text) {
         None => None,
@@ -85,7 +86,7 @@ fn pieces(c: &Contract, x: usize) -> Option<Vec<i128>> {
     }).collect()
 }
 fn new(n: &str, names: &[String]) -> Result<(), String> {
-    if !plain(n) { return Err(format!("{} cannot be the name of an input: letters, digits and _, and no digit first", crate::json::quote(n))) }
+    if !plain(n) { return Err(format!("{} cannot be a name here: letters, digits and _, and no digit first", crate::json::quote(n))) }
     if names.iter().any(|x| x == n) || n == "result" { return Err(format!("the name {n} is taken")) }
     Ok(())
 }

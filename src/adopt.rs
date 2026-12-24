@@ -37,7 +37,7 @@ fn hint(h: &Json, n: &Named) -> Result<Hint, String> {
     let count = n.contract.inputs.len() + n.contract.free as usize;
     let mut names: Vec<String> = n.names[..count].to_vec();
     names.extend((0..32).map(|r| format!("r{r}")));
-    let s = contract::rule(h.get("fact").and_then(Json::text).ok_or_else(bad)?, &names)?.remove(0);
+    let s = contract::rule(h.get("fact").and_then(Json::text).ok_or_else(bad)?, &names).map_err(|e| format!("{}: in facts, {e}", n.name))?.remove(0);
     let (a, b): (Vec<&(u32, i128)>, Vec<&(u32, i128)>) = s.t.iter().partition(|t| (t.0 as usize) < count);
     if a.iter().any(|t: &&(u32, i128)| matches!(n.contract.inputs.get(t.0 as usize), Some(k) if !matches!(k, Kind::Number(..)))) { return Err(format!("{}: facts are about numbers, not about addresses", n.name)) }
     Ok(Hint { at, regs: b.iter().map(|t| ((t.0 as usize - count) as Reg, t.1)).collect(), names: a.iter().map(|t| (t.0, t.1)).collect(), c: s.c })
@@ -124,7 +124,12 @@ fn one(i: usize, objects: &[Vec<u8>], c: &Contracts, m: &'static Machine, with: 
             Ok(f) if f.body.ends => { second = Some((o, f)); break }
             Ok(_) if c.ends[i] => no(o, 0, "End", "nobody could show that it always ends".into()),
             Ok(f) => if second.is_none() { second = Some((o, f)) },
-            Err(e) => no(o, e.at, &format!("{:?}", e.why), explain(&e, m, n, s.round != (0, 0))),
+            Err(e) => {
+                let place = |l: &[usize]| l.iter().map(|a| format!("{a:#x}")).collect::<Vec<_>>().join(", ");
+                let idle: Vec<usize> = c.hints[i].iter().map(|h| h.at).filter(|a| !s.landings().contains(a)).collect();
+                let more = if idle.is_empty() { String::new() } else { format!(". The fact at {} was not used: facts are for places where a jump arrives, and here that is {}", place(&idle), if s.landings().is_empty() { "none".into() } else { place(s.landings()) }) };
+                no(o, e.at, &format!("{:?}", e.why), explain(&e, m, n, s.round != (0, 0)) + &more)
+            }
         }
     }
     state[i] = 2;

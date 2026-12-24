@@ -29,6 +29,7 @@ uint32_t last(const uint32_t *a, size_t n) { return a[n - 1]; }
 uint32_t next(const uint32_t *a, size_t n) { return a[n]; }
 void forever(uint32_t n) { while (n) __asm__ volatile(""); }
 uint32_t many(uint32_t a, uint32_t b, uint32_t c, uint32_t e, uint32_t f, uint32_t g, uint32_t h, uint32_t i, uint32_t j) { return a + j; }
+void scale(uint32_t *a, size_t n, uint32_t scale) { for (size_t i = 0; i < n; i++) a[i] *= scale; }
 void words(uint32_t *a, size_t n, uint32_t b, uint32_t c) { for (size_t i = 0; i < n; i++) a[i] = b + c; }
 '''
 file('f.c', source); subprocess.run(['gcc', *FLAGS, '-c', f'{d}/f.c', '-o', f'{d}/f.o'], check=True); O = f'{d}/f.o'
@@ -60,6 +61,7 @@ for t in ('f32', 'f64'):
     s, r, e = call(f'copy_{t}', [{'zero': 2}, {'fractions': [1, 2]}, 2]); ok(s == 0 and r == {'a0': [1, 2]}, f'{t}: fractions can be named', (r, e))
 s, r, e = call('copy_u32', [{'zero': 2}, {'fractions': [1, 2]}, 2]); ok(s == 2 and 'no fractions' in e, 'fractions where the contract has none', (s, r, e))
 for v in (0.1, 5e-324, 1.7976931348623157e308, 1e16, 123456789.125): s, r, e = call('same_f64', [v]); ok(s == 0 and r == {'result': v} and len(run('call', M, 'same_f64', json.dumps([v]))[1]) < 48, f'f64: {v} comes back, and short', (r, e))
+s, r, e = call('same_f64', '[1e400]'); ok(s == 2 and 'too large' in e, 'f64: 1e400 is not infinity', (s, r, e))
 s, r, e = call('same_f32', [1e300]); ok(s == 2 and 'too large for f32' in e, 'f32: 1e300 is refused', (s, r, e))
 for a, b, x in ((1, 0, 'Infinity'), (-1, 0, '-Infinity'), (0, 0, 'NaN')): s, r, e = call('over', [a, b]); ok(s == 0 and r == {'result': x}, f'{a} / {b} is JSON', (r, e))
 s, r, e = call('same_u64', '[9007199254740993]'); ok(s == 2 and 'as texts' in e, 'a number JSON may have rounded is refused', (s, r, e))
@@ -67,9 +69,15 @@ s, r, e = call('same_u64', '["9007199254740993"]'); ok(s == 0 and r == {'result'
 # --- the library brings its own contracts
 for f, a, x in (('canary_sum_f64', [[1, 2, 3], 3], {'result': 6}), ('canary_sum_f64', [[1.5, 2, 3], 3], {'result': 6.5}), ('canary_dot_f32', [[1, 2], [3, 4], 2], {'result': 11}), ('canary_range_i32', [[-5, 3], 2, [0, 0]], {'a2': [-5, 3]}), ('canary_add_f32', [[1, 2], [1, 1], 2, 0.5], {'a0': [1.5, 2.5]})):
     s, r, e = call(f, a, 'std', None); ok(s == 0 and r == x and not e, f'std: {f} {a}', (r, e))
+small = f'{d}/small one.canary'; run('pick', 'std', 'canary_sum_f64', '-o', small); s, r, e = call('canary_sum_f64', [[1, 2, 3], 3], small, None); ok(s == 0 and r == {'result': 6} and not e, 'a function of the library in another file', (s, r, e))
+file('mine.c', '#include <stdint.h>\n#include <stddef.h>\nuint32_t canary_sum_u32(uint32_t a) { return a + 1; }\n'); subprocess.run(['gcc', *FLAGS, '-c', f'{d}/mine.c', '-o', f'{d}/mine.o'], check=True); mine = f'{d}/stdlike.canary'
+run('adopt', f'{d}/mine.o', file('mine.json', contracts({'name': 'canary_sum_u32', 'in': [['a', 'u32']], 'out': 'u32'})), '-o', mine); s, r, e = call('canary_sum_u32', [6], mine, None); ok(s == 0 and r == {'result': 7}, 'your own function with a name of the library', (s, r, e))
 # --- a module alone does not know what its memory holds, and says so
 s, r, e = call('copy_f64', [{'zero': 2}, [1, 2], 2], said=None); ok(s == 0 and '--contracts' in e, 'whole numbers for a module without contracts: a note', (r, e))
 s, r, e = call('copy_f64', [{'zero': 2}, [1, 2.5], 2], said=None); ok(s == 0 and '--contracts' in e, 'the note names what is open', (r, e))
+for t, b in (('i8', -5), ('i16', -300), ('i32', -70000), ('i64', -5)):
+    s, r, e = call(f'copy_{t}', [{'zero': 2}, [b, 3], 2], said=None); ok(s == 0 and '--contracts' in e and 'a0' in e, f'{t}: an array shown without its sign: a note', (r, e))
+s, r, e = call('copy_u8', [{'zero': 2}, [5, 3], 2], said=None); ok(s == 0 and not e, 'bytes without a sign in sight: no note', (r, e))
 s, r, e = call('over', [1, 2], said=None); ok(s == 0 and not e, 'no note where nothing is open', (r, e))
 s, r, e = call('clear', [[1], 1], said=file('other.json', contracts({'name': 'clear', 'in': [['a', 'write u32[2*n]'], ['n', 'size']]}))); ok(s == 2 and 'not the one in the module' in e, 'a contract that is not the one in the module', (s, r, e))
 s, r, e = call('clear', [[1]]); ok(s == 2 and '(a, n)' in e, 'the message names the arguments', (s, r, e))
@@ -78,14 +86,14 @@ s, r, e = call('clear', [[1], 2]); ok(s == 1 and 'contract' in e, 'too little me
 # --- a word that means nothing is a mistake
 good = {'name': 'clear', 'in': memory}
 for more, near in (({'end': True}, 'ends'), ({'need': ['n <= 5']}, 'needs'), ({'Needs': ['n <= 5']}, 'needs'), ({'gives ': []}, 'gives'), ({'fact': []}, 'facts'), ({'piece': 'n'}, 'pieces'), ({'Out': 'size'}, 'out'), ({'args': []}, 'about'),
-                   ({'ends': 'true'}, 'without quotes'), ({'ends': 1}, 'true or false'), ({'given': 'true'}, 'true or false'), ({'out': 64}, 'out is a text'), ({'pieces': True}, 'pieces is a text'), ({'facts': 'r7 >= 1'}, 'facts is a list'), ({'facts': [{'at': 0, 'fact': 'r7 >= 1', 'when': 1}]}, 'no "when"')):
+                   ({'ends': 'true'}, 'without quotes'), ({'ends': 1}, 'true or false'), ({'given': 'true'}, 'true or false'), ({'out': 64}, 'out is a text'), ({'pieces': True}, 'pieces is a text'), ({'facts': 'r7 >= 1'}, 'facts is a list'), ({'facts': [{'at': 0, 'fact': 'r7 >= 1', 'when': 1}]}, 'no "when"'), ({'facts': [{'at': 0, 'fact': 'r99 >= 1'}]}, 'r99'), ({'gives': ['result >= 0']}, 'no "out"')):
     s, o, e = run('adopt', O, file('x.json', contracts({**good, **more}))); ok(s == 2 and near in e and 'clear' in e, f'contract with {json.dumps(more)}', (s, o, e))
 s, o, e = run('adopt', O, file('x.json', {**contracts(good), 'needs': ['n <= 5']})); ok(s == 2 and '"needs"' in e, 'needs beside functions', (s, o, e))
 s, o, e = run('adopt', O, file('x.json', contracts({**good, 'out': None, 'needs': None}))); ok(s == 0, 'null is the same as nothing', (s, o, e))
 s, o, e = run('adopt', O, file('x.json', contracts())); ok(s == 2 and 'no function' in e, 'contracts without a function', (s, o, e))
 for n in ('', '2nd', 'my factor', 'a-b', 'result', 'n'): s, o, e = run('adopt', O, file('x.json', contracts({'name': 'clear', 'in': memory + [[n, 'u32']]}))); ok(s == 2 and 'clear' in e and json.dumps(n)[1:-1] in e, f'an input called {n!r}', (s, o, e))
 for n in ('scale.part.0', 'größe', 'x' * 65): s, o, e = run('adopt', O, file('x.json', contracts(good, {'name': n, 'in': []}))); ok(s == 2 and '64 letters' in e and 'accepted' not in o, f'a function called {n[:12]}', (s, o, e))
-for t, near in (('{"functions":[{"name":"clear",}]}', 'column 31'), ('{"functions":[\n{"name":"clear" // the loop\n}]}', 'line 2'), ('{"functions":[]', 'too early')): s, o, e = run('adopt', O, file('x.json', t)); ok(s == 2 and near in e, f'broken JSON: {near}', (s, o, e))
+for t, near in (('{"functions":[{"name":"clear",}]}', 'column 31'), ('{"functions":[\n{"name":"clear" // the loop\n}]}', 'line 2'), ('{"functions":[]', 'too early'), ('{"functions":[{"name":"x","name":"y"}]}', 'stands here twice'), ('{"functions":[{"name"}]}', 'a value is missing')): s, o, e = run('adopt', O, file('x.json', t)); ok(s == 2 and near in e, f'broken JSON: {near}', (s, o, e))
 for n, near in (('1 <= n <= 5', 'one comparison'), ('n <= 0x10', '0x10 cannot stand'), ('2*(n+1) <= 8', 'cannot stand')): s, o, e = run('adopt', O, file('x.json', contracts({**good, 'needs': [n]}))); ok(s == 2 and near in e, f'needs {n}', (s, o, e))
 
 for n in (['1 <= 0'], ['n >= 5', 'n <= 4'], ['n < 0'], ['n > 18446744073709551615']): s, o, e = run('adopt', O, file('x.json', contracts({**good, 'needs': n}))); ok(s == 2 and 'no input can keep' in e, f'a contract nobody can keep: {n}', (s, o, e))
@@ -95,6 +103,8 @@ for n in (['n >= 5', 'n <= 6'], ['n >= 1', 'n <= 18446744073709551615']): s, o, 
 for f, near in (({'name': 'past', 'in': memory}, '1 >= 0'), ({'name': 'last', 'in': [['a', 'read u32[n]'], ['n', 'size']], 'out': 'u32'}, 'n >= 1'), ({'name': 'next', 'in': [['a', 'read u32[n]'], ['n', 'size']], 'out': 'u32'}, 'beyond'),
                 ({'name': 'many', 'in': [[x, 'u32'] for x in 'abcefghij'], 'out': 'u32'}, 'at most'), ({'name': 'forever', 'in': [['n', 'u32']], 'ends': True}, 'always ends')):
     s, o, e = run('adopt', O, file('x.json', contracts(f))); ok(s == 1 and near in o, f'{f["name"]} is refused with "{near}"', (s, o, e))
+s, o, e = run('adopt', O, file('x.json', contracts({'name': 'past', 'in': memory, 'facts': [{'at': '0x1', 'fact': 'n >= 1'}]}))); ok(s == 1 and 'The fact at 0x1 was not used' in o, 'a fact at a place where no jump arrives', (s, o, e))
+s, o, e = run('adopt', O, file('x.json', contracts({'name': 'absent', 'in': [], 'optional': True})), '-o', f'{d}/absent.canary'); ok(s == 0 and 'was not written' in o and not os.path.exists(f'{d}/absent.canary'), 'nothing to adopt, nothing written, and it is said', (s, o, e))
 keep = f'{d}/keep.canary'; shutil.copy(M, keep); before = open(keep, 'rb').read()
 s, o, e = run('adopt', O, file('x.json', contracts({'name': 'past', 'in': memory})), '-o', keep); ok(s == 1 and open(keep, 'rb').read() == before and 'not written' in e, 'a refusal leaves the module that was there', (s, o, e))
 for a, near in ((['adopt', '/nowhere.o', J], 'nowhere'), (['check'], 'needs a module'), (['check', '/nowhere'], 'nowhere'), (['call', 'std', 'nothing'], 'no function'), (['call', 'std', 'canary_sum_u32', '[[1],1]', '7'], 'too many'), (['header', J, J], 'too many'), (['nothing'], 'no such command'), (['object', M, '-o', f'{d}/x.asm'], '.s')):
@@ -108,17 +118,19 @@ same = {run('adopt', O, J, '-o', f'{d}/{i}.canary')[0] or open(f'{d}/{i}.canary'
 
 # --- whatever adopt takes, C and C++ take the header
 odd = contracts({'name': 'words', 'about': 'sum */ of int /* and\nmore', 'in': [['int', 'write u32[to]'], ['to', 'size'], ['new', 'u32'], ['uint32_t', 'u32']], 'pieces': 'to'}, {'name': 'clear', 'in': [['bool', 'write u32[from]'], ['from', 'size']], 'pieces': 'from'},
-    {'name': 'copy_u32', 'in': [['to', 'write u32[n]'], ['from', 'read u32[n]'], ['n', 'size']], 'pieces': 'n'}, {'name': 'same_u8', 'in': [['linux', 'u8']], 'out': 'u8'}, {'name': 'same_f64', 'in': [['NULL', 'f64']], 'out': 'f64'}, {'name': 'past', 'in': [['größe', 'write u32[n+1]'], ['n', 'size']], 'needs': ['n <= 1000']})
+    {'name': 'copy_u32', 'in': [['to', 'write u32[n]'], ['from', 'read u32[n]'], ['n', 'size']], 'pieces': 'n'}, {'name': 'scale', 'in': [['a', 'write u32[n]'], ['n', 'size'], ['scale', 'u32']], 'pieces': 'n'}, {'name': 'same_u8', 'in': [['linux', 'u8']], 'out': 'u8'}, {'name': 'same_f64', 'in': [['NULL', 'f64']], 'out': 'f64'}, {'name': 'same_f32', 'in': [['offsetof', 'f32']], 'out': 'f32'}, {'name': 'past', 'in': [['größe', 'write u32[n+1]'], ['n', 'size']], 'needs': ['n <= 1000']})
 X = file('odd.json', odd); s, o, e = run('adopt', O, X, '-o', f'{d}/odd.canary'); ok(s == 0, 'odd names are accepted', (o, e))
 s, o, e = run('header', X, '-o', f'{d}/odd.h'); ok(s == 0 and not o and os.path.exists(f'{d}/odd.h'), 'header -o writes a file', (s, o[:80], e)); run('object', f'{d}/odd.canary', '-o', f'{d}/odd.o')
 if not os.path.exists(f'{d}/odd.h'): open(f'{d}/odd.h', 'w').write(o)
 s, o, e = run('header', 'std'); file('std.h', o)
-use = '#include "odd.h"\n#include "std.h"\nint main(void) { uint32_t a[8] = {9, 9, 9, 9, 9, 9, 9, 9}; words_part(a, 2, 3, 2, 6); clear_part(a, 3, 5); uint32_t b[8]; copy_u32_part(b, a, 1, 7); return b[2] == 5 &&  a[1] == 9 && a[2] == 5 && a[3] == 0 && a[4] == 0 && a[5] == 5 && a[6] == 9 && same_u8(200) == 200 && same_f64(0.5) == 0.5 ? 0 : 1; }\n'
+use = '#include "odd.h"\n#include "std.h"\nint main(void) { uint32_t a[8] = {9, 9, 9, 9, 9, 9, 9, 9}; words_part(a, 2, 3, 2, 6); clear_part(a, 3, 5); uint32_t b[8]; copy_u32_part(b, a, 1, 7); uint32_t c[2] = {2, 3}; scale_part(c, 5, 1, 2); return c[0] == 2 && c[1] == 15 && b[2] == 5 &&  a[1] == 9 && a[2] == 5 && a[3] == 0 && a[4] == 0 && a[5] == 5 && a[6] == 9 && same_u8(200) == 200 && same_f64(0.5) == 0.5 ? 0 : 1; }\n'
 file('use.c', use); file('use.cpp', use)
 for cc, std, f in (('gcc', 'c11', 'use.c'), ('gcc', 'gnu17', 'use.c'), ('gcc', 'c2x', 'use.c'), ('clang', 'c11', 'use.c'), ('clang', 'c2x', 'use.c'), ('g++', 'c++11', 'use.cpp'), ('g++', 'gnu++20', 'use.cpp'), ('clang++', 'c++20', 'use.cpp')):
     if not shutil.which(cc): continue
     p = subprocess.run([cc, f'-std={std}', '-Wall', '-Wextra', '-Werror', f'-I{d}', f'{d}/{f}', f'{d}/odd.o', '-o', f'{d}/use'], capture_output=True, text=True)
     ok(p.returncode == 0 and subprocess.run([f'{d}/use']).returncode == 0, f'the header with {cc} -std={std}', p.stderr)
+for n in ('main', 'size_t', 'bool', 'int'): s, o, e = run('header', file('x.json', contracts({'name': n, 'in': []}))); ok(s == 2 and n in e, f'a function {n} has no header', (s, o[:80], e))
+s, o, e = run('header', file('x.json', contracts({'name': 'clear', 'in': memory, 'pieces': 'n'}, {'name': 'clear_part', 'in': []}))); ok(s == 2 and 'clear_part' in e, 'a function with the name of a part', (s, o[:80], e))
 os.makedirs(f'{d}/one'); os.makedirs(f'{d}/two')
 for n, f in (('one', 'same_u8'), ('two', 'same_u16')): t = f[5:]; json.dump(contracts({'name': f, 'in': [['x', t]], 'out': t}), open(f'{d}/{n}/api.json', 'w')); open(f'{d}/{n}/api.h', 'w').write(run('header', f'{d}/{n}/api.json')[1])
 file('both.c', '#include "one/api.h"\n#include "two/api.h"\nint main(void) { return same_u8(1) + same_u16(1); }\n')
@@ -135,6 +147,8 @@ if os.uname().machine == 'x86_64':
     r = ask([('adopt', {'code': '83ff0b19c0f7d8c3', 'contracts': contracts(at_most)}), ('call', {'name': 'at_most', 'arguments': [10]}), ('call', {'name': 'at_most', 'arguments': [11]}), ('adopt', {'code': '83ff0', 'contracts': contracts({**at_most, 'name': 'odd'})}), ('adopt', {'contracts': contracts(at_most)})])
     ok(not r[0][0] and r[0][1]['reports'][0]['accepted'] and r[1] == (False, {'result': 1}) and r[2] == (False, {'result': 0}), "mcp: Emperor's first program as hexadecimal", r[:3]); ok(r[3][0] and 'hexadecimal' in str(r[3][1]), 'mcp: half a byte', r[3]); ok(r[4][0] and 'object or code' in str(r[4][1]), 'mcp: neither object nor code', r[4])
 r = ask([('functions', {'find': 'copy_f64'}), ('call', {'name': 'copy_f64', 'arguments': [{'zero': 2}, [1, 2], 2]})], M, '--contracts', J); ok(r[0][1]['functions'][0].get('in') == [['a', 'write f64[n]'], ['b', 'read f64[n]'], ['n', 'size']] if isinstance(r[0][1], dict) else False, 'mcp: names and types of your own module', r[0]); ok(r[-1] == (False, {'a0': [1, 2]}), 'mcp: fractions of your own module', r[-1])
+r = ask([('functions', {})], small); ok(isinstance(r[0][1], dict) and r[0][1]['functions'][0].get('in') == [['a', 'read f64[n]'], ['n', 'size']], 'mcp: the library in another file has names and types', r[0])
+r = ask([('call', {'name': 'canary_sum_u32', 'arguments': [6]})], mine); ok(r[0] == (False, {'result': 7}), 'mcp: your own function with a name of the library', r[0])
 r = ask([('call', {'name': 'copy_f64', 'arguments': [{'zero': 2}, [1, 2], 2]})], M); ok(isinstance(r[0][1], dict) and 'note' in r[0][1], 'mcp: a note where the kind is not known', r[0])
 
 print(f'{count - len(wrong)} of {count} right')

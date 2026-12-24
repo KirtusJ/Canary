@@ -155,8 +155,10 @@ pub fn bare(machine: u8, name: &str, contract: &canary::check::Contract, code: V
     elf(&Module { machine, names: vec![name.into()], functions: vec![Function { contract: contract.clone(), body: Some(Body { code, ..Default::default() }) }], proofs: vec![vec![]] })
 }
 /// Words an input cannot be called in C (up to C23) or in C++, and names that headers of systems and compilers use up.
-const TAKEN: &str = " alignas alignof and and_eq asm auto bitand bitor bool break case catch char char8_t char16_t char32_t class co_await co_return co_yield compl concept const const_cast consteval constexpr constinit continue decltype default delete do double dynamic_cast else enum explicit export extern false far float for friend goto if inline int interface linux long mutable namespace near new noexcept not not_eq nullptr operator or or_eq private protected public register reinterpret_cast requires restrict return short signed sizeof small static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename typeof typeof_unqual union unix unsigned using virtual void volatile wchar_t while xor xor_eq NULL CANARY ";
-const ONLY_CPP: &str = " and and_eq asm bitand bitor catch class compl concept const_cast consteval constinit co_await co_return co_yield decltype delete dynamic_cast explicit export friend mutable namespace new noexcept not not_eq operator or or_eq private protected public reinterpret_cast requires static_cast template this throw try typeid typename using virtual xor xor_eq bool true false wchar_t ";
+const TAKEN: &str = " alignas alignof and and_eq asm auto bitand bitor bool break case catch char char8_t char16_t char32_t class co_await co_return co_yield compl concept const const_cast consteval constexpr constinit continue decltype default delete do double dynamic_cast else enum explicit export extern false far float for friend goto if inline int interface linux long mutable namespace near new noexcept not not_eq nullptr offsetof operator or or_eq private protected public register reinterpret_cast requires restrict return short signed sizeof small static static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename typeof typeof_unqual union unix unsigned using virtual void volatile wchar_t while xor xor_eq NULL CANARY ";
+const ONLY_CPP: &str = " and and_eq asm bitand bitor catch class compl concept const_cast consteval constinit co_await co_return co_yield decltype delete dynamic_cast explicit export friend mutable namespace new noexcept not not_eq operator or or_eq private protected public reinterpret_cast requires static_cast template this throw try typeid typename using virtual xor xor_eq ";
+/// Names a function cannot have in C, beside the words of the language
+const USED: &str = " main size_t ptrdiff_t max_align_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t intptr_t uintptr_t ";
 /// What C and C++ have to know.
 pub fn header(list: &[crate::contract::Named], guard: &str) -> Result<String, String> {
     use canary::check::{Kind, Mode};
@@ -166,13 +168,14 @@ pub fn header(list: &[crate::contract::Named], guard: &str) -> Result<String, St
     let c = |t: &str| match t { "u8" => "uint8_t", "u16" => "uint16_t", "u32" => "uint32_t", "u64" => "uint64_t", "i8" => "int8_t", "i16" => "int16_t", "i32" => "int32_t", "i64" => "int64_t", "size" => "size_t", "f32" => "float", "f64" => "double", _ => "void" }.to_string();
     let mut o = format!("/* Written by canary from the contracts. The comment above each function is what it needs; whoever calls it has to keep it. */\n#ifndef {guard}\n#define {guard}\n#include <stddef.h>\n#include <stdint.h>\n#if defined(_WIN32) && defined(__x86_64__)\n#define CANARY __attribute__((sysv_abi))\n#else\n#define CANARY\n#endif\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n");
     for n in list {
-        if !n.name.is_ascii() || among(TAKEN, &n.name) && !among(ONLY_CPP, &n.name) { return Err(format!("C cannot call a function {}", n.name)) }
+        if among(USED, &n.name) || among(TAKEN, &n.name) && !among(ONLY_CPP, &n.name) { return Err(format!("C cannot call a function {}: the name is used for something else there", n.name)) }
+        if n.pieces.is_some() && list.iter().any(|m| m.name == format!("{}_part", n.name)) { return Err(format!("the header needs the name {0}_part for the parts of {0}, and there is a function of that name", n.name)) }
         let mut says = vec![];
         // Names of inputs are for readers only, so one that C or C++ cannot take gets a line behind it.
         let mut own: Vec<String> = n.names[..n.contract.inputs.len()].to_vec();
         for i in 0..own.len() {
             let mut x = own[i].clone();
-            while among(TAKEN, &x) || x.ends_with("_t") || n.pieces.is_some() && (x == "to" || x == "from") || x != own[i] && n.names.contains(&x) { x.push('_') }
+            while among(TAKEN, &x) || x.ends_with("_t") || n.pieces.is_some() && (x == "to" || x == "from" || x == n.name) || x != own[i] && n.names.contains(&x) { x.push('_') }
             if x != own[i] { says.push(format!("{} is called {x} here", own[i])); own[i] = x }
         }
         let args: Vec<String> = n.contract.inputs.iter().zip(&own).zip(&n.types).map(|((k, name), t)| match k {

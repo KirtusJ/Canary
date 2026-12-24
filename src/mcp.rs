@@ -17,6 +17,9 @@ pub fn serve(paths: &[&str], about: Vec<contract::Named>) -> Result<(), String> 
         if m.machine != native::HERE { return Err(format!("{p} is for another kind of processor")) }
         for n in &m.names { s.take(&m, n)? }
     }
+    // What the library says of its functions, wherever they come from, and what was given for these modules
+    let own = std::mem::replace(&mut s.about, crate::library(&s.module)?);
+    s.about.extend(own);
     for n in &s.module.names { crate::said(&s.about, &s.module, n)?; }
     s.fixed = s.module.names.len();
     native::LIMIT.set(2_000_000);

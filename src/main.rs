@@ -64,11 +64,15 @@ fn checked(name: &str) -> Result<Module, No> {
     m.check().map_err(|(f, r)| No(1, format!("{name}: {} is refused at {:#x}: {:?}", m.names.get(f).cloned().unwrap_or_default(), r.at, r.why)))?;
     Ok(m)
 }
-/// The contract of a function as somebody wrote it, with names and types. It has to be the one in the module.
+/// The contract of a function as somebody wrote it down for this module, with names and types. It has to be the one in the module.
 pub fn said<'a>(list: &'a [Named], m: &Module, name: &str) -> Result<Option<&'a Named>, String> {
     let (Some(n), Some(i)) = (list.iter().rev().find(|n| n.name == name), m.names.iter().position(|n| n == name)) else { return Ok(None) };
     if n.contract != m.functions[i].contract { return Err(format!("the contract given for {name} is not the one in the module")) }
     Ok(Some(n))
+}
+/// The contracts of the library that are in the module, whatever its file is called. Another function of the same name is another function.
+pub fn library(m: &Module) -> Result<Vec<Named>, String> {
+    Ok(Contracts::read(STD_CONTRACTS)?.list.into_iter().filter(|n| m.names.iter().position(|x| *x == n.name).is_some_and(|i| m.functions[i].contract == n.contract)).collect())
 }
 fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }
 
@@ -103,9 +107,9 @@ fn run(a: &[String]) -> Result<(), No> {
     let get = |o: &[(&str, &str)], k: &str| o.iter().find(|x| x.0 == k).map(|x| x.1.to_string());
     let write = |p: &str, b: &[u8]| std::fs::write(p, b).map_err(|e| format!("{p}: {e}"));
     let text = |p: &str| if p == "std" { Ok(STD_CONTRACTS.to_string()) } else { std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}")) };
-    // Contracts from the files of --contracts, and those of the library if it is meant
-    let known = |o: &[(&str, &str)], modules: &[&str]| -> Result<Vec<Named>, String> {
-        let mut l = if modules.iter().any(|m| m.starts_with("std")) { Contracts::read(STD_CONTRACTS)?.list } else { vec![] };
+    // Contracts from the files of --contracts
+    let known = |o: &[(&str, &str)]| -> Result<Vec<Named>, String> {
+        let mut l = vec![];
         for x in o.iter().filter(|x| x.0 == "--contracts") { l.extend(Contracts::read(&text(x.1)?).map_err(|e| format!("{}: {e}", x.1))?.list) }
         Ok(l)
     };
@@ -136,7 +140,7 @@ fn run(a: &[String]) -> Result<(), No> {
             // A module without functions helps nobody, and would replace one that does.
             let none = r.module.names.is_empty();
             if let Some(p) = get(&o, "-o") { if !none { write(&p, &file)? } }
-            if !json { if none { println!("0 of {} accepted", r.reports.len()) } else { println!("{} of {} accepted, {} bytes, {}", r.reports.len() - refused, r.reports.len(), file.len(), hex(&file[file.len() - 32..])) } }
+            if !json { if none { println!("0 of {} accepted{}", r.reports.len(), match get(&o, "-o") { Some(p) if refused == 0 => format!(", and {p} was not written"), _ => String::new() }) } else { println!("{} of {} accepted, {} bytes, {}", r.reports.len() - refused, r.reports.len(), file.len(), hex(&file[file.len() - 32..])) } }
             if refused > 0 { return Err(No(1, format!("{refused} refused{}", match get(&o, "-o") { Some(p) if none => format!(", and {p} was not written"), Some(p) => format!("; {p} has the others"), None => String::new() }))) }
         }
         Some("check") => {
@@ -156,7 +160,8 @@ fn run(a: &[String]) -> Result<(), No> {
             let [p, name, ref rest @ ..] = r[..] else { return Err("call needs a module and a name".into()) };
             most(&r, 3)?;
             let m = checked(p)?;
-            let list = known(&o, &[p])?;
+            let mut list = library(&m)?;
+            list.extend(known(&o)?);
             let (out, open) = call(&m, name, rest.first().unwrap_or(&"[]"), said(&list, &m, name)?)?;
             println!("{out}");
             if let Some(o) = open { eprintln!("canary: {o}. `--contracts CONTRACTS.json` says it") }
@@ -203,7 +208,7 @@ fn run(a: &[String]) -> Result<(), No> {
             let m = checked(r.first().ok_or("graph needs a module")?)?;
             println!("{}", graph::of_module(&m)?.show(get(&o, "--at").map(|t| t.parse().map_err(|_| "--at needs a time")).transpose()?)?);
         }
-        Some("mcp") => { let (o, r) = sort(&a[1..], &["--contracts"], &[])?; let list = known(&o, if r.is_empty() { &["std"] } else { &r })?; mcp::serve(&r, list)? }
+        Some("mcp") => { let (o, r) = sort(&a[1..], &["--contracts"], &[])?; let list = known(&o)?; mcp::serve(&r, list)? }
         Some("version" | "--version" | "-V") => println!("canary {}", env!("CARGO_PKG_VERSION")),
         None | Some("help" | "--help" | "-h") => println!("{HELP}"),
         Some(x) => return Err(format!("no such command: {x}. `canary help` lists them").into()),
@@ -278,7 +283,7 @@ fn whole(j: &Json, bits: u32, signed: Option<bool>) -> Result<u64, String> {
 }
 /// A fraction. Three have no number in JSON and are texts, with the names Protocol Buffers and others use.
 fn fraction(j: &Json, bytes: usize) -> Result<f64, String> {
-    let v = match j { Json::Number(v) => *v, Json::Text(t) if t == "NaN" => f64::NAN, Json::Text(t) if t == "Infinity" => f64::INFINITY, Json::Text(t) if t == "-Infinity" => f64::NEG_INFINITY, _ => return Err("a fraction is a number, or \"NaN\", \"Infinity\" or \"-Infinity\"".into()) };
+    let v = match j { Json::Number(v) if v.is_infinite() => return Err("this number is too large for a fraction. \"Infinity\" is written as a text".into()), Json::Number(v) => *v, Json::Text(t) if t == "NaN" => f64::NAN, Json::Text(t) if t == "Infinity" => f64::INFINITY, Json::Text(t) if t == "-Infinity" => f64::NEG_INFINITY, _ => return Err("a fraction is a number, or \"NaN\", \"Infinity\" or \"-Infinity\"".into()) };
     if v.is_finite() && bytes == 4 && (v as f32).is_infinite() { return Err(format!("{v:e} is too large for f32")) }
     Ok(v)
 }
@@ -321,7 +326,8 @@ pub fn values(c: &Contract, text: &str, said: Option<&Named>) -> Result<(Vec<Val
                     },
                     _ => return Err(form()),
                 };
-                if parts { holds[i] = Element::Fraction }
+                // What somebody writes with a sign has one.
+                if parts { holds[i] = Element::Fraction } else if known == Element::Unknown && list.iter().any(|x| matches!(x, Json::Number(v) if *v < 0.0) || matches!(x, Json::Text(t) if t.starts_with('-'))) { holds[i] = Element::Signed }
                 let signed = match known { Element::Signed => Some(true), Element::Unsigned if e <= 8 => Some(false), _ => None };
                 let mut b = Vec::with_capacity(list.len() * unit);
                 for (k, x) in list.iter().enumerate() { let at = |e| say(format!("element {k}: {e}")); if parts { b.extend(bytes(fraction(x, unit).map_err(at)?, unit)) } else { b.extend(&whole(x, 8 * unit as u32, signed).map_err(at)?.to_le_bytes()[..unit]) } }
@@ -355,7 +361,8 @@ pub fn call(m: &Module, name: &str, arguments: &str, said: Option<&Named>) -> Re
                 let one = |b: &[u8]| { let mut v = [0; 8]; v[..b.len()].copy_from_slice(b); let v = u64::from_le_bytes(v); match holds[j] { Element::Fraction => fraction_text(if unit == 4 { f32::from_bits(v as u32) as f64 } else { f64::from_bits(v) }, unit), Element::Signed => { let k = 64 - 8 * unit; big_signed((v << k) as i64 >> k) } _ => big(v) } };
                 out.push(format!("\"a{j}\":[{}]", r.memory[k].chunks(unit).map(one).collect::<Vec<_>>().join(",")));
             }
-            if holds[j] == Element::Unknown && (e == 4 || e == 8) { open.push(format!("a{j}")) }
+            // Bytes are mostly texts, so for them and for pairs of bytes it is said only if another input shows that signs are meant.
+            if holds[j] == Element::Unknown && (e == 4 || e == 8 || e < 4 && *mode != Mode::Read && holds.contains(&Element::Signed)) { open.push(format!("a{j}")) }
             k += 1;
         }
     }
