@@ -113,13 +113,16 @@ class State:
         if v[0] == 'sum':
             x = v[1].reduced(v[2])
             v = summed(x, v[2], v[3])
-            if v[2] < 64 and v[3] and s.within(x, 0, (1 << v[2]) - 1): v = summed(x)
+            v = s.widened(x, v[2], v[3])
         if d == s.sp:
             if v[0] != 'sum' or v[2] != 64: raise Refused('3.4', 'the stack pointer is not known')
             f = v[1].plus(name(0), -1).reduced(64)
             if f.t or not -(1 << 30) <= f.c <= 0 or f.c % (8 if s.m == 1 else 16): raise Refused('3.4', f'the stack pointer would be S {f!r}')
             s.f = f.c; s.deep = max(s.deep, -f.c); s.stack = {p: x for p, x in s.stack.items() if p >= s.f}; return
         s.reg[d] = v
+    def widened(s, x, w, clear):
+        l, h, p = s.lower(x), s.upper(x), 1 << w
+        return summed(x.add(-p * (l // p))) if w < 64 and clear and l is not None and h is not None and l // p == h // p else summed(x, w, clear)
     def get(s, r): return summed(name(0).add(s.f)) if r == s.sp else s.reg[r]
     # 3.3
     def read(s, x, w):
@@ -216,6 +219,7 @@ class State:
             if s.held(x):
                 L = b.bit_length(); r = s.full(x, w)
                 if r is not None and all(a % (1 << L) == 0 for _, a in r.t): c0 = r.c % (1 << L); return s.write(d, s.result_of(r.add((c0 | b) - c0), w))
+            return s.write(d, summed(s.new(b, (1 << max(s.size(x, w), s.size(y, w)).bit_length()) - 1)))
         s.write(d, upto((1 << max(s.size(x, w), s.size(y, w)).bit_length()) - 1))
     def xor(s, d, x, y, w):
         if is_num(x) and not is_num(y): x, y = y, x
@@ -266,7 +270,11 @@ class State:
     def turn(s, d, x, w): v = s.nonzero(x, w); s.write(d, upto((1 << w) - 1) if v is None else summed(s.new(1, (1 << w) - 1)))
     # ---- 3.5, 4.7
     def compare(s, x, y, w):
-        a, b = s.full(x, w), s.full(y, w); s.choices = []; s.flags = None if a is None or b is None else ('compare', a, b, w, 'full', {})
+        def named(e):
+            v = s.read(e, w)
+            if v[0] == 'upto' and is_reg(e): n = s.new(0, (1 << w) - 1); s.write(e[1][0][1], summed(n, w)); return n
+            return v[1] if v[0] == 'sum' and v[2] == w else None
+        a = named(x); b = named(y); s.choices = []; s.flags = None if a is None or b is None else ('compare', a, b, w, 'full', {})
     def result(s, d, w, full='plain'): s.choices = []; s.flags = ('result', d, w, full)
     def lost(s): s.flags = None; s.choices = []
     OPPOSITE = {'equal': 'not equal', 'below': 'above or equal', 'above': 'below or equal', 'less': 'greater or equal', 'greater': 'less or equal', 'minus': 'plus'}; OPPOSITE.update({v: k for k, v in list(OPPOSITE.items())}); OPPOSITE['unknown'] = 'unknown'

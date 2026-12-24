@@ -92,7 +92,9 @@ class Run:
             if v == 0: s.later = (n, s.get(n))
         for k in i.operands:
             if k.type != capstone.CS_OP_MEM or i.mnemonic in ('lea', 'nop'): continue
-            m = k.mem; v = m.disp + (s.get(i.reg_name(m.index)) * m.scale if m.index else 0) + ((CODE + o + i.size if i.reg_name(m.base) == 'rip' else s.get(i.reg_name(m.base))) if m.base else 0) & M
+            m = k.mem
+            if m.index and i.reg_name(m.index) in ('riz', 'eiz'): continue
+            v = m.disp + (s.get(i.reg_name(m.index)) * m.scale if m.index else 0) + ((CODE + o + i.size if i.reg_name(m.base) == 'rip' else s.get(i.reg_name(m.base))) if m.base else 0) & M
             if not (v < 1 << 47 or v >= M + 1 - (1 << 47)): return s.stop('writes outside' if k.access & capstone.CS_AC_WRITE else 'reads outside')
     def access(s, u, kind, at, size, value, _):
         if s.harm: return

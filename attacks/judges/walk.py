@@ -134,7 +134,10 @@ class Reader:
     def arrival(s, st, l, meet):
         k = s.r.byte(2)
         if k == 0: return s.reason(st, Sum(-1), 'nobody gets here')
-        meet([s.r.sum(s.names(st)) for _ in l.names] if k == 2 else None)
+        meet([s.one(st) for _ in l.names] if k == 2 else None)
+    def one(s, st):
+        if s.r.at < s.r.end and s.r.b[s.r.at] == 255: s.r.at += 1; return None
+        return s.r.sum(s.names(st))
     def either(s, st, a, b): st.show(b if s.r.byte(1) else a, 'two inputs do not overlap')
     def falls(s, st, d):
         if s.r.byte(1): st.show(d.add(-1), 'it falls'); return True
@@ -179,13 +182,13 @@ class Walk:
         for r, w, c, v in l.regs: st.reg[r] = upto(ALL) if v is None else s.value(st, v, w, c)
         for d, size, w, c, v in l.stack: st.stack[-d] = (size, s.value(st, v, w, c))
     @staticmethod
-    def value(st, v, w, c): v = v.reduced(w); return summed(v) if w < 64 and c and st.within(v, 0, (1 << w) - 1) else summed(v, w, c)
+    def value(st, v, w, c): return st.widened(v.reduced(w), w, c)
     # 5.2
     def arrive(s, place):
         st = s.st; l = s.link(place)
         if l is None: refuse('5.2', 'a jump to where no link is')
         def meet(written):
-            stands = {s.F + i: x for i, x in enumerate(written)} if written is not None else {}; given = written is not None
+            stands = {s.F + i: x for i, x in enumerate(written) if x is not None} if written is not None else {}
             if st.f != -l.depth: raise Meet('5.2', 'the stack pointer is at another depth', place, ('depth',))
             def inst(v): return v.put(lambda n: name(n) if n < s.F else stands[n] if n in stands else refuse('5.2', 'a name that stands for nothing yet'))
             def same(r, w, c, V, item):
@@ -198,7 +201,7 @@ class Walk:
                     H = v[1]
                     if c: st.show(H, 'a clear upper part'); st.show(Sum((1 << w) - 1).plus(H, -1), 'a clear upper part')
                 n = V.t[0][0] if len(V.t) == 1 and V.c == 0 and V.t[0][1] == 1 else -1
-                if not given and n >= s.F and n not in stands: stands[n] = H; return
+                if n >= s.F and n not in stands: stands[n] = H; return
                 D = H.plus(inst(V), -1)
                 if D.reduced(w) == Sum(0): return
                 try: st.show(D, 'the same value'); st.show(D.times(-1), 'the same value')

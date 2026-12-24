@@ -13,7 +13,10 @@ def example(head):
     raise SystemExit('no example for ' + head.text)
 def make(machine, a, which, log=None):
     """The bytes of a module, or raises Refused"""
-    number = {'x86-64': 1, 'arm64': 2}[machine]; code, places, data_at = book.image(machine, a, which); data = code[data_at:]; end = places[-1][1]; code = code[:end]
+    return explain(machine, a, *book.image(machine, a, which), log)[0]
+def explain(machine, a, code, places, data_at, log=None):
+    """The same for any bytes at these places. Gives the module and its functions."""
+    number = {'x86-64': 1, 'arm64': 2}[machine]; data = code[data_at:]; end = places[-1][1]; code = code[:end]
     tables = [(at, n // w, max(int.from_bytes(data[at + k:at + k + w], 'little') for k in range(0, n, w)), w) for at, n, w in getattr(a, 'typed', [(at, n, 1) for at, n in a.tables])]; doors = []
     if a.doors:
         t = []
@@ -33,7 +36,7 @@ def make(machine, a, which, log=None):
                 if f is None: raise e
             else: raise
         made.append(f[0]); functions.append((start, c, f[1][0], f[1][1], f[1][2]))
-    b = walk.build(number, 0, doors, code, functions, tables, data, [h.name for _, _, h in places]); return b
+    return walk.build(number, 0, doors, code, functions, tables, data, [h.name for _, _, h in places]), made
 def ending(one, e):
     """Tries one number for each link: what a register holds, or how far it is from an input"""
     seen = {}; old = walk.Maker.order_of
