@@ -7,7 +7,19 @@ struct Section<'a> { name: String, kind: u64, flags: u64, body: &'a [u8], link: 
 fn text(b: &[u8], at: usize) -> Option<String> { let e = b.get(at..)?.iter().position(|c| *c == 0)?; String::from_utf8(b[at..at + e].to_vec()).ok() }
 
 /// The function of this name from an ELF object for x86-64 or ARM64.
-pub fn take(file: &[u8], name: &str) -> Result<Taken, String> { take_(file, name).unwrap_or_else(|| Err("this is not an object file that can be read".into())) }
+pub fn take(file: &[u8], name: &str) -> Result<Taken, String> { take_(file, name).unwrap_or_else(|| Err(format!("this is not an object file that can be read{}", kind(file)))) }
+/// What it seems to be instead
+fn kind(b: &[u8]) -> &'static str {
+    match b {
+        [0x7f, b'E', b'L', b'F', 1, ..] => ": it is for 32 bits",
+        [0x7f, b'E', b'L', b'F', _, 1, ..] if n(b, 16, 2) != Some(1) => ": it is a finished program or library. `gcc -c` makes an object file",
+        [0x7f, b'E', b'L', b'F', ..] => ": it is ELF, but damaged or not for x86-64 or ARM64",
+        [0xcf, 0xfa, 0xed, 0xfe, ..] => ": it is for macOS. ELF is needed; `clang --target=aarch64-linux-gnu -c` makes it",
+        [0x64, 0x86, ..] | [0x64, 0xaa, ..] => ": it is for Windows. ELF is needed; `clang --target=x86_64-linux-gnu -c` makes it",
+        _ if b.starts_with(b"!<arch>") => ": it is an archive. `ar x` takes the object files out",
+        _ => ". ELF for x86-64 or ARM64 is needed, as `gcc -c` makes it on Linux. The machine code of one function alone is called NAME.bin",
+    }
+}
 fn take_(b: &[u8], name: &str) -> Option<Result<Taken, String>> {
     if b.get(..6)? != b"\x7fELF\x02\x01" || n(b, 16, 2)? != 1 { return None }
     let machine = n(b, 18, 2)?;
@@ -25,7 +37,7 @@ fn take_(b: &[u8], name: &str) -> Option<Result<Taken, String>> {
     let words = s.get(table.link)?.body;
     // name, value, size, section, kind
     let symbols: Vec<(String, usize, usize, usize, u8)> = (0..table.body.len() / 24).map(|i| { let t = &table.body[24 * i..]; Some((text(words, n(t, 0, 4)? as usize)?, n(t, 8, 8)? as usize, n(t, 16, 8)? as usize, n(t, 6, 2)? as usize, t[4] & 15)) }).collect::<Option<_>>()?;
-    let Some(f) = symbols.iter().find(|y| y.0 == name && y.4 == 2 && y.3 > 0) else { return Some(Err(format!("there is no function {name} in the object file"))) };
+    let Some(f) = symbols.iter().find(|y| y.0 == name && y.4 == 2 && y.3 > 0) else { return Some(Err(format!("there is no function {name} in the object file{}", symbols.iter().find(|y| y.4 == 2 && y.3 > 0 && y.0.starts_with("_Z") && y.0.contains(name)).map_or(String::new(), |y| format!(". There is {}, a name of C++: declare it extern \"C\"", y.0))))) };
     let mut code = s.get(f.3)?.body.get(f.1..f.1 + f.2)?.to_vec();
     let mut data: Vec<u8> = vec![];
     let mut placed: BTreeMap<usize, usize> = BTreeMap::new();

@@ -1,22 +1,26 @@
 //! A tool server for language models: one JSON-RPC message on each line. Speaks the stateless protocol of 28 July 2026 and the
-//! ones before it. It reads no files and writes none. Everything that runs has been checked, and gets two seconds.
+//! ones before it. It reads no files and writes none. Everything that runs has been checked, and gets two seconds on Linux.
 //! A model can propose facts for a function that was refused. They are checked like everything else.
 use crate::{adopt::{self, Contracts}, contract, elf, graph::{Graph, OPEN}, json::{quote, Json}, native, object};
 use canary::{check::*, module::Module};
 use std::io::{BufRead, Write};
 
-const ABOUT: &str = "Machine code with contracts, checked before it runs. functions lists what is here, call runs one, adopt takes new functions out of an object file (ELF, x86-64 or ARM64, base64) with their contracts. If adopt refuses, it says at which place in the code what could not be shown; a fact you give there is tried and checked, never believed. graph shows what calls what in space and time.";
+const ABOUT: &str = "Machine code with contracts, checked before it runs. Use this for fast work on arrays, text and numbers with the functions that are here, and for running machine code that nobody has to trust. functions lists what is here, call runs one, adopt takes new functions with their contracts out of an object file (ELF, x86-64 or ARM64, base64), or one function as its bare machine code in hexadecimal. If adopt refuses, it says at which place in the code what could not be shown; a fact you give there is tried and checked, never believed. graph shows what calls what in space and time.";
 struct Server { module: Module, about: Vec<contract::Named>, graph: Graph, clock: i64, fixed: usize }
 
-pub fn serve(paths: &[String]) -> Result<(), String> {
-    let mut s = Server { module: Module { machine: native::HERE, ..Default::default() }, about: Contracts::read(crate::STD_CONTRACTS)?.list, graph: Graph::default(), clock: 0, fixed: 0 };
-    let std = ["std".to_string()];
-    for p in if paths.is_empty() { &std[..] } else { paths } {
+/// `about`: the contracts somebody wrote down, for names and types a module does not have
+pub fn serve(paths: &[&str], about: Vec<contract::Named>) -> Result<(), String> {
+    let mut s = Server { module: Module { machine: native::HERE, ..Default::default() }, about, graph: Graph::default(), clock: 0, fixed: 0 };
+    for p in if paths.is_empty() { &["std"] } else { paths } {
         let m = crate::open(p)?;
-        m.check().map_err(|e| format!("{p}: {e:?}"))?;
+        if cfg!(windows) { m.check_bare() } else { m.check() }.map_err(|e| format!("{p}: {e:?}"))?;
         if m.machine != native::HERE { return Err(format!("{p} is for another kind of processor")) }
         for n in &m.names { s.take(&m, n)? }
     }
+    // What the library says of its functions, wherever they come from, and what was given for these modules
+    let own = std::mem::replace(&mut s.about, crate::library(&s.module)?);
+    s.about.extend(own);
+    for n in &s.module.names { crate::said(&s.about, &s.module, n)?; }
     s.fixed = s.module.names.len();
     native::LIMIT.set(2_000_000);
     let (input, mut out) = (std::io::stdin().lock(), std::io::stdout().lock());
@@ -32,8 +36,8 @@ type Tool = (&'static str, &'static str, &'static str, bool);
 const TOOLS: [Tool; 6] = [
     ("functions", "What is here: name, what it does, its inputs and what it needs. Without `find` all; with it those whose name or description contains it.", r#"{"type":"object","properties":{"find":{"type":"string"}},"additionalProperties":false}"#, false),
     ("show", "Everything about one function: contract, machine code, and what is known at each place a jump goes to.", r#"{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}"#, false),
-    ("call", "Runs a function. Arguments in the order of the contract: numbers (above 2^53 as texts), memory as a list of numbers, as a text (its bytes), {\"fractions\":[...]} or {\"zero\":N}. Memory that is written comes back as aN.", r#"{"type":"object","properties":{"name":{"type":"string"},"arguments":{"type":"array"}},"required":["name","arguments"],"additionalProperties":false}"#, false),
-    ("adopt", "Takes functions out of an object file. contracts: {\"functions\":[{\"name\":\"sum\",\"in\":[[\"a\",\"read u32[n]\"],[\"n\",\"size\"]],\"out\":\"u64\",\"needs\":[\"n >= 1\"],\"gives\":[\"result >= 0\"],\"facts\":[{\"at\":24,\"fact\":\"r1 <= n\"}]}]}. Memory is read, write or shared; its size is a sum of inputs times numbers. Compile C with -O2 -ffunction-sections -fno-jump-tables -fcf-protection=none -fno-stack-protector -ffreestanding, and with gcc -fno-ipa-ra -fno-ipa-stack-alignment.", r#"{"type":"object","properties":{"object":{"type":"string","description":"base64"},"contracts":{"type":"object"}},"required":["object","contracts"],"additionalProperties":false}"#, true),
+    ("call", "Runs a function. Arguments in the order of the contract: numbers (from 2^53 on as texts), memory as a list of numbers, as a text (its bytes) or {\"zero\":N} for N elements that are 0. Fractions can also be \"NaN\", \"Infinity\" and \"-Infinity\". A number that does not fit its type is refused. Memory that is written comes back as aN.", r#"{"type":"object","properties":{"name":{"type":"string"},"arguments":{"type":"array"}},"required":["name","arguments"],"additionalProperties":false}"#, false),
+    ("adopt", "Takes functions out of an object file (object, base64), or one function that is given as its machine code alone (code, hexadecimal), as Emperor keeps it. contracts: {\"functions\":[{\"name\":\"sum\",\"in\":[[\"a\",\"read u32[n]\"],[\"n\",\"size\"]],\"out\":\"u64\",\"needs\":[\"n >= 1\"],\"gives\":[\"result >= 0\"],\"facts\":[{\"at\":24,\"fact\":\"r1 <= n\"}]}]}. Memory is read, write or shared; its size is a sum of inputs times numbers. Compile C with -O2 -ffunction-sections -fno-jump-tables -fcf-protection=none -fno-stack-protector -ffreestanding, and with gcc -fno-ipa-ra -fno-ipa-stack-alignment.", r#"{"type":"object","properties":{"object":{"type":"string","description":"an ELF object file, base64"},"code":{"type":"string","description":"instead of object: the machine code of one function, hexadecimal"},"contracts":{"type":"object"}},"required":["contracts"],"additionalProperties":false}"#, true),
     ("drop", "Takes a function that was adopted here out again. What was here at the start stays.", r#"{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}"#, true),
     ("graph", "What calls what. Every function has a place, a size (bytes of code, bytes of stack, known facts) and a life: the time counts what happened here. at: only what was there then.", r#"{"type":"object","properties":{"at":{"type":"integer"}},"additionalProperties":false}"#, false),
 ];
@@ -94,10 +98,22 @@ impl Server {
                 Ok(format!("{{\"functions\":[\n{}\n]}}", list.join(",\n")))
             }
             "show" => crate::show(&self.module, Some(text("name")?)),
-            "call" => crate::call(&self.module, text("name")?, &a.get("arguments").ok_or("arguments are missing")?.to_string()),
+            "call" => {
+                let n = text("name")?;
+                let (out, open) = crate::call(&self.module, n, &a.get("arguments").ok_or("arguments are missing")?.to_string(), crate::said(&self.about, &self.module, n)?).map_err(|e| e.1)?;
+                Ok(match open { Some(o) => format!("{}{}\"note\":{}}}", &out[..out.len() - 1], if out == "{}" { "" } else { "," }, quote(&o)), None => out })
+            }
             "adopt" => {
-                let object = base64(text("object")?).ok_or("object is not base64")?;
                 let c = Contracts::read(&a.get("contracts").ok_or("contracts are missing")?.to_string())?;
+                if c.list.is_empty() { return Err("the contracts name no function".into()) }
+                let object = match (a.get("object"), a.get("code")) {
+                    (Some(_), None) => base64(text("object")?).ok_or("object is not base64")?,
+                    (None, Some(_)) => {
+                        let [n] = &c.list[..] else { return Err("machine code alone is one function, with one contract".into()) };
+                        object::bare(native::HERE, &n.name, &n.contract, hexadecimal(text("code")?).ok_or("code is not hexadecimal")?)?
+                    }
+                    _ => return Err("either object or code is needed".into()),
+                };
                 if let Some(n) = c.list.iter().find(|n| self.module.names.contains(&n.name)) { return Err(format!("{} is here already; drop it first or choose another name", n.name)) }
                 if c.given.iter().any(|g| *g) { return Err("a function cannot be given from outside here".into()) }
                 if c.list.first().and_then(|n| elf::take(&object, &n.name).ok()).is_some_and(|t| t.machine != native::HERE) { return Err("this object file is for another kind of processor".into()) }
@@ -117,9 +133,14 @@ impl Server {
                 if let Some(k) = (0..self.graph.names.len()).rev().find(|k| self.graph.names[*k] == n) { self.graph.life[k][1] = self.clock }
                 Ok(format!("{{\"dropped\":{},\"time\":{}}}", quote(n), self.clock))
             }
-            _ => { let _ = object::elf; self.graph.show(a.get("at").and_then(Json::whole)) }
+            _ => { self.graph.show(a.get("at").and_then(Json::whole)) }
         }
     }
+}
+fn hexadecimal(t: &str) -> Option<Vec<u8>> {
+    let t: Vec<u8> = t.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
+    if t.is_empty() || t.len() % 2 != 0 { return None }
+    t.chunks(2).map(|p| Some((p[0] as char).to_digit(16)? as u8 * 16 + (p[1] as char).to_digit(16)? as u8)).collect()
 }
 fn base64(t: &str) -> Option<Vec<u8>> {
     let mut out = vec![];

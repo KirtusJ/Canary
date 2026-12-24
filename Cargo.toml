@@ -1,6 +1,6 @@
 [package]
 name = "canary"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/KirtusJ/Canary"
@@ -36,3 +36,7 @@ path = "tests/tools/arm.rs"
 [[example]]
 name = "attack"
 path = "tests/tools/attack.rs"
+
+[[example]]
+name = "reasons"
+path = "tests/tools/reasons.rs"

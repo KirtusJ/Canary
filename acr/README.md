@@ -10,5 +10,8 @@
 | Proposed demolition | [04_Demolition.md](04_Demolition.md): the attacks, and what they broke |
 | Findings and limitations | [05_Findings.md](05_Findings.md): what became of each claim, and what is open |
 | Final checks and certification | [06_Certification.md](06_Certification.md): what was run at the end, and why this is not a certificate |
+| Afterwards | [07_Reviews.md](07_Reviews.md): the first reviews by others, what was true, and version 0.1.1 |
 
-All stages were written by the one who built Canary. That is worth something, because the attacks found real holes, and it is not enough. The review that counts is one by somebody else.
+The first six stages were written by the one who built Canary. That is worth something, because the attacks found real holes, and it is not enough. The review that counts is one by somebody else.
+
+A [second review](second/README.md), with stages of its own, looks at the brand, at what is said in public, at ordinary use and at the family.

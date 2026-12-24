@@ -53,6 +53,17 @@ for cc in gcc clang; do have $cc || continue
   [ "$names" = 1 ]
   $cc -O2 -I"$here/include" -I"$d" "$here/tests/workers.c" "$d/std.o" -o "$d/workers" -lpthread; say "$cc, threads against each other" "$("$d/workers" 5 | tail -1)"
 done
+# In a shared library a name can belong to a function of the program. What is checked still calls what is checked.
+if have gcc; then
+  cat > "$d/taker.c" <<'C'
+#include "canary.h"
+#include <stdio.h>
+void canary_sort_u64(uint64_t *restrict a, size_t n, uint64_t *restrict work) { (void)a; (void)n; (void)work; puts("a function of the program stands in for a checked one"); }
+int main(void) { uint32_t key[3] = {30, 10, 20}, order[3]; uint64_t work[6]; canary_order_u32(key, 3, order, work); if (order[0] != 1 || order[1] != 2 || order[2] != 0) return 1; puts("its calls stay inside"); return 0; }
+C
+  gcc -shared "$d/std.o" -o "$d/libstd.so"; gcc -O1 -I"$d" "$d/taker.c" "$d/libstd.so" -Wl,-rpath,"$d" -o "$d/taker"; say "a shared library, and a program with the same names" "$("$d/taker" | tail -1)"
+  "$d/taker" | grep -q "stay inside"
+fi
 if have rustc; then
   cat > "$d/use.rs" <<'R'
 extern "C" { fn canary_sum_u32(a: *const u32, n: usize) -> u64; fn canary_number_write(v: u64, out: *mut u8) -> usize; }

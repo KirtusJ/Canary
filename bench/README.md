@@ -46,10 +46,12 @@ ring_put         1.00                                        1.00         1.00
 37 functions; 24 more than 5 % faster than the better compiler, 7 the same, 6 slower
 ```
 
+The other functions of the library were not measured.
+
 ## How to read this
 
 - The machine code of the library comes from the same two compilers. So this does not compare languages. It compares a library written with vectors in mind and checked, with loops that are not.
-- **Not the same work.** Sums of fractions are added in several rows at once, so their last digits can differ from the plain loop, and a compiler may not do that without being asked. Sorting, hashing, CRC and binary search use other methods than the plain versions.
-- **Where Canary is slower.** `move` and `compare` meet the C library, which is what the compilers call, and which has code for 64-byte vectors that this processor has and v3 does not. `take_u32`, `sum_by_u32` and `join_u32` check every index they read from memory. Plain C does not, and that is the price: 1 to 19 %, and for the smallest join 42 %.
+- **Not the same work.** Sums of fractions are added in several rows at once, so their last digits can differ from the plain loop, and a compiler may not do that without being asked. Sorting, hashing, CRC and binary search use other methods than the plain versions: sorting is measured against `qsort`, and the plain hash is FNV-1a, whose results are others.
+- **Where Canary is slower.** `move` and `compare` meet the C library, which is what the compilers call, and which has code for 64-byte vectors that this processor has and v3 does not. `take_u32`, `sum_by_u32`, `join_u32` and `layers` check every index they read from memory. Plain C does not, and that is the price: up to 19 % of the speed, and for the smallest join 42 %.
 - Being checked costs nothing while a function runs. What costs is a comparison the function needs so that it can be accepted.
 - For SHA-256 there is also `canary_sha256_blocks_ni`, for processors with instructions for it. It is not in the table, since the plain version cannot use them.
