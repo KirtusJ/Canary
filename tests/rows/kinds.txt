@@ -1,0 +1,140 @@
+table squares: u8 = 0 1 4 9 16 25 36 49
+  64 81
+table big: u64 = 1 0xffffffffffffffff 3
+table small: i16 = -5 300 7
+
+fn square(i) -> u32 needs i < 10 gives result <= 81
+    t = squares
+    x = t[i]
+    return x
+
+fn pick(i) -> i64
+    if i >= 3 -> none
+    a = big
+    b = small
+    x = a[i]
+    y: i64 = b[i]
+    z = x + y
+    return z
+  link none
+    return 0
+
+# f(x) = sum of the squares of the digits
+fn digits(n) -> u64
+    t = squares
+    s = 0
+    ten = 10
+    left = 20
+  link more
+    d = n % ten
+    n = n / ten
+    if d >= 10 -> bad
+    x = t[d]
+    s += x
+    left -= 1
+    if left == 0 -> bad
+    if n != 0 -> more
+  link bad
+    return s
+
+fn count_up(c: shared u64[n], n, i, by) -> u64 needs i < n
+    old = add c[i] by
+    return old
+
+fn shares(c: shared u32[8], x: u32) -> u32
+    add c[0] 1
+    or c[1] x
+    and c[2] x
+    xor c[3] x
+    old = exchange c[4] x
+    was = compare c[5] 7 x
+    c[6] = x
+    y = c[7]
+    c[7] = 9
+    r = old + was
+    r += y
+    return r
+
+fn try_add(c: shared u64[n], n, i, by, left) -> u64 needs i < n
+  link again
+    if left == 0 -> out
+    left -= 1
+    old = c[i]
+    new = old + by
+    was = compare c[i] old new
+    if was != old -> again
+    return 1
+  link out
+    return 0
+
+fn dot(a: read f64[n], b: read f64[n], n) -> f64
+    s: f64 = 0
+    i = 0
+  link more
+    if i >= n -> done
+    x: f64 = a[i]
+    y: f64 = b[i]
+    x = x * y
+    s += x
+    i += 1
+    -> more
+  link done
+    return s
+
+fn mix(a: f64, b: f64, k: i64, n, f: f32) -> f64
+    x: f64 = a + b
+    y: f64 = a - x
+    x = b / y
+    z: f64 = k
+    z = x - z
+    u: f64 = n
+    u = u * 0.1
+    z = z + u
+    g: f64 = f
+    z = g - z
+    z = 1.5 - z
+    if z < 100.25 -> small
+    z = sqrt z
+  link small
+    z = abs z
+    return z
+
+fn whole(a: f64) -> i64
+    n: i64 = whole a
+    return n
+fn bits(a: f32) -> u32
+    n: u32 = bits a
+    return n
+fn compares(a: f64, b: f64) -> u64
+    r = 0
+    if a < b -> a1
+    r += 1
+  link a1
+    if a <= b -> a2
+    r += 2
+  link a2
+    if a > b -> a3
+    r += 4
+  link a3
+    if a >= b -> a4
+    r += 8
+  link a4
+    if a == b -> a5
+    r += 16
+  link a5
+    if a != b -> a6
+    r += 32
+  link a6
+    return r
+fn single(a: f32, b: f32, m: write f32[4]) -> f32
+    x: f32 = a * b
+    m[1] = x
+    x -= 0.1
+    m[2] = 3.25
+    y: f32 = m[1]
+    y = x / y
+    y = y + a
+    return y
+fn chain(a: f64, b: f64, n: i64, c: f32) -> f64
+    x: f64 = mix(b, a, n, 3, c)
+    return x
