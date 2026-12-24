@@ -118,7 +118,8 @@ static inline unsigned canary_pool_start(canary_pool *p, unsigned workers) {
 static inline void canary_share(canary_pool *p, size_t n, size_t step, canary_piece piece, void *context) {
     if (n == 0) return;
     if (step == 0) step = 1;
-    /* The counter goes past n by at most one step for each worker. It must not go around. */
+    /* canary_next takes no more, so that its counter cannot go around. Nobody has so much, but a wrong n should do no harm. */
+    if (n > (size_t)1 << (sizeof(size_t) == 8 ? 48 : 31)) { piece(context, 0, n); return; }
     if (step > n) step = n;
     canary_mutex_lock(&p->mutex);
     p->piece = piece; p->context = context; p->n = n; p->step = step; p->next = 0;

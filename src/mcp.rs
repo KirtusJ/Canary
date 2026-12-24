@@ -1,5 +1,5 @@
 //! A tool server for language models: one JSON-RPC message on each line. Speaks the stateless protocol of 28 July 2026 and the
-//! ones before it. It reads no files and writes none. Everything that runs has been checked, and gets two seconds.
+//! ones before it. It reads no files and writes none. Everything that runs has been checked, and gets two seconds on Linux.
 //! A model can propose facts for a function that was refused. They are checked like everything else.
 use crate::{adopt::{self, Contracts}, contract, elf, graph::{Graph, OPEN}, json::{quote, Json}, native, object};
 use canary::{check::*, module::Module};
@@ -13,7 +13,7 @@ pub fn serve(paths: &[String]) -> Result<(), String> {
     let std = ["std".to_string()];
     for p in if paths.is_empty() { &std[..] } else { paths } {
         let m = crate::open(p)?;
-        m.check().map_err(|e| format!("{p}: {e:?}"))?;
+        if cfg!(windows) { m.check_bare() } else { m.check() }.map_err(|e| format!("{p}: {e:?}"))?;
         if m.machine != native::HERE { return Err(format!("{p} is for another kind of processor")) }
         for n in &m.names { s.take(&m, n)? }
     }

@@ -84,7 +84,7 @@ fn run(a: &[String]) -> Result<(), String> {
                 // NAME.bin is the machine code of one function and nothing else, as Emperor keeps it.
                 let Some(name) = std::path::Path::new(p).file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".bin")) else { return Ok(b) };
                 let i = c.list.iter().position(|n| n.name == name).ok_or(format!("{p} holds machine code, and the contracts have no {name}"))?;
-                Ok(object::elf(&Module { machine: own, names: vec![name.into()], functions: vec![Function { contract: c.list[i].contract.clone(), body: Some(Body { code: b, ..Default::default() }) }], proofs: vec![vec![]] }))
+                object::elf(&Module { machine: own, names: vec![name.into()], functions: vec![Function { contract: c.list[i].contract.clone(), body: Some(Body { code: b, ..Default::default() }) }], proofs: vec![vec![]] })
             }).collect::<Result<Vec<_>, String>>()?;
             let with = o.iter().filter(|x| x.0 == "--with").map(|x| checked(x.1)).collect::<Result<Vec<_>, _>>()?;
             let limit = get(&o, "--limit").map_or(Ok(2_000_000), |l| l.parse().map_err(|_| "--limit needs a number"))?;
@@ -135,7 +135,7 @@ fn run(a: &[String]) -> Result<(), String> {
             let m = checked(p)?;
             let m = if names.is_empty() { m } else { pick(&m, names)? };
             let out = get(&o, "-o").ok_or("-o says where to")?;
-            let b = if out.ends_with(".obj") { object::coff(&m)? } else if out.ends_with(".s") { object::lines(&m, get(&o, "--mac").is_some()).into_bytes() } else { object::elf(&m) };
+            let b = if out.ends_with(".obj") { object::coff(&m)? } else if out.ends_with(".s") { object::lines(&m, get(&o, "--mac").is_some()).into_bytes() } else { object::elf(&m)? };
             write(&out, &b)?;
         }
         Some("header") => {
@@ -242,7 +242,7 @@ pub fn call(m: &Module, name: &str, arguments: &str) -> Result<String, String> {
     // The tripwire: is the code still what was checked?
     if !l.intact() { return Err("ALARM: the code was changed while it ran".into()) }
     let mut out = vec![];
-    match c.output { Some(Kind::Number(64, false)) => out.push(format!("\"result\":{}", big(r.number))), Some(Kind::Number(w, s)) => out.push(format!("\"result\":{}", if s { let k = 64 - w; big_signed((r.number << k) as i64 >> k) } else { big(r.number) })), Some(Kind::Fraction(_)) => out.push(format!("\"result\":{}", r.fraction)), _ => {} }
+    match c.output { Some(Kind::Number(64, false)) => out.push(format!("\"result\":{}", big(r.number))), Some(Kind::Number(w, s)) => out.push(format!("\"result\":{}", if s { let k = 64 - w; big_signed((r.number << k) as i64 >> k) } else { big(r.number) })), Some(Kind::Fraction(_)) => out.push(format!("\"result\":{}", fraction(r.fraction))), _ => {} }
     let mut k = 0;
     for (j, x) in c.inputs.iter().enumerate() {
         if let Kind::Memory { element, mode, .. } = x {
@@ -254,7 +254,9 @@ pub fn call(m: &Module, name: &str, arguments: &str) -> Result<String, String> {
 }
 /// Numbers above 2^53 as texts, because many who read JSON would round them.
 fn big(v: u64) -> String { if v < 1 << 53 { v.to_string() } else { format!("\"{v}\"") } }
-fn big_signed(v: i64) -> String { if v.abs() < 1 << 53 { v.to_string() } else { format!("\"{v}\"") } }
+fn big_signed(v: i64) -> String { if v.unsigned_abs() < 1 << 53 { v.to_string() } else { format!("\"{v}\"") } }
+/// JSON has no infinity or not-a-number, so a result that is neither is null.
+fn fraction(v: f64) -> String { if v.is_finite() { v.to_string() } else { "null".into() } }
 fn filter(m: &Module, name: &str, input: Vec<u8>) -> Result<Vec<u8>, String> {
     let i = m.names.iter().position(|n| n == name).ok_or(format!("there is no function {name}"))?;
     let c = &m.functions[i].contract;

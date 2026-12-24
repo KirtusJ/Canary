@@ -28,7 +28,7 @@ The array can be empty, and this function writes to it anyway. With `<` instead 
 
 [Write for it](docs/contracts.md) · [What is safe](docs/safety.md) · [The file](docs/format.md) · [The review](acr/README.md) · [The proof](proof/Canary.lean) · [Artwork](design/README.md)
 
-> This is a first version, 0.1. It has been attacked by its author and by nobody else, and [holes were found and closed](acr/04_Demolition.md) on the way. Do not rely on it where a mistake would hurt.
+> This is a first version, 0.1.1. The [first reviews by others](acr/07_Reviews.md) found serious holes in 0.1, and they are closed. The next version is [being planned](https://github.com/KirtusJ/Canary/tree/foundation/plan). Do not rely on it where a mistake would hurt.
 
 ## How it works
 

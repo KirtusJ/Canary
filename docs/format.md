@@ -1,6 +1,6 @@
 # The file, CN01
 
-A module is one file. Every byte has one meaning, there is one way to write a module, and a file that is one bit different is refused.
+A module is one file. Every byte has one meaning, there is one way to write a module, and a file that was changed without a new fingerprint is refused.
 
 ```
 "CN01"  machine  count  { name  contract  body? }  sha-256 of everything before
