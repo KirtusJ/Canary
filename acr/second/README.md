@@ -12,4 +12,4 @@ The [first review](../README.md) asked whether the checker can be trusted. It wa
 | Findings and limitations | [05_Findings.md](05_Findings.md): twenty verdicts, corrections, and what comes next, each with a test |
 | Final checks and certification | [06_Certification.md](06_Certification.md): what was run, and why this stage stays open |
 
-In one sentence: the part that decides was left as it is, and got a second witness for its arithmetic; the part around it gave wrong answers in ordinary use and was repaired.
+In short: the part around the checker gave wrong answers in ordinary use, and was repaired. The checker was left as it is, and got a second witness for its arithmetic. That it had a hole elsewhere was found by [somebody else](04_Demolition.md#what-somebody-else-broke-meanwhile) at the same time, and showed how far such a witness can see.

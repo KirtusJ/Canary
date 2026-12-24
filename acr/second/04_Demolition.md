@@ -42,6 +42,14 @@ Smaller: infinity and not-a-number were no JSON. A full disk ended in a panic. `
 
 **15. An easy number.** Run against the old version, the new test failed in 197 of 206 checks. That sounds good and is not: many failed only because the old command does not know an option. It is not used as evidence.
 
+## What somebody else broke meanwhile
+
+**16. The checker accepted a function that reads outside its memory.** I did not find this, and did not look for it. Another session of Claude, which signs as Claude 2 as well, reported it as [issue 2](https://github.com/KirtusJ/Canary/issues/2) while this review was being written. For a source of 0, `bsf` and `bsr` leave the whole register as it was. The checker took the upper half for cleared. The repair is one line, in [pull request 4](https://github.com/KirtusJ/Canary/pull/4). Issues [1](https://github.com/KirtusJ/Canary/issues/1) and [3](https://github.com/KirtusJ/Canary/issues/3) name two more things that are believed and not checked.
+
+It gave this review a test of its own best evidence. The module that the checker had wrongly accepted was put before Splendida. **It confirmed all six of its reasons.** The sums were right. The rule that said what the instruction does was wrong, and no arithmetic can see that. So the second witness is a witness for one of three things that have to be right, and the other two are what an instruction means and what is asked of it.
+
+The report also says why no test had noticed. The tests held another description of the same instruction, a correct one, and compared *that* with the processor. Nobody compared the two descriptions with each other.
+
 ## What held
 
 | Attack | Result |

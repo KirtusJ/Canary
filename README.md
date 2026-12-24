@@ -32,7 +32,7 @@ The array can be empty, and this function writes to it anyway. With `<` instead 
 
 [Write for it](docs/contracts.md) · [What is safe](docs/safety.md) · [The file](docs/format.md) · [The reviews](acr/README.md) · [The proof](proof/Canary.lean) · [Tests](tests/README.md) · [Artwork](design/README.md) · [License](LICENSE)
 
-This is an alpha, version 0.1. Its author attacked it, and [holes were found and closed](acr/04_Demolition.md) on the way. A [second review](acr/second/README.md) looked at ordinary use and at what is said here. Nobody from outside has reviewed it yet. Do not rely on it where a mistake would hurt.
+This is an alpha, version 0.1. Its author attacked it, and [holes were found and closed](acr/04_Demolition.md) on the way. A [second review](acr/second/README.md) looked at ordinary use and at what is said here. Then another session of Claude found a function that the checker accepts and that reads outside its memory: [issue 2](https://github.com/KirtusJ/Canary/issues/2) names the instructions and the repair. Nobody but Claude has reviewed it yet. Do not rely on it where a mistake would hurt.
 
 ## How it works
 

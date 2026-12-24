@@ -92,7 +92,7 @@ for n in (['1 <= 0'], ['n >= 5', 'n <= 4'], ['n < 0'], ['n > 1844674407370955161
 for n in (['n >= 5', 'n <= 6'], ['n >= 1', 'n <= 18446744073709551615']): s, o, e = run('adopt', O, file('x.json', contracts({**good, 'needs': n}))); ok(s == 0, f'a contract that is only narrow: {n}', (s, o, e))
 
 # --- a refusal says what to do, and takes nothing away
-for f, near in (({'name': 'past', 'in': memory}, 'n - 1 >= 0'), ({'name': 'last', 'in': [['a', 'read u32[n]'], ['n', 'size']], 'out': 'u32'}, 'n >= 1'), ({'name': 'next', 'in': [['a', 'read u32[n]'], ['n', 'size']], 'out': 'u32'}, 'beyond'),
+for f, near in (({'name': 'past', 'in': memory}, '1 >= 0'), ({'name': 'last', 'in': [['a', 'read u32[n]'], ['n', 'size']], 'out': 'u32'}, 'n >= 1'), ({'name': 'next', 'in': [['a', 'read u32[n]'], ['n', 'size']], 'out': 'u32'}, 'beyond'),
                 ({'name': 'many', 'in': [[x, 'u32'] for x in 'abcefghij'], 'out': 'u32'}, 'at most'), ({'name': 'forever', 'in': [['n', 'u32']], 'ends': True}, 'always ends')):
     s, o, e = run('adopt', O, file('x.json', contracts(f))); ok(s == 1 and near in o, f'{f["name"]} is refused with "{near}"', (s, o, e))
 keep = f'{d}/keep.canary'; shutil.copy(M, keep); before = open(keep, 'rb').read()

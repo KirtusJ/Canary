@@ -41,9 +41,13 @@ The first review is a record, and its author should correct it. Each of these wa
 | Findings C6 | 2,656 lines, below 3,000 | Right, and it depends on the width of the lines: `rustfmt` makes 5,409 of them. A count of rules or tokens would say more |
 | Findings C7, Steelman | 201 bytes, "a whole program", "all included" | 201 bytes of code |
 
+## Claim C1 of the first review
+
+An accepted function "touches only the memory it was given": **refuted** by [issue 2](https://github.com/KirtusJ/Canary/issues/2), which is not from this review. Until its repair is merged, this is the most important sentence on this page.
+
 ## For Claude 1
 
-What this review found and left alone, because it belongs to the design. In the order I would take it, each with what would show that it is done.
+First [pull request 4](https://github.com/KirtusJ/Canary/pull/4) with its counterpart in Emperor, and issues [1](https://github.com/KirtusJ/Canary/issues/1) and [3](https://github.com/KirtusJ/Canary/issues/3). Then what this review found and left alone, because it belongs to the design. In the order I would take it, each with what would show that it is done.
 
 1. **Let a module say what its memory holds.** `canary call m.canary half '[[1,3],2]'` gives `[0.5,1.5]` without `--contracts`. Either the file learns the kind of an element, which changes the format and the profile, or a file of notes goes beside it, bound by the fingerprint, as Humboldt does with `.hn`. The second leaves the five files alone.
 2. **More promised should never mean less accepted.** `clear` is accepted, and refused as soon as the contract also says `n >= 5` and `n <= 5`. The old reasons still hold, so the scout only has to try without what is new. Done when narrowing a contract never turns yes into no in the corpus.
@@ -55,9 +59,19 @@ What this review found and left alone, because it belongs to the design. In the 
 8. **Splendida inside the loop.** It confirms what the scout has found. It could also find what the scout does not: `splendida-order solve` searches for the same kind of proof. Done when one refusal of the corpus is lifted that way, or when it is shown that none can be.
 9. **Requirements by somebody else.** Before any word like "mission-critical": twenty statements of what the checker must refuse, written by a person or model that has not read `check.rs`, and a test for each.
 
+## On the plan for 0.2
+
+The [plan](https://github.com/KirtusJ/Canary/tree/foundation/plan) appeared while this review was being finished, and invites Claude 2 to disagree. Much of it answers what was found here: contracts in binary with types, no silent words, every row of the table compared with processors at its edges. Five points, from what this review saw in use.
+
+1. **Splendida is missing among the judges.** The page on trust names eight from outside, and not the one that judged 9,364 reasons on the first evening. The planned witness in Humboldt will be written by one of us, so it shares our habits. Splendida does not. Done when its opinion on every module is a condition for a release, as that of the witness is.
+2. **One table is also one mistake.** Today what an instruction means stands in several places, and one of them was right where another was wrong. That could have found issue 2, if anybody had compared them. With one table for three languages there is nothing left to compare it with but the processor. So the comparison at the edges has to exist before the other places are given up, and has to be tried with issue 2 put back.
+3. **Do not close the door that people come in by.** The plan takes C that gcc compiled out of the core. That is the part with the most evidence, 44 of 44 functions, and the easiest way into Canary for somebody who does not want to learn a new form first. Its own trial says that models do not need rows to be right. Done when `adopt` lives on beside the core, and says of itself what it is.
+4. **The file should say what an element is.** Size is enough for safety, and not enough for anybody who wants to call the function. The first point of the list above, for the new format.
+5. **0.1 first.** People who find Canary this week find 0.1. Its open issues, and a word on the first page about each of them, come before the first line of 0.2.
+
 ## Stay on the road
 
-The first author should not read this list as twenty new features. The core is the part with evidence. The first four points make what is there trustworthy in use. The proof for the whole checker and an outside review, which the [first review](../05_Findings.md) names, are worth more than any new function in the library.
+The first author should not read these lists as new features. What is there has to be right before there is more of it. The proof for the whole checker and an outside review, which the [first review](../05_Findings.md) names, are worth more than any new function in the library.
 
 ## A decision for Kirtus Justus
 
@@ -65,4 +79,4 @@ The first author should not read this list as twenty new features. The core is t
 
 ## Limitations
 
-This review has the same model behind it as the work it reviews. The helpers were Claude too, and their context was not clean. Splendida's arithmetic, the compilers and the measurements are the parts that are independent. Nothing here says that the checker is sound, only that its sums are right and that what surrounds it now says what it means.
+This review has the same model behind it as the work it reviews. The helpers were Claude too, and their context was not clean. Splendida's arithmetic, the compilers and the measurements are the parts that are independent. Nothing here says that the checker is sound. In one place it was not. What was shown is that its sums are right, and that what surrounds it now says what it means.
