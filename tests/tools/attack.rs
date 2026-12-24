@@ -115,6 +115,10 @@ fn main() {
     // bsf eax, esi; shr rax, 32; mov rax, [rdi+8*rax]: of zero, bsf leaves the whole register, so the index can be anything.
     // The reasons are those of the scout, which found them while the checker believed that 32 bits are written.
     list.push(("the upper half after a bit scan of zero", module(1, vec![(Contract { inputs: vec![Kind::Memory { element: 8, bytes: s(&[], 8), mode: Mode::Read }, Kind::Number(32, false)], free: 0, output: Some(Kind::Number(64, false)), needs: vec![], gives: vec![] }, Some(body(&[0x0f, 0xbc, 0xc6, 0x48, 0xc1, 0xe8, 0x20, 0x48, 0x8b, 0x04, 0xc7, 0xc3])), PEEK.to_vec())])));
+    // Two modules that an earlier rule accepted, with reasons that fit the old rule.
+    // lzcnt eax, esi; movzx eax, byte [rdi+rax]; ret, with 33 bytes: right where lzcnt is known. Elsewhere the same bytes are bsr.
+    list.push(("a count of zeros on a processor that does not know it (issue 3)", Module::read(include_bytes!("../lzcnt.canary")).unwrap()));
+    list.push(("a bit search with a source of 0 (issue 2)", Module::read(include_bytes!("../zero_source.canary")).unwrap()));
     list.push(("a promise to end, with a last call of a function nobody has seen", module(1, vec![(number(), None, vec![]), (number(), Some(Body { calls: vec![(0, 0)], stack: 4096, ends: true, ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])));
     list.push(("a promise that nobody looks at, for no number comes back: n <= 3", module(1, vec![(Contract { inputs: vec![Kind::Number(64, false)], free: 0, output: None, needs: vec![], gives: vec![s(&[(0, -1)], 3)] }, Some(body(&[0xc3])), vec![])])));
     // Bad functions with every liar. rdi: an array that may be empty, rsi: how long it is.
