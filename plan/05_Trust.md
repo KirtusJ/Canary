@@ -16,7 +16,7 @@ What stands behind the checker is something else: three readers of the same rule
 
 **The checker decides.** It is what runs in a kernel, on ARM64 and in firmware, where no witness is. But no version of it is released unless the witness agreed with it on every module we have, on hostile ones, and on thousands of spoiled ones. A difference is a mistake in one of them or in the text, and all three are possible.
 
-**What the three do not catch:** a mistake they share. They share two things. One is the text of the rules, which is why the Lean proof is about the text and not about a program. The other is the table of instructions. A wrong row is wrong for all of them, so every row has to agree with a real processor, and with Capstone or LLVM, before it may be used. That is a condition, not a recommendation.
+**What the three do not catch:** a mistake they share. They share two things. One is the text of the rules, which is why the Lean proof is about the text and not about a program. The other is the table of instructions. A wrong row is wrong for all of them, so every row has to agree with a real processor, at the edges too: 0, 1, the largest value, and leftovers in the upper half of a register. That test carries the SHA-256 of the table, and a table without it is not used. It cannot be skipped. A critic marked one store of 8 bytes as one of 4: all 109 functions of the library for x86-64 still passed, and only the test on the processor noticed.
 
 A warning from the first day: the heart of the checker, written in rows, agreed with the Rust version on 183,329 cases, and had a hole. Two facts with very large numbers made its total wrap around, and it accepted that -1 is not negative. A critic found it, not a test. Agreement on friendly cases is worth little. For each rule there has to be a test that aims at that rule, and the rule has to be broken on purpose once to see whether the test notices.
 
@@ -36,9 +36,9 @@ Nothing in this chain was made by a C or Rust compiler. But some bytes in Humbol
 |---|---|---|
 | What each instruction means | a table, one per processor | compared with real processors, Capstone and LLVM, as in 0.1 |
 | The rules | the checker. Its heart took 70 rows for 30 lines of Rust. The whole may be 3,000 to 6,000 rows | witness, Lean, one attack for each rule, and mutation: break one rule at a time and see whether a test notices |
-| The gate: loads, protects pages, enters, catches faults, starts threads | about 5 KB per system | the smallest list we can make, by address. What in it only calculates moves out and becomes a checked function |
+| The gate: copies and checks a module, protects pages, hands over doors, looks at data from outside, enters, catches faults, starts threads | about 5 KB per system | the smallest list we can make, by address. What in it only calculates moves out and becomes a checked function |
 | The processor and the system | | their manuals |
 
 ## Judges from outside
 
-GNU `as`, gcc, clang, Capstone, LLVM, QEMU, Lean, and the Rust checker of 0.1 stay useful, as opponents. None of them is needed to build, use or change Canary, and none is in it. They run in a test job of their own, started by Humboldt, which is skipped where they are missing and says so. The Rust checker stays where it is now, under the tag `v0.1`, and judges from there.
+GNU `as`, gcc, clang, Capstone, LLVM, QEMU, Lean, and the Rust checker of 0.1 stay useful, as opponents. None of them is needed to build, use or change Canary, and none is in it. They run in a test job of their own, started by Humboldt, which is skipped where they are missing and says so. The test on the real processor is not one of them: it needs nothing but the gate. The Rust checker stays where it is now, under the tag `v0.1`, and judges from there.

@@ -12,7 +12,7 @@ This is the result of looking before building. The reviews of 0.1 were tested fi
 2. What bytes mean stands in one table in Emperor, and all three use it.
 3. Canary gets a form to write in: rows, one text for x86-64 and ARM64, translated one by one and never optimized. [Language](03_Language.md)
 4. A contract is the head of a function and a part of the program file. JSON is only for those who speak it.
-5. No byte is changed after it was checked, not even the distance of a call. [Module](04_Module.md)
+5. No byte is changed after it was checked, and a function reaches outside only through a door it was handed. [Module](04_Module.md)
 6. An array can promise that its elements are valid places in another. That makes lists, tables and graphs possible without a check at every step.
 7. The checker is itself written in Canary, needs one fixed block of memory, and counts its own work.
 8. It is believed because separately made readers of the same rules agree, not because it accepts itself. [Trust](05_Trust.md)
@@ -38,8 +38,8 @@ This is the result of looking before building. The reviews of 0.1 were tested fi
 | Can Canary be written without a compiler? | 17 functions in rows, each written once, gave 34 pieces of machine code. The checker accepted all but the one that was wrong on purpose. Every row for whole numbers gives what C gives, on both processors. Not tried yet: calls, fractions, atomic rows, constant tables |
 | Can the checker be written in Canary? | Its heart can, in 70 rows. The first version agreed with Rust on 183,329 cases and still had a hole, which a critic found: very large numbers wrapped around. The repaired one accepted nothing false in 720,000 cases aimed at that |
 | Can models write it? | 13 of 14 functions in rows were right at the first attempt, 14 of 14 in assembly. So ease is not the reason for rows |
-| Do linked structures work without a check at every step? | Yes, with one more rule. A list was walked, and a wrong link refused. It needs three rules more than I first wrote |
-| Are the rules for memory and workers right? | 200,000 random plans judged like a simulation of every byte |
+| Do linked structures work without a check at every step? | Yes. A list was walked, and a wrong link refused. My first version of the rule could be broken in five ways, each now closed by a rule of its own |
+| Are the rules for memory and workers right? | 200,000 random plans judged like a simulation of every byte. Two things my plans had not tried are rules now |
 | Can one table serve all three? | It reads every instruction of the library as before, and writes what Humboldt's translator writes. 77 instructions of the gates are still missing in it |
 | Can Humboldt do its part? | Reading, adding up, assembling and judging: at the speed of Rust or Python up to half that speed. Searching: a quarter. [What it lacks](07_Work.md) |
 
@@ -54,7 +54,7 @@ Sources and numbers are in [experiments](experiments/README.md). They are small,
 | No JSON contract | A binary contract in the module, written as the head of a function |
 | No compiler, no macros, no objects, fixed sizes, static types | Yes. Rows are translated, never optimized |
 | No human-readable version needed | **Deviation:** rows can be read. The bytes are the program, and rows are its notes, tied to it by SHA-256. A machine may write the bytes directly |
-| No unsafe version | Yes. Functions from outside can be called by name only, and the checker reports who rests on them. That is the answer to your open question: the declared entry governs, because an undeclared one does not exist |
+| No unsafe version | Yes. A function reaches C only through a door that was handed to it, with a contract the host wrote. That is the answer to your open question: the declared entry governs, because an undeclared one does not exist |
 | Header and footer | The manifest is the master header. A pool, a name or a step begins where it is declared and ends where the footer says so. [Programs](06_Programs.md) |
 | Chunks in a graph, starting at the index, includes only what is asked for | A chunk is one function or one pool. The tool starts at the manifest and fetches only what is reached |
 | 3+1d graph | Place, width, worker, and life. It became a safety rule: two boxes may only meet if that is harmless. The graph for your own data keeps its columns for place and life, separate from this one |
@@ -63,7 +63,7 @@ Sources and numbers are in [experiments](experiments/README.md). They are small,
 | Sending, receiving, MCP | As in 0.1, now a Humboldt program |
 | Proofs, Lean, Splendida | The rules of the checker in Lean. What a function *computes* can be shown by Splendida for the forms it knows, and noted beside the module. Canary itself only promises safety |
 | The canary, the tripwire | Stays: a fingerprint over every byte, looked at when loading and at every stop. If something happens that the checker had excluded, the program stops and does not go on |
-| Hardware, permissions, user, software | Stays as in 0.1, with people and data that cannot be replaced before all of it |
+| Hardware, permissions, user, software | Stays as in 0.1, with people and data that cannot be replaced before all of it. Doors make permission something a function is handed, or does not have |
 | A model may help, the analyzer decides | Stays: a model may suggest reasons and rows. They pass the same door |
 | WebAssembly, REST, MVC, CRUD | Not now. They are for programs written in Canary, not for Canary |
 | Other small chips | Not now. Rows have 64 bits, those chips have 32 |

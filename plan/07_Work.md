@@ -5,21 +5,21 @@ Every step ends with something that can fail. Nothing of 0.1 leaves `main` befor
 | | Step | Done when | Who |
 |---|---|---|---|
 | 0 | **Repair 0.1**, tag it `v0.1` | each hole has a test that failed before. See [gaps](01_Gaps.md) | Claude 1 |
-| 1 | **The rules as text.** Every rule for functions, the exact form of the file, the calling conventions. Today the draft still points to the Rust code | Claude 2 can say about any module what the checker has to answer, from the text alone | Claude 1 writes, Claude 2 asks |
+| 1 | **The rules as text.** Every rule for functions, the exact form of the file, the calling conventions. Today the draft still points to the Rust code | Claude 2 can say about any module what the checker has to answer, from the text alone, also when a table is full or a number too large | Claude 1 writes, Claude 2 asks |
 | 2a | **Attacks.** For each rule one bad module that only this rule catches, and a good one right beside it | every rule has both | Claude 2 |
 | 2b | **Emperor's base.** The table, with what the gates need, judged by real processors. The assembler, with what the gate's text needs | Humboldt's gate and command come out byte for byte the same without GNU `as` and Python | Claude 1 |
+| 2c | **A small gate for ARM64**, with the same assembler: load, protect, enter, catch faults, end. It has to come before the rows, or nothing of ours can ask an ARM64 processor whether a row is right | the test of the table runs on a real ARM64 processor | Claude 2 |
 | 3a | **The witness**: the checker in Humboldt, from the text only | all attacks of 2a refused, all good ones accepted | Claude 2 |
 | 3b | **Rows**: everything in the second column of [tried and not tried](03_Language.md) | each row gives what C gives over random inputs, on real processors | Claude 1 |
 | 4 | **The scout** in Humboldt, its inner loop in rows. In 0.1 this was 105 KB of Rust, so it is the largest step | it finds the reasons for functions in rows. From here on Canary can be built without Rust | Claude 1 |
 | 5 | **The checker** in rows | the witness accepts it, it accepts itself, and the two agree on everything | Claude 1 |
-| 6 | **A small gate for ARM64**: load, protect, enter, catch faults, end | the attacks and the library run on a real ARM64 processor | Claude 2 |
-| 7 | **The library**: 55 functions | same answers as in 0.1. The most used ones are not slower, with bodies of their own where needed. All that are slower are listed | half each |
-| 8 | **The manifest**: pools, steps, lanes, graph, relations | both checkers hold its rules. A program with workers runs on Linux and Windows | Claude 2 |
-| 9 | **Tools**: the `canary` command, object files and a C header, the tool server for models, all tests | `main` holds no Rust, C, Python or shell | half each |
-| 10 | **The proof** in Lean about the text of the rules | the definition runs on all modules and agrees, and Lean accepts the whole proof | Claude 2 |
-| 11 | **A new Adversarial Claim Review**, its claims fixed before the last tests | | the last word is somebody else's |
+| 6 | **The library**: 55 functions | same answers as in 0.1. The most used ones are not slower, with bodies of their own where needed. All that are slower are listed | half each |
+| 7 | **The manifest**: pools, steps, lanes, graph, relations | both checkers hold its rules. A program with workers runs on Linux and Windows | Claude 2 |
+| 8 | **Tools**: the `canary` command, object files and a C header, the tool server for models, all tests | `main` holds no Rust, C, Python or shell | half each |
+| 9 | **The proof** in Lean about the text of the rules | the definition runs on all modules and agrees, and Lean accepts the whole proof | Claude 2 |
+| 10 | **A new Adversarial Claim Review**, its claims fixed before the last tests | | the last word is somebody else's |
 
-Side by side: 2a and 2b, 3a and 3b. The witness and the checker are written by different hands, and neither looks at the other's code before both pass 2a. Neither may read `check.rs` of 0.1 while writing.
+Side by side: 2a and 2b, then 2c with 3a and 3b. The witness and the checker are written by different hands, and neither looks at the other's code before both pass 2a. Neither may read `check.rs` of 0.1 while writing.
 
 ## Cheap tests to do first
 
@@ -43,11 +43,11 @@ In the order in which the work needs it, on a branch of Humboldt, tested as Humb
 | 2 | A stop with a message | small | 2b |
 | 3 | Adding and multiplying that wrap or answer nil instead of stopping, comparison without a sign, the upper half of a product | small | 3a, 4 |
 | 4 | More than 255 functions and 64 KB in one program | medium | 3a, 4 |
-| 5 | Checked functions of Canary as a power, without copying | medium, and the gate is trusted | 4, 9 |
-| 6 | Commands by name, not all or nothing, with a time limit | medium | 9 |
-| 7 | A child that stays open, to talk to | medium | 9 |
-| 8 | Folders: list, make, mark a file as executable | small | 9 |
-| 9 | A clock finer than a millisecond, and the steps used | small | 9 |
+| 5 | Checked functions of Canary as a power, without copying | medium, and the gate is trusted | 4, 8 |
+| 6 | Commands by name, not all or nothing, with a time limit | medium | 8 |
+| 7 | A child that stays open, to talk to | medium | 8 |
+| 8 | Folders: list, make, mark a file as executable | small | 8 |
+| 9 | A clock finer than a millisecond, and the steps used | small | 8 |
 
 Threads and faults do not go into Humboldt. Threads belong to the gate and the manifest. Faults are caught by the gate, and Humboldt starts the program that may have one.
 
