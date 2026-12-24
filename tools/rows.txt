@@ -4,12 +4,13 @@
 use head
 const M = 16 const O = 17 const N = 18              # the machine, the code, how long it is
 const NAMES = 19 const NC = 20 const LAB = 21 const LC = 22 const FIX = 23 const FC = 24
-const KEPT = 25 const FREE = 26 const VEC = 27 const SAVE = 28 const BACK = 29 const EV = 30 const EN = 31 const KFREE = 32
+const KEPT = 25 const WANTED = 26 const REGS = 27 const SAVE = 28 const OVER = 29 const EV = 30 const EN = 31 const SPAN = 32
 const FUNS = 33 const FN = 34 const PLACE = 35 const CALLS = 36 const LOCAL = 37 const LOCALS = 38 const PASS = 39
 const BORN = 50 const WRITTEN = 51     # whether the name on the left begins with this row, and whether its type is written there
 const TABLES = 40 const TN = 41 const DATA = 42 const DN = 43 const TFIX = 44 const TF = 45 const INDOOR = 46 const MAP = 47    # constant tables, their bytes, and where the code asks for one
 # The registers of inputs, more that do not outlive a call, and those that do
 data XIN = 07 06 02 01 08 09 0a
+data FREEX = 07 06 02 01 08 09 0a 03 05 0c 0d 0e 0f
 data XKEPT = 03 05 0c 0d 0e 0f
 
 fn main(text, how) {
@@ -27,16 +28,18 @@ fn main(text, how) {
     while s[K] > 0 {
         need(s, "fn")
         at = s[P] - len(s[W]) line = s[LINE]
-        s[PASS] = 1 s[SAVE] = 0 s[CALLS] = 0 s[LOCALS] = 0
+        s[PASS] = 1 s[SAVE] = 0 s[CALLS] = 0 s[LOCALS] = 0 s[WANTED] = 0
         l = list(300) l[0] = 0 s[LIKE] = l
         function(s)
         valid(s)
-        # Again, now that the kept registers, calls and memory of its own are known
+        # Again, now that it is known from where to where each name is needed, and what is called
+        assign(s)
         s[P] = at s[LINE] = line s[PASS] = 2 s[SAVE] = s[KEPT] s[LOCALS] = s[LOCAL]
         next(s)
         l = list(300) l[0] = 0 s[LIKE] = l
         if s[MAP] { put("fn ", decimal(s[PLACE])) }
         function(s)
+        valid(s)
         finish(s, out)
         tops(s)
     }
@@ -240,7 +243,7 @@ fn follow(s, in, cur, tell) {
         x = e & 0xffffffff
         if k == 1 and alive and tell { if cur >> x & 1 == 0 { lost(s, x, e >> 32 & 0xffffff) } }
         if k == 2 { cur = cur | 1 << x }
-        if k == 3 { cur = cur & kept_names(s) }
+        if k == 3 and s[PASS] == 2 { cur = cur & kept_names(s) }
         if k == 8 { cur = cur & (1 << x ^ -1) }
         if (k == 5 or k == 6) and alive { if in[x] & cur != in[x] { in[x] = in[x] & cur changed = 1 } }
         if k == 6 or k == 7 { alive = 0 }
@@ -253,8 +256,118 @@ fn kept_names(s) { l = s[NAMES] m = 0 for i in 0 .. s[NC] { x = l[i] if x[4] { m
 fn lost(s, i, line) {
     l = s[NAMES]
     x = l[i]
-    if s[CALLS] and not x[4] { stop("line ", decimal(line), " in ", s[FNAME], ": ", x[5], " may have lost its value in a call before, or never got one. Write keep ", x[5], " where it begins") }
+    # The first pass finds this. In the second it would be a mistake of assign
+    if s[PASS] == 2 { stop("line ", decimal(line), " in ", s[FNAME], ": ", x[5], " was lost in a call. This is a mistake of canary itself") }
     stop("line ", decimal(line), " in ", s[FNAME], ": ", x[5], " has no value on some way that leads here")
+}
+
+# ---- Which register each name gets. A name has its register from the first row in which it means something to the last, so two names can
+# have the same one if one is over before the other begins. What is needed after a call gets one that outlives calls
+fn assign(s) {
+    n = s[NC]
+    from_ = list(n + 1) to = list(n + 1)
+    for i in 0 .. n { from_[i] = 1 << 30 to[i] = -1 }
+    s[OVER] = 0
+    in = list(s[LC] + 1)
+    for i in 0 .. s[LC] { in[i] = 0 }
+    loop { if not needed(s, in, nil, nil) { break } }
+    needed(s, in, from_, to)
+    span = list(2) span[0] = from_ span[1] = to
+    s[SPAN] = span
+    for i in 0 .. s[PCOUNT] { from_[i] = 0 if to[i] < 0 { to[i] = 0 } }
+    regs = list(n + 1)
+    s[REGS] = regs
+    l = s[NAMES]
+    over = s[OVER] | s[WANTED]
+    s[KEPT] = 0
+    # Inputs stay where they come, if they are not needed after a call
+    v = 0
+    k = 0
+    for i in 0 .. s[PCOUNT] {
+        if part(l[i][1]) { regs[i] = 64 + v v += 1 } else { if over >> i & 1 == 0 { regs[i] = in_register(s, k) } k += 1 }
+    }
+    for i in 0 .. n { if over >> i & 1 and lanes(l[i][1]) {
+        stop(within(s, from_[i]), l[i][5], " is needed after a call, and no vector or fraction outlives one: put it into memory of its own") } }
+    for i in 0 .. n { if over >> i & 1 { choose(s, i, 1) } }
+    for i in 0 .. n { if kind(regs[i]) == 0 { choose(s, i, 0) } }
+}
+fn within(s, line) { o = joined("line ", decimal(line)) o = joined(o, " in ") o = joined(o, s[FNAME]) return joined(o, ": ") }
+fn joined(a, b) { o = bytes(len(a) + len(b)) paste(o, 0, a) paste(o, len(a), b) return o }
+# Whether names i and j are needed in the same row
+fn meets(s, i, j) { a = s[SPAN][0] b = s[SPAN][1] return a[j] <= b[i] and a[i] <= b[j] }
+# The first register that no other name has in the same rows
+fn choose(s, i, outlives) {
+    vector = lanes(s[NAMES][i][1])
+    regs = s[REGS]
+    m = 13
+    if s[M] == 2 { m = 26 }
+    if vector { m = 14 }
+    first = 0
+    if outlives { first = 7 if s[M] == 2 { first = 16 } }
+    for k in first .. m {
+        r = k
+        if vector { if s[M] == 2 and r > 7 { r += 8 } r += 64 } else { if s[M] == 1 { r = FREEX[k] } else { if k > 15 { r = k + 3 } } }
+        free = 1
+        for j in 0 .. s[NC] { if kind(regs[j]) == 1 { if regs[j] == r { if meets(s, i, j) { free = 0 break } } } }
+        if not free { continue }
+        regs[i] = r
+        if not vector { if is_saved(s, r) { s[KEPT] = s[KEPT] | 1 << r } }
+        return 0
+    }
+    return nothing_left(s, i, outlives)
+}
+# Who has them?
+fn nothing_left(s, i, outlives) {
+    l = s[NAMES]
+    vector = lanes(l[i][1])
+    regs = s[REGS]
+    o = bytes(0)
+    for j in 0 .. s[NC] {
+        if j == i or kind(regs[j]) == 0 { continue }
+        if not meets(s, i, j) { continue }
+        if vector != lanes(l[j][1]) { continue }
+        if outlives { if not is_saved(s, regs[j]) { continue } }
+        o = joined(joined(o, " "), l[j][5])
+    }
+    w = within(s, s[SPAN][0][i])
+    if vector { stop(w, "no vector register is left for ", l[i][5], " beside", o, ". Put one of them into memory") }
+    if outlives { stop(w, l[i][5], " is needed after a call, and all registers that outlive one are taken by", o, ". Put one of them into memory") }
+    stop(w, "no register is left for ", l[i][5], " beside", o, ". Put one of them into memory, or make two functions")
+}
+# From the last event to the first: which names are still needed. in: at each link. With from_ and to: the rows in which each one is.
+# 1 if more is needed at some link than was known
+fn needed(s, in, from_, to) {
+    l = s[EV]
+    changed = 0
+    cur = 0
+    n = s[EN]
+    while n > 0 {
+        n -= 1
+        e = l[n]
+        k = e >> 56
+        x = e & 0xffffffff
+        was = cur
+        if k == 1 { cur = cur | 1 << x }
+        if k == 2 { cur = cur & (1 << x ^ -1) }
+        if k == 3 { s[OVER] = s[OVER] | cur }
+        if k == 4 { if in[x] != cur { in[x] = cur changed = 1 } }
+        if k == 5 { cur = cur | in[x] }
+        if k == 6 { cur = in[x] }
+        if k == 7 { cur = 0 }
+        if kind(from_) == 0 { continue }
+        d = cur ^ was
+        if k == 1 or k == 2 { d = d | 1 << x }
+        if d != 0 { reaches(from_, to, d, e >> 32 & 0xffffff) }
+    }
+    return changed
+}
+fn reaches(from_, to, d, line) {
+    i = 0
+    while d != 0 {
+        if d & 1 { if line < from_[i] { from_[i] = line } if line > to[i] { to[i] = line } }
+        d = d >> 1 & 0x7fffffffffffffff
+        i += 1
+    }
 }
 
 # ---- names: name, type, register, number, kept, name for messages
@@ -273,41 +386,16 @@ fn is_saved(s, r) { if s[M] == 1 { return r == 3 or r == 5 or r > 11 and r < 16 
 # Whether a name of this type is in a vector register, and whether it is a fraction there
 fn lanes(t) { return t & 640 != 0 and t & 256 == 0 }
 fn part(t) { return t & 768 == 512 }
+# A name that begins. In the first pass every one gets the same register, since only the order of things matters there
 fn fresh(s, w, t) {
-    if lanes(t) {
-        r = s[VEC]
-        s[VEC] = r + 1
-        if s[M] == 2 and r > 7 { r += 8 }
-        if s[VEC] > 14 { fail(s, "no vector register is left. drop a name that is not needed any more") }
-        x = give(s, w, t, r)
-        x[4] = 0
-        return x
-    }
-    r = again(s, 0)
-    if r >= 0 { return give(s, w, t, r) }
-    k = s[FREE]
-    if s[M] == 1 { if k < 7 { s[FREE] = k + 1 return give(s, w, t, XIN[k]) } } else { if k < 16 { s[FREE] = k + 1 return give(s, w, t, k) } }
-    return keeping(s, w, t)
+    if s[PASS] == 1 { r = 1 if s[M] == 1 { r = 6 } return give(s, w, t, r) }
+    r = s[REGS][s[NC]]
+    x = give(s, w, t, r & 63)
+    if r > 63 { x[4] = 0 }
+    return x
 }
-# A register that was given back, one that outlives calls or not. -1 for none
-fn again(s, outlives) {
-    b = s[BACK]
-    n = len(b)
-    for i in 0 .. n { if is_saved(s, b[n - 1 - i]) == outlives { r = b[n - 1 - i] b[n - 1 - i] = b[n - 1] s[BACK] = b[0 : n - 1] return r } }
-    return -1
-}
-fn give_back(s, r) { b = s[BACK] c = bytes(len(b) + 1) paste(c, 0, b) c[len(b)] = r s[BACK] = c return 0 }
-fn keeping(s, w, t) {
-    r = again(s, 1)
-    if r >= 0 { return give(s, w, t, r) }
-    k = s[KFREE]
-    if k >= 6 + 4 * (s[M] == 2) { fail(s, "no register is left. drop a name that is not needed any more, or put it into memory") }
-    s[KFREE] = k + 1
-    r = 19 + k
-    if s[M] == 1 { r = XKEPT[k] }
-    s[KEPT] = s[KEPT] | 1 << r
-    return give(s, w, t, r)
-}
+# The same, and it will outlive calls, whether it has to or not
+fn keeping(s, w, t) { s[WANTED] = s[WANTED] | 1 << s[NC] return fresh(s, w, t) }
 fn known(s) {
     w = s[W]
     x = lookup(s, w)
@@ -319,7 +407,7 @@ fn known(s) {
 
 # ---- a function
 fn function(s) {
-    s[N] = 0 s[NAMES] = list(64) s[NC] = 0 s[LC] = 0 s[FC] = 0 s[KEPT] = 0 s[FREE] = 0 s[KFREE] = 0 s[VEC] = 0 s[BACK] = bytes(0)
+    s[N] = 0 s[NAMES] = list(64) s[NC] = 0 s[LC] = 0 s[FC] = 0 
     s[EN] = 0 s[LOCAL] = 0
     next_name(s)
     head(s)
@@ -390,8 +478,6 @@ fn arrive(s) {
         y[6] = x[6]
         k += 1
     }
-    s[FREE] = k
-    s[VEC] = v_
 }
 fn in_register(s, i) { if s[M] == 1 { return XIN[i] } return i }
 # Where input i of a function with the inputs l goes: a register, or 64 + a vector register
@@ -410,7 +496,10 @@ fn settle(s) {
         x = m[i]
         if x[1] & 6912 == 0 and x[1] & 63 < 8 { extend(s, x[2], x[2], x[1] | 4 << 8) x[1] = 4 | x[1] & 64 }
         p = l[i]
-        if p[2] { r = x[2] n = s[NC] keeping(s, "", x[1]) y = m[n] move(s, y[2], r) x[2] = y[2] x[4] = 1 s[NC] = n give_back(s, r) }
+        if p[2] { s[WANTED] = s[WANTED] | 1 << i }
+        if s[PASS] == 1 or part(x[1]) { continue }
+        r = s[REGS][i]
+        if r != x[2] { move(s, r, x[2]) x[2] = r x[4] = is_saved(s, r) }
     }
 }
 fn label(s, w) { l = s[LAB] for i in 0 .. s[LC] { x = l[i] if x[0] == w { return i } } x = list(2) x[0] = w x[1] = -1 n = s[LC] l[n] = x s[LC] = n + 1 return n }
@@ -601,7 +690,6 @@ fn drop_names(s) {
         next(s)
         x[0] = ""
         event(s, 8, x[3])
-        if not lanes(x[1]) { give_back(s, x[2]) }
         take(s, ",")
     }
 }

@@ -68,12 +68,13 @@ class Writer:
         self.r, self.name, self.before, self.tables = r, name, before, tables
         self.rows, self.steps, self.names, self.k, self.depth = [], [], {}, 0, 0
         r_ = r.random(); self.calls = bool(before) and r_ < .3; self.shared = not self.calls and r_ > .9
+        self.bare = r.random() < .5          # never keep or drop: canary has to find out itself what is needed where
         self.fractions = r.random() < .25; self.vectors = r.random() < .25
         self.cell = r.choice(CELLS); size = bits(self.cell) // 8
         self.n = r.choice([16, 16, 24, 32, 64, 300, 40000 // size])
         n = r.randrange(1, 6 if not self.calls else 4); place = r.randrange(n + 1); self.inputs = []; head = []
         for i in range(n + 1):
-            keep = 'keep ' if self.calls else ''
+            keep = 'keep ' if self.calls and not self.bare else ''
             if i == place: head.append(f'{keep}m: {"shared" if self.shared else "write"} {self.cell}[{self.n}]'); self.inputs.append(None)
             else: t = r.choice(CELLS + ['u64'] * 4); a = f'a{i}'; head.append(f'{keep}{a}' + (f': {t}' if t != 'u64' or r.random() < .3 else '')); self.inputs.append((a, t)); self.names[a] = ('i' if signed(t) else 'u') + str(max(32, bits(t)))
         self.mem = place; self.kept = set(self.names)
@@ -100,7 +101,7 @@ class Writer:
         while self.count() > 8:
             l = [a for a in self.names if a not in self.locked and a not in self.pinned]
             if not l: break
-            a = self.r.choice(l); self.say(f'drop {a}'); del self.names[a]
+            a = self.r.choice(l); self.bare or self.say(f'drop {a}'); del self.names[a]
     def target(self, t=None, fits=None):
         """A name for the result: text, name, type. fits: types whose numbers come without a written type"""
         r = self.r; ok = lambda u: t is None or u in t
@@ -114,7 +115,7 @@ class Writer:
         a = self.new(); u = r.choice([x for x in NAMES if ok(x)])
         write = u != 'u64' or fits and not same(fits, u) or r.random() < .1
         keep = ''
-        if self.calls and r.random() < .5 and len([b for b in self.names if b in self.kept]) < 5: keep = 'keep '; self.kept.add(a)
+        if self.calls and not self.bare and r.random() < .5 and len([b for b in self.names if b in self.kept]) < 5: keep = 'keep '; self.kept.add(a)
         return keep + a + (f': {u}' if write else ''), a, u
     def second(self, t, turn=False):
         """A name or a number for a row that counts as t"""
@@ -364,9 +365,10 @@ class Writer:
         else:
             text, x, t = self.target(fits=f.result); text = f'{text} = {f.name}({", ".join(say)})'
         self.say(text); lost = [a for a in self.names if a not in self.kept]
+        if self.bare: lost = [a for a in self.names if a != x and a not in self.locked]; r.shuffle(lost); lost = lost[max(0, 5 - len(self.locked) - len(self.pt)):]
         lost = [a for a in lost if a != x and a in self.names] + list(self.ve); self.ve = {}
         for a in lost: self.names.pop(a, None)
-        if lost: self.say('drop ' + ', '.join(lost))
+        if lost and not self.bare: self.say('drop ' + ', '.join(lost))
         def step(e):
             v = f.run([g(e) for g in values])
             for a in lost: e.pop(a, None)

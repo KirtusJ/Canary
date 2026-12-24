@@ -22,12 +22,12 @@ fn find(a: read u8[n], n, x: u8) -> size gives result <= n
 |---|---|
 | inputs | at most six: numbers `u8 u16 u32 u64 i8 i16 i32 i64`, no type means 64 bits without a sign; besides them eight fractions `f32 f64`; memory `read T[count]`, `write T[count]` (reading too), `shared T[count]`. Elements can also be `b16 b64`, blocks of so many bytes |
 | `below` | `write u32[n] below n`: every element is and stays below n. What is read from it can be used as a place without a comparison. What is written to it has to be shown to be below |
-| `keep` | before an input or the first use of a name: it outlives calls |
+| `keep` | before an input or the first use of a name: it gets a register that outlives calls. Not needed: what is used after a call gets one by itself |
 | counts, needs, gives | sums of inputs that are numbers: `2*n + 1`. `needs` and `gives` take comparisons `< <= > >= ==`, with commas between. In `gives` the result is called `result` |
 | `like` | `like n = 4, k = 1`: an example that fulfils the head. Only needed if none is found |
 | result | a number type, or the name of an input that is memory: its address comes back |
 
-**Names** are registers. A name begins with its first value and keeps its type: `u64` if nothing is said, or `x: u32 = …` with one of `u64 i64 u32 i32`. (Inputs of 8 and 16 bits are names of 32 bits, with a sign if they are `i`.) About 12 names fit at once. `drop x, y` ends names and makes room. After a call only names marked `keep` have a value.
+**Names** are registers. A name begins with its first value and keeps its type: `u64` if nothing is said, or `x: u32 = …` with one of `u64 i64 u32 i32`. (Inputs of 8 and 16 bits are names of 32 bits, with a sign if they are `i`.) A name has its register from its first row to the last one that can need it, and after that another name can have it. 13 fit at once, and of those that are needed after a call 6 (ARM64: 26 and 10). If there are too many, the message says which. `drop x` ends a name, so that nothing can use it any more by mistake.
 
 A row takes the numbers of its names, calculates, and the name on the left keeps as many of the lowest bits as it has: everything counts modulo 2^64 or 2^32. Nothing else changes a width or a sign in silence:
 
