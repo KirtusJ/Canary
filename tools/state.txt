@@ -4,6 +4,7 @@
 # Before each question want(s, what) is called. A checker does nothing there. Whoever writes a module puts the answer into it.
 use number
 const SIZE = 262144
+const TOOLONG = 246000  # a total
 # Sums for passing things on
 const S0 = 14464 const S1 = 14592 const S2 = 14720 const S3 = 14848 const S4 = 14976 const S5 = 15104 const S6 = 15232 const S7 = 15360
 const S8 = 15488 const S9 = 15616 const S10 = 15744 const S11 = 15872 const S12 = 16000 const S13 = 16128 const S14 = 16256
@@ -493,10 +494,33 @@ fn value(s, e, k) {
         if not add_sum(w, C, reg(get8(w, e + 16 + i * 16)) + 32, N8) { return no(s, 17) }
     }
     reduce(w, C, wide)
-    if not keep(w, r + 32, C) { up_to(w, r, all_ones(k)) return 1 }
+    if not keep(w, r + 32, C) { return too_long(s, k, wide) }
     set8(w, r, 1)
     set8(w, r + 8, wide)
     set8(w, r + 16, 0)
+    return 1
+}
+# The sum in C has too many names. How many bits it needs at most can be said and shown
+fn too_long(s, k, wide) {
+    w = s[0]
+    b = 0
+    if wide == k {
+        set8(w, LONG, k)
+        want(s, 11)
+        b = byte(s)
+        if b < 0 { return 0 }
+        if b >= k { return no(s, 26) }
+    }
+    if b == 0 { up_to(w, RESULT, all_ones(k)) return 1 }
+    copy_total(w, TOOLONG, C)
+    copy_total(w, A, C)
+    if not show(s) { return 0 }
+    copy_total(w, A, TOOLONG)
+    times(w, A, LESS)
+    ones(w, N1, b)
+    if not add(w, A, A, N1) { return no(s, 17) }
+    if not show(s) { return 0 }
+    up_to(w, RESULT, all_ones(b))
     return 1
 }
 # Did it give a sum with all k bits?
@@ -642,6 +666,8 @@ fn opposite(c) { if c == 12 { return 12 } return c ^ 1 }
 fn ask(s, c) {
     w = s[0]
     k = get8(w, FLAGS + 8)
+    # The carry of an addition is a comparison that stands there already, for two conditions only
+    if get8(w, FLAGS) == 2 and get8(w, FLAGS + 40) and (c == 2 or c == 3) { set8(w, FLAGS, 1) set8(w, FLAGS + 16, 3) set8(w, FLAGS + 32, 0) }
     if get8(w, FLAGS) == 2 {
         register_x(w, EY, get8(w, FLAGS + 24))
         a = reg(get8(w, FLAGS + 24))
@@ -662,7 +688,8 @@ fn ask(s, c) {
         set8(w, FLAGS + 32, 0)
     }
     if get8(w, FLAGS) == 0 or c == 12 { return 2 }
-    full = get8(w, FLAGS + 16)      # 0 plain, 1 signed, 2 full
+    full = get8(w, FLAGS + 16)      # 0 plain, 1 signed, 2 full, 3 a carry
+    if full == 3 and c != 2 and c != 3 { return 2 }
     if full < 2 and c > 1 and c < 6 or full < 1 and c > 5 and c < 10 { return 2 }
     if c > 9 { if get8(w, FLAGS + 192) != 0 or not none(w, FLAGS + 208) { return 2 } }
     way = 1

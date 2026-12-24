@@ -44,7 +44,7 @@ Instructions calculate with **expressions**: `c + k₁·r₁ + k₂·r₂`, two 
 3. Otherwise each register in it that holds *up to m* gets a new name with the range 0 to m, and from now on holds that name (64). First r₁, then r₂.
 4. W is the smallest of w and the widths of the registers in it that are not clear.
 5. For each register in it that is clear with a width v < W, r₁ first: its sum is made exact without a sign at v bits. If that fails, it is a new name with the range 0 to 2^v − 1. From now on the register holds that (64).
-6. `c + k₁·s₁ + k₂·s₂` is reduced to W bits. If it is long, the result is *up to 2^w − 1*. Otherwise it is this sum, with the width W.
+6. `c + k₁·s₁ + k₂·s₂` is reduced to W bits. If it is not long, this sum is the result, with the width W. If it is long and W < w, the result is *up to 2^w − 1*. If it is long and W = w, one byte b is read. 0: *up to 2^w − 1*. 1 to w − 1: the sum is shown, then `2^b − 1 −` the sum, and the result is *up to 2^b − 1*. More: refused.
 
 An expression without registers is a number, with W = w.
 
@@ -78,7 +78,7 @@ The flags hold one of these:
 |---|---|
 | nothing | |
 | a comparison | of two sums x and y, at w bits |
-| the result in a register d | at w bits, *plain*, *signed* or *full* (4.7). When d is written again, the flags hold nothing |
+| the result in a register d | at w bits, *plain*, *signed* or *full* (4.7). After an addition perhaps with its *carry*: a comparison (4.7). When d is written again, the flags hold nothing |
 
 Together with a comparison or a result up to four **choices** are kept (step `pick`, 4.5). They are forgotten when the flags are set again.
 
@@ -86,8 +86,8 @@ Together with a comparison or a result up to four **choices** are kept (step `pi
 
 **To ask for a condition c:**
 
-1. If the flags hold the result in d: if d holds *up to m*, it gets a new name first, 0 to m, and from now on holds that (64). Then d is read at w bits. If that is a sum with W = w, the flags from now on hold the comparison of it with 0, plain, signed or full as before. If not, they hold nothing. A comparison made by the step `compare` is full.
-2. If they hold nothing, or c is unknown, nothing is learned. The same if the comparison is plain and c is none of equal, not equal, minus, plus; or if it is signed and c is one of the four without a sign. The same if c is minus or plus and y is not the number 0.
+1. If the flags hold a result with its carry, and c is below or above or equal: from now on they hold that comparison, and only for these two conditions. Otherwise, if they hold the result in d: if d holds *up to m*, it gets a new name first, 0 to m, and from now on holds that (64). Then d is read at w bits. If that is a sum with W = w, the flags from now on hold the comparison of it with 0, plain, signed or full as before. If not, they hold nothing. A comparison made by the step `compare` is full.
+2. If they hold nothing, or c is unknown, nothing is learned. The same if the comparison is plain and c is none of equal, not equal, minus, plus; or if it is signed and c is one of the four without a sign. The same if c is minus or plus and y is not the number 0, or if the comparison is a carry and c is neither below nor above or equal.
 3. The two sums become numbers that can be compared, x first:
    - equal, not equal: if both, reduced to w bits, are within 0 to 2^w − 1, or both within −2^(w−1) to 2^(w−1) − 1, that is what they are. If not, both are made exact without a sign.
    - without a sign, with a sign: both are made exact so.

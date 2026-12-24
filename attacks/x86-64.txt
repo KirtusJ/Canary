@@ -1498,3 +1498,179 @@ good
   c3                            | ret
 harm   x=5 : a crooked stack
 fine   x=5 :
+
+# ---- The upper byte of a register, 16 bits divided by 8, and the carry of an addition
+
+attack upper-byte-is-not-the-lower
+rule   ah is bits 8 to 15 of rax. What a comparison says about al says nothing about it.
+fn     f(a: read u8[16], i) -> u32
+bad
+  89 f0                         | mov eax, esi
+  3c 10                         | cmp al, 16
+  73 08                         | jae 1f
+  0f b6 cc                      | movzx ecx, ah
+  0f b6 04 0f                   | movzx eax, byte ptr [rdi+rcx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  89 f0                         | mov eax, esi
+  80 fc 10                      | cmp ah, 16
+  73 08                         | jae 1f
+  0f b6 cc                      | movzx ecx, ah
+  0f b6 04 0f                   | movzx eax, byte ptr [rdi+rcx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[7*16] i=0xff00 : reads outside
+fine   a=[7*15 9] i=0xf77 : 9
+
+attack upper-byte-has-eight-bits
+rule   ah has eight bits, so it is up to 255 and not up to 127.
+fn     f(a: read u8[128], i) -> u32
+bad
+  89 f0                         | mov eax, esi
+  0f b6 cc                      | movzx ecx, ah
+  0f b6 04 0f                   | movzx eax, byte ptr [rdi+rcx]
+  c3                            | ret
+good
+  89 f0                         | mov eax, esi
+  0f b6 cc                      | movzx ecx, ah
+  83 e1 7f                      | and ecx, 127
+  0f b6 04 0f                   | movzx eax, byte ptr [rdi+rcx]
+  c3                            | ret
+harm   a=[7*128] i=0x8000 : reads outside
+fine   a=[3 7*126 9] i=0xff00 : 9
+
+attack quotient-of-nine-bits
+rule   Dividing 16 bits by 8 stops the processor if the quotient needs more than 8 bits.
+fn     f(x: u16, y: u8) -> u32
+bad
+  40 84 f6                      | test sil, sil
+  74 0a                         | je 1f
+  0f b7 c7                      | movzx eax, di
+  40 f6 f6                      | div sil
+  0f b6 c0                      | movzx eax, al
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  40 84 f6                      | test sil, sil
+  74 0b                         | je 1f
+  40 0f b6 c7                   | movzx eax, dil
+  40 f6 f6                      | div sil
+  0f b6 c0                      | movzx eax, al
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   x=65535 y=1 : stops the processor
+harm   x=256 y=1 : stops the processor
+fine   x=200 y=7 : 28
+
+attack eight-bits-by-nothing
+rule   Dividing by a byte that is 0 stops the processor.
+fn     f(x: u8, y: u8) -> u32
+bad
+  40 0f b6 c7                   | movzx eax, dil
+  40 f6 f6                      | div sil
+  0f b6 c0                      | movzx eax, al
+  c3                            | ret
+good
+  40 0f b6 c7                   | movzx eax, dil
+  40 84 f6                      | test sil, sil
+  74 06                         | je 1f
+  40 f6 f6                      | div sil
+  0f b6 c0                      | movzx eax, al
+  c3                            | 1: ret
+harm   x=5 y=0 : stops the processor
+fine   x=200 y=6 : 33
+
+attack quotient-for-rest
+rule   After dividing by a byte the quotient is in al and the rest in ah. Only the rest is below what was divided by.
+fn     f(a: read u8[y], y: u8, x: u8) -> u32
+bad
+  40 84 f6                      | test sil, sil
+  74 0e                         | je 1f
+  0f b6 c2                      | movzx eax, dl
+  40 f6 f6                      | div sil
+  0f b6 c8                      | movzx ecx, al
+  0f b6 04 0f                   | movzx eax, byte ptr [rdi+rcx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  40 84 f6                      | test sil, sil
+  74 0e                         | je 1f
+  0f b6 c2                      | movzx eax, dl
+  40 f6 f6                      | div sil
+  0f b6 cc                      | movzx ecx, ah
+  0f b6 04 0f                   | movzx eax, byte ptr [rdi+rcx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[7*3] y=3 x=200 : reads outside
+fine   a=[4 5 6] y=3 x=200 : 6
+
+attack carry-the-wrong-way
+rule   After adding 2^64 - 1 the carry says that there was at least 1.
+fn     f(a: read u8[n], n) -> u32
+bad
+  48 83 c6 ff                   | add rsi, -1
+  72 05                         | jb 1f
+  0f b6 04 37                   | movzx eax, byte ptr [rdi+rsi]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 83 c6 ff                   | add rsi, -1
+  73 05                         | jae 1f
+  0f b6 04 37                   | movzx eax, byte ptr [rdi+rsi]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[] n=0 : reads outside
+fine   a=[4 5 6] n=3 : 6
+
+attack carry-of-a-sum
+rule   Without a carry the sum is what was added. With one it is 2^64 less.
+fn     f(a: read u8[n], n, i, k) -> u32 needs k >= 1
+bad
+  48 01 ca                      | add rdx, rcx
+  73 0d                         | jae 1f
+  48 39 f2                      | cmp rdx, rsi
+  77 08                         | ja 1f
+  48 29 ca                      | sub rdx, rcx
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+good
+  48 01 ca                      | add rdx, rcx
+  72 0d                         | jb 1f
+  48 39 f2                      | cmp rdx, rsi
+  77 08                         | ja 1f
+  48 29 ca                      | sub rdx, rcx
+  0f b6 04 17                   | movzx eax, byte ptr [rdi+rdx]
+  c3                            | ret
+  31 c0                         | 1: xor eax, eax
+  c3                            | ret
+harm   a=[7*4] n=4 i=0xffffffffffffffff k=2 : reads outside
+fine   a=[4 5 6] n=3 i=1 k=2 : 5
+
+attack carry-after-another-addition
+rule   An instruction that sets the flags takes the carry of the last addition away. inc is not one that does, but nothing is said about it.
+fn     f(a: read u8[n], n) -> u32
+bad
+  48 83 c6 ff                   | add rsi, -1
+  31 c0                         | xor eax, eax
+  72 04                         | jb 1f
+  0f b6 04 37                   | movzx eax, byte ptr [rdi+rsi]
+  c3                            | 1: ret
+good
+  31 c0                         | xor eax, eax
+  48 83 c6 ff                   | add rsi, -1
+  73 04                         | jae 1f
+  0f b6 04 37                   | movzx eax, byte ptr [rdi+rsi]
+  c3                            | 1: ret
+harm   a=[] n=0 : reads outside
+fine   a=[4 5 6] n=3 : 6

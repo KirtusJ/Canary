@@ -22,7 +22,7 @@ class Sum:
         return Sum(s.c + k * o.c, d)
     def times(s, k): return Sum(s.c * k, [(n, a * k) for n, a in s.t])
     def add(s, c): return Sum(s.c + c, s.t)
-    def reduced(s, w): h = 1 << w - 1; f = lambda v: (v + h) % (1 << w) - h; return Sum(f(s.c), [(n, f(a)) for n, a in s.t])     # 1.7
+    def reduced(s, w): h = (1 << w - 1) - (w == 1); f = lambda v: (v + h) % (1 << w) - h; return Sum(f(s.c), [(n, f(a)) for n, a in s.t])     # 1.7
     def shrunk(s):                                                                                                                 # 1.4
         if not s.t: return s
         k = min((a & -a) for _, a in s.t); return Sum(s.c // k, [(n, a // k) for n, a in s.t])
@@ -150,7 +150,12 @@ class State:
                 e = s.exact(h[1], h[2]); s.reg[r] = summed(e if e is not None else s.new(0, (1 << h[2]) - 1))
         t = Sum(c)
         for k, r in rs: t = t.plus(v(r)[1], k)
-        t = t.reduced(W); return ('upto', (1 << w) - 1) if t.long else ('sum', t, W)
+        t = t.reduced(W)
+        if not t.long: return 'sum', t, W
+        b = s.ans.bits(s, t, w) if W == w else 0
+        if b >= w: refuse('3.3', 'more bits than there are')
+        if b: s.show(t, 'a long sum, from below'); s.show(t.times(-1).add((1 << b) - 1), 'a long sum, from above')
+        return 'upto', (1 << (b or w)) - 1
     def size(s, x, w):
         if is_num(x): return x[0] % (1 << w)
         h = s.known(x[1][0][1]); top = (1 << w) - 1
@@ -285,18 +290,25 @@ class State:
             if v[0] == 'upto' and is_reg(e): n = s.new(0, (1 << w) - 1); s.write(e[1][0][1], summed(n, w)); return n
             return v[1] if v[0] == 'sum' and v[2] == w else None
         a = named(x); b = named(y); s.choices = []; s.flags = None if a is None or b is None else ('compare', a, b, w, 'full', {})
-    def result(s, d, w, full='plain'): s.choices = []; s.flags = ('result', d, w, full)
+    def carry(s, x, y, w):
+        """Below says that x + y reaches 2^w: that -1 - y is below x. The next result takes this along"""
+        a = s.full(x, w); b = s.full(y, w); s.flags = None; s.choices = []
+        if a is None or b is None or (c := b.times(-1).add(-1)).long: return None
+        return ('compare', c, a, w, 'carry', {})
+    def result(s, d, w, full='plain', carry=None): s.choices = []; s.flags = ('result', d, w, full, carry)
     def lost(s): s.flags = None; s.choices = []
     OPPOSITE = {'equal': 'not equal', 'below': 'above or equal', 'above': 'below or equal', 'less': 'greater or equal', 'greater': 'less or equal', 'minus': 'plus'}; OPPOSITE.update({v: k for k, v in list(OPPOSITE.items())}); OPPOSITE['unknown'] = 'unknown'
     def ask(s, c):
         """Step 1 to 3 of asking. Gives whether something can be learned."""
+        if s.flags and s.flags[0] == 'result' and s.flags[4] and c in ('below', 'above or equal'): s.flags = s.flags[4]
         if s.flags and s.flags[0] == 'result':
-            _, d, w, full = s.flags; ch = s.choices
+            _, d, w, full, _ = s.flags; ch = s.choices
             if s.reg[d][0] == 'upto': s.reg[d] = summed(s.new(0, s.reg[d][1]))
             v = s.full(reg(d), w); s.flags = None if v is None else ('compare', v, Sum(0), w, full, {}); s.choices = ch
         f = s.flags
         if f is None or c == 'unknown': return False
         _, x, y, w, full, nums = f
+        if full == 'carry' and c not in ('below', 'above or equal'): return False
         if full == 'plain' and c not in ('equal', 'not equal', 'minus', 'plus') or full == 'signed' and c in ('below', 'below or equal', 'above', 'above or equal') or c in ('minus', 'plus') and y != Sum(0): return False
         way = 'e' if 'qual' in c and c in ('equal', 'not equal') else 's' if c in ('less', 'less or equal', 'greater', 'greater or equal', 'minus', 'plus') else 'u'
         if way in nums: return True

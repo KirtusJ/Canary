@@ -120,7 +120,7 @@ class X86:
             elif o == 'cl': return ('reg', 1)
             elif o == 'one': return ('num', 1)
             else: return ('num', n)
-            if bits == 8 and 4 <= r <= 7 and not rex: no('ah, ch, dh or bh')
+            if bits == 8 and 4 <= r <= 7 and not rex: return ('high', r - 4)
             return ('reg', r)
         e = meaning; vec = width[0].isupper()
         a = operand(ops[0], w if not vec and e not in ('VEC', 'VECL') else 64) if ops else None
@@ -135,6 +135,12 @@ class X86Meaning:
     def __init__(s, *v): s.st, s.a, s.b, s.n, s.w, s.bn, s.address, s.count, s.behind, s.k, s.op, s.vex, s.L, s.width, s.lock, s.regfield, s.ops = v
     def x(s, o): return reg(o[1]) if o[0] == 'reg' else num(o[1]) if o[0] == 'num' else reg(T)
     def run(s, e):
+        highs = [o for o in (s.a, s.b) if o and o[0] == 'high']
+        if highs:
+            twice = e == 'TEST' and s.a == s.b
+            if len(highs) == 2 and not twice or s.a in highs and not (e == 'TEST' or e == 'ALU' and s.k == 7): no('ah, ch, dh or bh is not read there')
+            if e not in ('ALU', 'TEST', 'MOV', 'MOVZX', 'MOVSX') or e != 'MOV' and any(o and o[0] == 'mem' for o in (s.a, s.b)): no('ah, ch, dh or bh is not read there')
+            s.st.shr(T, reg(highs[0][1]), 8, 16); s.a, s.b = (('reg', T) if o in highs else o for o in (s.a, s.b))
         st, a, b, w = s.st, s.a, s.b, s.w; memory = [o for o in (a, b) if o and o[0] == 'mem']
         def loaded(o, n):
             if o and o[0] == 'mem': st.load(T, s.address(), n)
@@ -162,7 +168,7 @@ class X86Meaning:
             if k == 7: return st.compare(X, Y, w)
             if k in (1, 4, 6): [None, st.or_, None, None, st.and_, None, st.xor][k](D, X, Y, w); st.result(D, w, 'full'); return put()
             plus = lambda q: (X[0] + q * Y[0], X[1] + tuple((q * kk, r) for kk, r in Y[1]))
-            if k == 0: st.set(D, plus(1), w); st.result(D, w); return put()
+            if k == 0: c = st.carry(X, Y, w); st.set(D, plus(1), w); st.result(D, w, carry=c); return put()
             if k == 5: st.compare(X, Y, w); st.set(D, plus(-1), w); return put()
             if k == 3 and same: st.pick(T, 'below', num(1), num(0), 64); st.set(D, reg(T, -1), w); st.lost(); return put()
             st.set(U, plus(1 if k == 2 else -1), w); st.pick(T, 'below', num(1), num(0), 64); st.set(D, (0, ((1, U), (1 if k == 2 else -1, T))), w); st.lost(); return put()
@@ -215,6 +221,9 @@ class X86Meaning:
             if s.k == 4: st.under(U, reg(0), X, w); st.mul(0, reg(0), X, w); st.under(2, reg(U), reg(U), w)
             else: st.some(0, top); st.some(2, top)
             return st.lost()
+        if e == 'DIV8':
+            st.set(T, loaded(a, 1), 8); st.divide(U, T, reg(0), reg(T), 16, True); st.show(Sum(255).plus(st.full(reg(U), 64), -1))
+            st.set(U, (0, ((1, U), (256, T))), 64); st.merge(0, reg(U), 16); return st.lost()
         if e == 'DIV': X = loaded(a, bits); st.zero(reg(2), w); st.divide(0, 2, reg(0), X, w, True); return st.lost()
         if e == 'CWDE': return st.sign(0, reg(0), w // 2, w)
         if e == 'CDQ': return st.sar(2, reg(0), w - 1, w)

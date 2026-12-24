@@ -47,6 +47,7 @@
 0:o:f6-f7/3 lock m | rm | g | | LOCKED1
 0:-:f7/4 | rm | y | | MUL
 0:-:f7/5 | rm | y | | MUL
+0:-:f6/6 | rm | b | | DIV8
 0:-:f7/6 | rm | y | | DIV
 0:o:fe-ff/0 | rm | g | | INC
 0:o:fe-ff/1 | rm | g | | DEC

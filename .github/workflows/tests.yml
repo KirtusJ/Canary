@@ -71,7 +71,7 @@ jobs:
           $H run humboldt/src/build.hb archive ${{ matrix.system }} --read humboldt/src --allow programs --output ${{ matrix.canary }} --executable
           $H run tests/command.txt =./${{ matrix.canary }} =$H --read . --allow commands --steps 100000000000
           for f in tests/rows/*.txt; do for m in x86-64 arm64; do ./${{ matrix.canary }} make $f --for $m -o out.canary && sha256sum out.canary; done; done
-          for f in tests/compiled/fram_*.txt; do ./${{ matrix.canary }} make $f --steps 1000000000000 | grep 'always ends' || echo "$f IS NOT ACCEPTED"; done | tee out.txt; [ $(grep -c 'always ends' out.txt) -ge 11 ]
+          for f in tests/compiled/fram_*.txt; do ./${{ matrix.canary }} make $f --steps 1000000000000 | grep 'always ends' || echo "$f IS NOT ACCEPTED"; done | tee out.txt; [ $(grep -c 'always ends' out.txt) -ge 12 ]
       - shell: bash
         run: humboldt/${{ matrix.humboldt }} run tests/places.txt --read . --steps 10000000000
       # Judges from outside, only on Linux: known attacks, random functions against a model of the page on both processors, and lies about honest functions

@@ -31,6 +31,14 @@ def rows(canary, machine, r, count):
         b = Base(f'rows {len(out)}', machine, m, [book.Head(f.head[3:].replace('keep ', '')) for f in fs], [], [])
         if b.links or q.random() < .2: b.text = text; out.append(b)
     return out
+def compiled(canary, machine):
+    """What a compiler made of Rust: tests/compiled. Only those that the scout explains quickly"""
+    out = []
+    for n in ('canary_pulse', 'hold_watch', 'init_voyage', 'splendida_lens', 'forge_sp01', 'fill_map') if machine == 'x86-64' else ():
+        text = open(os.path.join(HERE, '..', '..', 'tests', 'compiled', f'fram_{n}.txt')).read(); m, said = command.make(canary, machine, text)
+        if m is None: sys.exit(f'fram_{n} is not accepted: {said}')
+        b = Base(n, machine, m, [book.Head(next(l for l in text.split('\n') if l.startswith('fn '))[3:])], [], []); b.text = text; out.append(b)
+    return out
 class Checker:
     def __init__(s, humboldt):
         s.humboldt = humboldt; s.where = tempfile.mkdtemp(); s.hb = os.path.join(s.where, 'many.hb'); s.table = os.path.join(s.where, 'table'); s.file = os.path.join(s.where, 'modules')
@@ -45,6 +53,6 @@ class Checker:
 def ready(arguments, usage):
     if len(arguments) < 5: sys.exit(usage)
     humboldt, canary, machine, seconds = arguments[1:5]; seed = int(arguments[5]) if len(arguments) > 5 else 1; r = random.Random(seed)
-    B = attacks(canary, machine) + rows(canary, machine, r, 80)
+    B = attacks(canary, machine) + compiled(canary, machine) + rows(canary, machine, r, 80)
     if machine == 'arm64': emulate.UNDECIDED.update(emulate.undecided([b.code for b in B]))
     return Checker(humboldt), B, machine, float(seconds), r, seed
