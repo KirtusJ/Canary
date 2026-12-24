@@ -141,8 +141,10 @@ pub fn call(l: &Loaded, m: &Module, which: usize, args: &[Value], free: &[u64], 
         });
     }
     names.extend(free.iter().map(|f| *f as i128));
-    let value = |s: &Sum, n: &[i128]| s.c + s.t.iter().map(|t| t.1 * n[t.0 as usize]).sum::<i128>();
-    if c.needs.iter().any(|n| value(n, &names) < 0) { return Err(bad("what the contract needs does not hold")) }
+    // Coefficients reach 2^100 and arguments 2^64, so a sum of them can pass 2^127. Exact or nothing: a wrap could turn a
+    // length or a precondition that does not hold into one that seems to, and the function would run outside its contract.
+    let value = |s: &Sum, n: &[i128]| -> Option<i128> { let mut v = s.c; for t in &s.t { v = v.checked_add(t.1.checked_mul(*n.get(t.0 as usize)?)?)? } Some(v) };
+    if c.needs.iter().any(|n| value(n, &names).is_none_or(|v| v < 0)) { return Err(bad("what the contract needs does not hold")) }
     let mut memory: Vec<Fenced> = vec![];
     let (mut whole, mut parts) = ([0u64; 8], [0u64; 8]);
     let (mut i, mut j) = (0, 0);
@@ -152,7 +154,7 @@ pub fn call(l: &Loaded, m: &Module, which: usize, args: &[Value], free: &[u64], 
             (Value::F32(v), _) => { parts[j] = v.to_bits() as u64; j += 1 }
             (Value::F64(v), _) => { parts[j] = v.to_bits(); j += 1 }
             (Value::Memory(b), Kind::Memory { element, bytes, mode }) => {
-                if value(bytes, &names) != b.len() as i128 { return Err(bad(&format!("memory of {} bytes where the contract says {}", b.len(), value(bytes, &names)))) }
+                if value(bytes, &names) != Some(b.len() as i128) { return Err(bad(&format!("memory of {} bytes where the contract says {:?}", b.len(), value(bytes, &names)))) }
                 let mut x = Fenced::new(b.len(), *element as usize, at_end);
                 x.bytes().copy_from_slice(b);
                 if *mode == Mode::Read { x.read_only() }
@@ -178,7 +180,7 @@ pub fn call(l: &Loaded, m: &Module, which: usize, args: &[Value], free: &[u64], 
     if let Some(Kind::Number(w, s)) = c.output {
         let k = 64 - w;
         names.push(if s { ((r.out << k) as i64 >> k) as i128 } else { (r.out << k >> k) as i128 });
-        if c.gives.iter().any(|g| value(g, &names) < 0) { return Err(Fault::Alarm("the result is not what the contract gives".into())) }
+        if c.gives.iter().any(|g| value(g, &names).is_none_or(|v| v < 0)) { return Err(Fault::Alarm("the result is not what the contract gives".into())) }
         r.out = if s { ((r.out << k) as i64 >> k) as u64 } else { r.out << k >> k };
     }
     let fraction = match c.output { Some(Kind::Fraction(4)) => f32::from_bits(r.fraction as u32) as f64, _ => f64::from_bits(r.fraction) };
@@ -361,4 +363,23 @@ fn guarded(r: &mut Registers) -> Option<String> {
     }
     #[cfg(not(target_os = "linux"))]
     { unsafe { canary_enter(r) }; None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use canary::check::{Contract, Kind, Mode};
+    // A contract whose region is 2^99 * n bytes. For n = 2^29 that is 2^128, which wraps to 0 in a raw i128 sum; a 0-byte
+    // buffer must not be taken for it, or the function would run with a region far larger than the memory behind it.
+    #[test]
+    fn length_may_not_wrap() {
+        if HERE != 1 { return }
+        let c = Contract { inputs: vec![Kind::Memory { element: 1, bytes: Sum { c: 0, t: alloc_vec(1, 1i128 << 99) }, mode: Mode::Write }, Kind::Number(64, false)], free: 0, output: None, needs: vec![], gives: vec![] };
+        let m = Module { machine: 1, names: vec!["f".into()], functions: vec![canary::check::Function { contract: c, body: Some(canary::check::Body { code: vec![0xc3], ..Default::default() }) }], proofs: vec![vec![]] };
+        assert!(m.check().is_ok());
+        let l = Loaded::new(&m, &|_| None).unwrap();
+        let r = call(&l, &m, 0, &[Value::Memory(vec![]), Value::Number(1 << 29)], &[], true);
+        assert!(matches!(r, Err(Fault::Contract(_))), "a wrapped length was accepted instead of refused");
+    }
+    fn alloc_vec(name: u32, k: i128) -> Vec<(u32, i128)> { vec![(name, k)] }
 }
