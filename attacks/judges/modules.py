@@ -37,7 +37,7 @@ def explain(machine, a, code, places, data_at, log=None):
                 if f is None: raise e
             else: raise
         made.append(f[0]); functions.append((start, c, f[1][0], f[1][1], f[1][2]))
-    return walk.build(number, 0, doors, code, functions, tables, data, [h.name for _, _, h in places]), made
+    return walk.build(number, 0, doors, code, functions, tables, data, [(h.name, [i.name for i in h.inputs]) for _, _, h in places]), made
 def ending(one, e):
     """Tries one number for each link: what a register holds, or how far it is from an input"""
     seen = {}; old = walk.Maker.order_of
