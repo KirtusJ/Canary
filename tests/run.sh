@@ -35,6 +35,14 @@ if [ "$machine" = x86_64 ]; then
   $canary adopt "$d/chain.o" "$d/chain2.o" tests/chain.json > "$d/chain.txt" 2>&1 || true
   cat "$d/chain.txt"; grep -q "^chain .*always ends" "$d/chain.txt"; grep -q "^endless .*no promise" "$d/chain.txt"; grep -q "^endless_promised .*refused" "$d/chain.txt"
 fi
+title "a bit search with a source of 0 leaves the whole register as it was"
+if [ "$machine" = x86_64 ]; then
+  # zero_source.canary was accepted by the checker before this rule was right. Both the search and the checker must refuse it now.
+  gcc -c tests/zero_source.s -o "$d/zero.o"
+  if $canary adopt "$d/zero.o" tests/zero_source.json -o "$d/zero.canary"; then echo "ACCEPTED: peek"; exit 1; fi
+  if $canary check tests/zero_source.canary; then echo "ACCEPTED: the module made before"; exit 1; fi
+  echo "refused, as written and as stored"
+fi
 title "functions of the corpus, as compilers write them"
 flags="-std=gnu11 -O2 -ffreestanding -fno-stack-protector -fno-jump-tables -ffunction-sections -fno-ipa-ra -fno-ipa-stack-alignment -fno-tree-loop-distribute-patterns"
 [ "$machine" = x86_64 ] && flags="$flags -fcf-protection=none"

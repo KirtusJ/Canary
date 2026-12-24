@@ -21,6 +21,7 @@ LIST = [
  (C, 'self.show(&offset)?;\n                self.show(&rest)?;\n            }', 'self.show(&offset)?;\n            }', 'repeated moves may be too long'),
  (C, '(_, _, true) | (Mode::Read, true, _) => return self.no(Why::Permission),', '(_, _, true) => return self.no(Why::Permission),', 'what may be read may be written'),
  (C, 'if align < size || size > 8 { return self.no(Why::Aligned) }', '{}', 'shared memory in any way'),
+ (C, 'else { (1 << 64) - 1 });', 'else { (1 << w) - 1 });', 'a bit search with a source of 0 gives a number below 2^w'),
  (C, 'if !self.sum(v)?.same_word(self.frame.start.regs[r as usize].as_ref().unwrap_or(&Sum::default())) { return self.no(Why::Kept) }', 'let _ = v;', 'registers of the caller are not given back'),
  (C, 'if self.stack()? != 0 { return self.no(Why::Stack) }\n        for &r', 'for &r', 'the stack pointer is not given back'),
  (C, 'to > if write { 0 } else { self.m.pushed as i128 }', 'to > self.m.pushed as i128', 'the address to return to may be written'),
