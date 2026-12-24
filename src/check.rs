@@ -285,7 +285,7 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
     });
     let bytes = |k: &Kind| match k { Kind::Memory { bytes, .. } => number(bytes, false), _ => true };
     if inputs > 64 || c.free > 64 || !c.inputs.iter().all(bytes) || !c.needs.iter().all(|x| number(x, false)) || !c.gives.iter().all(|x| number(x, true)) { return None }
-    if let Some(Kind::Memory { .. } | Kind::Number(0..=7 | 9..=15 | 17..=31 | 33..=63 | 65.., _)) = c.output { return None }
+    if let Some(Kind::Memory { .. } | Kind::Number(0..=7 | 9..=15 | 17..=31 | 33..=63 | 65.., _) | Kind::Fraction(0..=3 | 5..=7 | 9..)) = c.output { return None }
     if let Some(Kind::Same(i)) = c.output { if !matches!(c.inputs.get(i as usize), Some(Kind::Memory { .. })) { return None } }
     let mut s = State { regs: vec![None; REGS], slots: Vec::new(), facts: Vec::new(), names: 0, flags: None, plain: None, bit: None, also: None, products: Vec::new(), parts: Vec::new() };
     let stack = s.fresh(0, FULL)?;
@@ -301,11 +301,13 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
         round = Some((x.t[0].0, at - (1 << k) + 16 - (at + m.entry & 15)));
     }
     let mut at = 0;
+    let mut floats = 0;
     let mut names = Vec::new();
     for k in &c.inputs {
         let mut place = || { let r = m.inputs.get(at).copied(); at += 1; r };
         match k {
-            Kind::Fraction(_) => names.push(Sum::number(0)),
+            // A fraction is 4 or 8 bytes and rides in its own register, of which there are only so many.
+            Kind::Fraction(4 | 8) => { floats += 1; if floats > 8 { return None } names.push(Sum::number(0)) }
             &Kind::Number(w @ (8 | 16 | 32 | 64), signed) => {
                 let low = if signed { -(1 << (w - 1)) } else { 0 };
                 let x = s.fresh(low, low + (1 << w) - 1)?;

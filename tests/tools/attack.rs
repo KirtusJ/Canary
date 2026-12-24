@@ -91,6 +91,9 @@ fn main() {
     list.push(("a promise to end that is not kept: jmp to itself", module(1, vec![(number(), Some(Body { ends: true, landings: vec![Landing { at: 0, regs: vec![(4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0xeb, 0xfe]) }), vec![1, 0, 1, 0])])));
     list.push(("the same with a number that never falls", module(1, vec![(number(), Some(Body { ends: true, landings: vec![Landing { at: 0, regs: vec![(4, s(&[(0, 1)], 0))], rank: vec![s(&[], 5)], ..Default::default() }], ..body(&[0xeb, 0xfe]) }), vec![1, 0, 1, 0])])));
     list.push(("a landing with a lie: eax is 7", module(1, vec![(number(), Some(Body { landings: vec![Landing { at: 2, regs: vec![(0, s(&[], 7)), (4, s(&[(0, 1)], 0))], ..Default::default() }], ..body(&[0x31, 0xc0, 0xc3]) }), vec![1, 0])])));
+    // More fraction arguments than there are registers for them: the runtime would read past its eight places.
+    list.push(("nine fraction arguments", module(1, vec![(Contract { inputs: vec![Kind::Fraction(8); 9], free: 0, output: None, needs: vec![], gives: vec![] }, Some(body(&[0xc3])), vec![])])));
+    list.push(("a fraction that is not 4 or 8 bytes", module(1, vec![(Contract { inputs: vec![Kind::Fraction(2)], free: 0, output: None, needs: vec![], gives: vec![] }, Some(body(&[0xc3])), vec![])])));
     // mov [rsp-136], rax: further below the stack pointer than the 128 bytes that are safe there
     list.push(("memory too far below the stack pointer", module(1, vec![(number(), Some(Body { stack: 136, ..body(&[0x48, 0x89, 0x84, 0x24, 0x78, 0xff, 0xff, 0xff, 0xc3]) }), vec![])])));
     list.push(("a stack pointer lower than is said: sub rsp, 64; add rsp, 64", module(1, vec![(number(), Some(body(&[0x48, 0x83, 0xec, 64, 0x48, 0x83, 0xc4, 64, 0xc3])), vec![])])));
