@@ -955,17 +955,27 @@ fn side(s, c, dt, numbers) {
     return lea(s, wide << 8 | d, 16 << 8, o)
 }
 fn alike(s, u, t) { if u != t and not (u == 4 and t & 63 == 8) { fail(s, "both values need the type of the name they go to") } return 0 }
+# Two numbers, which is useful where they have names:  x = INPUT + 64
+fn result_of(s, v, w, op) {
+    if op == '+' { return add64(v, w) }
+    if op == '-' { return add64(v, negated(w)) }
+    if op == '*' { return mul64(v, w) }
+    if op == '|' { return v | w }
+    if op == '&' { return v & w }
+    if op == ('<' | 256) and w >= 0 and w < 64 { return v << w }
+    fail(s, "of two numbers + - * | & and << can be calculated here")
+}
 # x := 20 - y: the number goes to the register of the translator
 fn number_first(s, x, t) {
     v = held(num(s, t), t)
     if s[K] == 4 or s[K] == 0 { return constant(s, x[2], v) }
     if is(s, "if") { return choice(s, x, nil, v) }
+    op = sign_(s)
+    if a_number(s) { return constant(s, x[2], held(result_of(s, v, num(s, t), op), t)) }
     aside = 16 * (s[M] == 2)
     constant(s, aside, v)
     y = list(7)
     y[1] = t y[2] = aside
-    op = sign_(s)
-    if a_number(s) { fail(s, "two numbers: write their result") }
     return apply(s, x, y, op)
 }
 # x := y op z. In op: the sign, and 256 if it has two letters.
@@ -1058,12 +1068,12 @@ fn shift_by(s, da, how, k) {
 fn index(s) {
     # gives name's register or 32 for none, and the number, as register << 32 | number + 2^30
     r = 32 c = 0
-    if s[K] == 2 or s[K] == 5 { c = far_(s) } else {
+    if s[K] == 2 or s[K] == 5 { c = far_(s) while take(s, "+") { c += far_(s) } } else {
         x = known(s)
         r = x[2]
         operand(s, 8, counts(s, x))
         if x[1] & 256 { fail(s, "an address is no place in memory") }
-        if take(s, "+") { c = far_(s) } else { if take(s, "-") { c = 0 - far_(s) } }
+        if take(s, "+") { c = far_(s) while take(s, "+") { c += far_(s) } } else { if take(s, "-") { c = 0 - far_(s) } }
     }
     need(s, "]")
     return r << 32 | c + 0x40000000

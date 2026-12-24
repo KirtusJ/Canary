@@ -1,0 +1,16 @@
+fn f(a: read u8[n], n, b: read u8[m], m)
+    i = 0
+    j = 0
+  link next
+    if i >= n -> done
+    if j >= m -> done
+    x = a[i]
+    y = b[j]
+    if x < y -> first
+    j += 1
+    -> next
+  link first
+    i += 1
+    -> next
+  link done
+    return

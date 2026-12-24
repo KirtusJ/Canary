@@ -1,0 +1,19 @@
+fn f(a: read u8[n], n)
+    i = 0
+  link next
+    if i >= n -> done
+    x = a[i]
+    if x == 7 -> here
+    i += 1
+    if x != 0 -> next
+  link plain
+    if i >= n -> done
+    x = a[i]
+    if x != 0 -> next
+    i += 1
+    -> plain
+  link here
+    i += 1
+    -> next
+  link done
+    return

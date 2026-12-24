@@ -1327,32 +1327,55 @@ fn ranks(s) {
     for k in 0 .. v(s, LOOPS) {
         a = LOOP + k * 40
         v_set(s, RANKING, k)
-        s[13] = bytes(128)
-        s[STEPS_] = bytes(MOSTSTEPS * STEP_)
-        v_set(s, STEPCOUNT, 0)
-        c = s[13]
-        n = get8(s[7], link_record(s, get8(x, a)) + 24)
-        for j in 0 .. n { if get8(s[8], (get8(w, LINK) + get8(x, a)) * FL + j * GUESS + 128) { c[j] = 1 } }
-        c[ALWAYS0] = 1
-        for j in 0 .. get8(s[7], link_record(s, get8(x, a)) + 16) { n = bare(s, get8(x, a), j) if n >= 0 { c[n] = 1 } }
-        n = get8(s[7], link_record(s, get8(x, a)) + 24)
-        walk_loosely(s, f, 5)
-        if c[ALWAYS0] { if in_order(s, a, ALWAYS0) { set8(x, a + 24, ALWAYS0) } }
-        if get8(x, a + 24) < 0 { for j in 0 .. n { if c[j] { if in_order(s, a, j) { set8(x, a + 24, j) break } } } }
+        falling(s, f, a, 0)
+        # Nothing below which it stays was found, but there is always the largest number a name can be
+        if get8(x, a + 24) < 0 { falling(s, f, a, 1) }
         if get8(x, a + 24) < 0 { return 0 }
     }
     for i in 0 .. get8(w, LINKS) { for l in 0 .. most { set_rank(s, i, l) } }
     return v_set(s, LEVELS, most)
 }
+# Looks for a number that falls in the loop at a: the guesses that are left at its first link, and its names, or how far these are from their
+# largest number
+fn falling(s, f, a, up) {
+    w = s[0]
+    x = s[10]
+    i = get8(x, a)
+    c = bytes(128)
+    s[13] = c
+    s[STEPS_] = bytes(MOSTSTEPS * STEP_)
+    v_set(s, STEPCOUNT, 0)
+    n = get8(s[7], link_record(s, i) + 24)
+    if not up {
+        for j in 0 .. n { if get8(s[8], (get8(w, LINK) + i) * FL + j * GUESS + 128) { c[j] = 1 } }
+        c[ALWAYS0] = 1
+    }
+    for j in 0 .. get8(s[7], link_record(s, i) + 16) { n = bare(s, i, j, up) if n >= 0 { c[n] = 1 } }
+    n = get8(s[7], link_record(s, i) + 24)
+    walk_loosely(s, f, 5)
+    if c[ALWAYS0] { if in_order(s, a, ALWAYS0) { set8(x, a + 24, ALWAYS0) return 1 } }
+    for j in 0 .. n { if c[j] { if in_order(s, a, j) { set8(x, a + 24, j) return 1 } } }
+}
 # What was seen of the steps between links of the loop with each guess: from, to, and for each guess 1 if it may stay the same there.
 # The guess goes down somewhere on each way around. Before that the links lie behind the first one, and get the smaller of two numbers:
 # twice the guess, or one more. The first link has to be reached with a step down or from a link with the larger one
 # Name j of link i by itself, as something that may fall: which guess it is, or -1. If it is new it is none that is believed
-fn bare(s, i, j) {
+# With up 1 it is its largest number less the name
+fn bare(s, i, j, up) {
     w = s[0]
     g = s[8]
     c = link_record(s, i) + 24
     name_sum(w, S0, get8(w, FNAMES) + j)
+    if up {
+        l = -1
+        for k in 0 .. 64 { e = entry(s, i, k) if get8(s[7], e) == 2 and get8(s[7], e + NAME) == get8(w, FNAMES) + j { l = get8(s[7], e + LEVEL) } }
+        if l < 0 { return -1 }
+        level_range(w, l)
+        clear(w, A)
+        add_name(w, A, get8(w, FNAMES) + j, LESS)
+        add(w, A, A, N2)
+        if not keep(w, S0, A) { return -1 }
+    }
     clean_sum(w, S0)
     n = get8(s[7], c)
     a = (get8(w, LINK) + i) * FL

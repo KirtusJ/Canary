@@ -1,0 +1,12 @@
+fn f(a: read u8[n], n, m)
+    if m == 0 -> none
+    if m > n -> none
+    e = n - m
+    i = 0
+  link more
+    if i > e -> none
+    x = a[i]
+    i += 1
+    -> more
+  link none
+    return

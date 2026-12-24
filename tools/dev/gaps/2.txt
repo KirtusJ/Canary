@@ -1,0 +1,14 @@
+fn f(a: read u8[n], n)
+    if n < 16 -> none
+    i = 0
+    if n < 64 -> rest
+    i = 64
+  link rest
+    e = n - 16
+  link one
+    if i >= e -> none
+    v: u8x16 = a[i]
+    i += 16
+    -> one
+  link none
+    return

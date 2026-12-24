@@ -1,0 +1,12 @@
+fn f(a: read u8[n], n) -> u64
+    i = 0
+  link more
+    if i >= n -> end
+    x = a[i]
+    i += 1
+    if x != 0 -> more
+  link none
+    return 0
+  link end
+    if i < 5 -> none
+    return i
