@@ -1,0 +1,317 @@
+# Sums, extremes, random numbers
+
+fn canary_sum_u32(a: read u32[n], n) -> u64
+    s = 0
+    i = 0
+    if n < 16 -> rest
+    p: u64x2 = 0
+    q: u64x2 = 0
+    e = n - 16
+  link blocks
+    v: u32x4 = a[i]
+    w: u32x4 = a[i + 4]
+    x: u64x2 = low v
+    y: u64x2 = high v
+    p += x
+    q += y
+    x = low w
+    y = high w
+    p += x
+    q += y
+    v = a[i + 8]
+    w = a[i + 12]
+    x = low v
+    y = high v
+    p += x
+    q += y
+    x = low w
+    y = high w
+    p += x
+    q += y
+    i += 16
+    if i <= e -> blocks
+    p += q
+    s = total p
+  link rest
+    if i >= n -> done
+    z = a[i]
+    s += z
+    i += 1
+    -> rest
+  link done
+    return s
+
+# Fractions are rounded after each step, so the order is part of the result. Here: eight sums, of the places 0, 8, 16 …, of 1, 9, 17 … and so on,
+# then ((0 + 1) + (2 + 3)) + ((4 + 5) + (6 + 7)), then what is left, one after the other.
+fn canary_sum_f64(a: read f64[n], n) -> f64
+    s0: f64 = 0
+    i = 0
+    if n < 8 -> rest
+    s1: f64 = 0
+    s2: f64 = 0
+    s3: f64 = 0
+    s4: f64 = 0
+    s5: f64 = 0
+    s6: f64 = 0
+    s7: f64 = 0
+    e = n - 8
+  link blocks
+    x: f64 = a[i]
+    s0 += x
+    x = a[i + 1]
+    s1 += x
+    x = a[i + 2]
+    s2 += x
+    x = a[i + 3]
+    s3 += x
+    x = a[i + 4]
+    s4 += x
+    x = a[i + 5]
+    s5 += x
+    x = a[i + 6]
+    s6 += x
+    x = a[i + 7]
+    s7 += x
+    i += 8
+    if i <= e -> blocks
+    s0 += s1
+    s2 += s3
+    s4 += s5
+    s6 += s7
+    s0 += s2
+    s4 += s6
+    s0 += s4
+  link rest
+    if i >= n -> done
+    y: f64 = a[i]
+    s0 += y
+    i += 1
+    -> rest
+  link done
+    return s0
+
+# The sum of a[i] * b[i], added in the order of canary_sum_f64.
+fn canary_dot_f64(a: read f64[n], b: read f64[n], n) -> f64
+    s0: f64 = 0
+    i = 0
+    if n < 8 -> rest
+    s1: f64 = 0
+    s2: f64 = 0
+    s3: f64 = 0
+    s4: f64 = 0
+    s5: f64 = 0
+    s6: f64 = 0
+    s7: f64 = 0
+    e = n - 8
+  link blocks
+    x: f64 = a[i]
+    y: f64 = b[i]
+    x = x * y
+    s0 += x
+    x = a[i + 1]
+    y = b[i + 1]
+    x = x * y
+    s1 += x
+    x = a[i + 2]
+    y = b[i + 2]
+    x = x * y
+    s2 += x
+    x = a[i + 3]
+    y = b[i + 3]
+    x = x * y
+    s3 += x
+    x = a[i + 4]
+    y = b[i + 4]
+    x = x * y
+    s4 += x
+    x = a[i + 5]
+    y = b[i + 5]
+    x = x * y
+    s5 += x
+    x = a[i + 6]
+    y = b[i + 6]
+    x = x * y
+    s6 += x
+    x = a[i + 7]
+    y = b[i + 7]
+    x = x * y
+    s7 += x
+    i += 8
+    if i <= e -> blocks
+    s0 += s1
+    s2 += s3
+    s4 += s5
+    s6 += s7
+    s0 += s2
+    s4 += s6
+    s0 += s4
+  link rest
+    if i >= n -> done
+    u: f64 = a[i]
+    v: f64 = b[i]
+    u = u * v
+    s0 += u
+    i += 1
+    -> rest
+  link done
+    return s0
+
+# The same with fractions of 32 bits.
+fn canary_dot_f32(a: read f32[n], b: read f32[n], n) -> f32
+    s0: f32 = 0
+    i = 0
+    if n < 8 -> rest
+    s1: f32 = 0
+    s2: f32 = 0
+    s3: f32 = 0
+    s4: f32 = 0
+    s5: f32 = 0
+    s6: f32 = 0
+    s7: f32 = 0
+    e = n - 8
+  link blocks
+    x: f32 = a[i]
+    y: f32 = b[i]
+    x = x * y
+    s0 += x
+    x = a[i + 1]
+    y = b[i + 1]
+    x = x * y
+    s1 += x
+    x = a[i + 2]
+    y = b[i + 2]
+    x = x * y
+    s2 += x
+    x = a[i + 3]
+    y = b[i + 3]
+    x = x * y
+    s3 += x
+    x = a[i + 4]
+    y = b[i + 4]
+    x = x * y
+    s4 += x
+    x = a[i + 5]
+    y = b[i + 5]
+    x = x * y
+    s5 += x
+    x = a[i + 6]
+    y = b[i + 6]
+    x = x * y
+    s6 += x
+    x = a[i + 7]
+    y = b[i + 7]
+    x = x * y
+    s7 += x
+    i += 8
+    if i <= e -> blocks
+    s0 += s1
+    s2 += s3
+    s4 += s5
+    s6 += s7
+    s0 += s2
+    s4 += s6
+    s0 += s4
+  link rest
+    if i >= n -> done
+    u: f32 = a[i]
+    v: f32 = b[i]
+    u = u * v
+    s0 += u
+    i += 1
+    -> rest
+  link done
+    return s0
+
+# a[i] := a[i] + k * b[i], rounded after the product and after the sum.
+fn canary_add_f32(a: write f32[n], b: read f32[n], n, k: f32)
+    i = 0
+    if n < 4 -> rest
+    e = n - 4
+  link four
+    x: f32 = b[i]
+    y: f32 = b[i + 1]
+    z: f32 = b[i + 2]
+    w: f32 = b[i + 3]
+    x = x * k
+    y = y * k
+    z = z * k
+    w = w * k
+    r: f32 = a[i]
+    s: f32 = a[i + 1]
+    t: f32 = a[i + 2]
+    u: f32 = a[i + 3]
+    r += x
+    s += y
+    t += z
+    u += w
+    a[i] = r
+    a[i + 1] = s
+    a[i + 2] = t
+    a[i + 3] = u
+    i += 4
+    if i <= e -> four
+  link rest
+    if i >= n -> done
+    x = b[i]
+    x = x * k
+    r = a[i]
+    r += x
+    a[i] = r
+    i += 1
+    -> rest
+  link done
+    return
+
+# out[0]: the smallest, out[1]: the largest.
+fn canary_range_i32(a: read i32[n], n, out: write i32[2]) needs n >= 1
+    low: i32 = a[0]
+    high: i32 = low
+    i = 0
+    if n < 2 -> rest
+    e = n - 2
+    low2: i32 = low
+    high2: i32 = low
+  link two
+    x: i32 = a[i]
+    y: i32 = a[i + 1]
+    low = x if x < low else low
+    low2 = y if y < low2 else low2
+    high = x if x > high else high
+    high2 = y if y > high2 else high2
+    i += 2
+    if i <= e -> two
+    low = low2 if low2 < low else low
+    high = high2 if high2 > high else high
+  link rest
+    if i >= n -> done
+    z: i32 = a[i]
+    low = z if z < low else low
+    high = z if z > high else high
+    i += 1
+    -> rest
+  link done
+    out[0] = low
+    out[1] = high
+    return
+
+# xoshiro256**: good numbers for simulations, not for secrets. The state must not be all 0.
+fn canary_random(state: write u64[4]) -> u64
+    a = state[0]
+    b = state[1]
+    c = state[2]
+    d = state[3]
+    r = b * 5
+    r = rotate r 57
+    r = r * 9
+    t = b << 17
+    c = c ^ a
+    d = d ^ b
+    b = b ^ c
+    a = a ^ d
+    c = c ^ t
+    d = rotate d 19
+    state[0] = a
+    state[1] = b
+    state[2] = c
+    state[3] = d
+    return r

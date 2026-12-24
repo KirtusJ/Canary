@@ -1,0 +1,226 @@
+# Finding and counting
+
+# The first place of x, or n.
+fn canary_find_u8(a: read u8[n], n, x: u8) -> size gives result <= n
+    i = 0
+    if n < 16 -> bytes
+    k: u8x16 = splat x
+    d = n - 16
+    if n < 64 -> one
+    e = n - 64
+  link four
+    p: u8x16 = a[i]
+    q: u8x16 = a[i + 16]
+    r: u8x16 = a[i + 32]
+    s: u8x16 = a[i + 48]
+    p = p == k
+    q = q == k
+    r = r == k
+    s = s == k
+    q = q | p
+    s = s | r
+    s = s | q
+    if any s -> one
+    i += 64
+    if i <= e -> four
+  link one
+    if i >= d -> last
+    p = a[i]
+    p = p == k
+    if any p -> here
+    i += 16
+    -> one
+  link last
+    # The last 16, some of them for the second time
+    i = d
+    p = a[i]
+    p = p == k
+    if none p -> none
+  link here
+    j = first p
+    i += j
+    # What j is only the processor knows. This comparison never fails.
+    if i > n -> none
+    return i
+  link bytes
+    if i >= n -> none
+    y = a[i]
+    if y == x -> found
+    i += 1
+    -> bytes
+  link found
+    return i
+  link none
+    return n
+
+# How often x occurs.
+fn canary_count_u8(a: read u8[n], n, x: u8) -> size gives result <= n
+    c = 0
+    i = 0
+    if n < 16 -> bytes
+    k: u8x16 = splat x
+    e = n - 16
+    if n < 64 -> blocks
+    d = n - 64
+    s: u8x16 = 0
+    t: u8x16 = 0
+    # A lane of s and t grows by 2 in each round and is full at 255.
+    left = 127
+  link four
+    p: u8x16 = a[i]
+    q: u8x16 = a[i + 16]
+    p = p == k
+    q = q == k
+    s -= p
+    t -= q
+    p = a[i + 32]
+    q = a[i + 48]
+    p = p == k
+    q = q == k
+    s -= p
+    t -= q
+    i += 64
+    if i > d -> add
+    left -= 1
+    if left != 0 -> four
+    h = total s
+    c += h
+    h = total t
+    c += h
+    s = 0
+    t = 0
+    left = 127
+    -> four
+  link add
+    h = total s
+    c += h
+    h = total t
+    c += h
+  link blocks
+    if i > e -> bytes
+    p = a[i]
+    p = p == k
+    s = 0
+    s -= p
+    h = total s
+    c += h
+    i += 16
+    -> blocks
+  link bytes
+    if i >= n -> done
+    y = a[i]
+    f = c + 1
+    c = f if y == x else c
+    i += 1
+    -> bytes
+  link done
+    # Nobody counts more than n. This is only there for the checker.
+    c = c if c <= n else n
+    return c
+
+# The first place of the text b in a, or n. Compares the first and the last letter of b at 16 places at once.
+fn canary_find_text(a: read u8[n], n, b: read u8[m], m) -> size gives result <= n
+    if m == 0 -> nothing
+    if m > n -> none
+    l = m - 1
+    # At how many places b fits
+    e = n - m
+    e += 1
+    i = 0
+    x = b[0]
+    y = b[l]
+    if e < 16 -> rest
+    d = e - 16
+    f: u8x16 = splat x
+    g: u8x16 = splat y
+  link blocks
+    if i > d -> rest
+    v: u8x16 = a[i]
+    q: u8[] = a + i
+    w: u8x16 = q[l]
+    v = v == f
+    w = w == g
+    v = v & w
+    if any v -> maybe
+    i += 16
+    -> blocks
+  link maybe
+    j = first v
+    # It is below 16, but only the processor knows. This comparison and the next never say none.
+    if j > 15 -> none
+    i += j
+    if i >= e -> none
+    q = a + i
+    j = 1
+  link letters
+    if j >= m -> found
+    y = q[j]
+    z = b[j]
+    if y != z -> next
+    j += 1
+    -> letters
+  link next
+    i += 1
+    -> blocks
+  link rest
+    if i >= e -> none
+    y = a[i]
+    if y != x -> on
+    q = a + i
+    j = 1
+  link more
+    if j >= m -> found
+    y = q[j]
+    z = b[j]
+    if y != z -> on
+    j += 1
+    -> more
+  link on
+    i += 1
+    -> rest
+  link found
+    return i
+  link nothing
+    return 0
+  link none
+    return n
+
+# In a sorted array: how many are below x. No branch depends on the numbers.
+fn canary_below_u32(a: read u32[n], n, x: u32) -> size gives result <= n
+    at = 0
+    if n == 0 -> done
+    left = n
+  link half
+    if left <= 1 -> last
+    h = left >> 1
+    m = at + h
+    y = a[m - 1]
+    at = m if y < x else at
+    left -= h
+    -> half
+  link last
+    y = a[at]
+    m = at + 1
+    at = m if y < x else at
+  link done
+    return at
+
+# In a sorted array: how many are below x. No branch depends on the numbers.
+fn canary_below_u64(a: read u64[n], n, x: u64) -> size gives result <= n
+    at = 0
+    if n == 0 -> done
+    left = n
+  link half
+    if left <= 1 -> last
+    h = left >> 1
+    m = at + h
+    y = a[m - 1]
+    at = m if y < x else at
+    left -= h
+    -> half
+  link last
+    y = a[at]
+    m = at + 1
+    at = m if y < x else at
+  link done
+    return at

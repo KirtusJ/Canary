@@ -1,0 +1,240 @@
+# Copying, filling, comparing
+
+# Copies n bytes. The two may overlap in any way.
+fn canary_move(d: write u8[n], s: read u8[n], n) -> d
+    if n >= 16 -> blocks
+    if n >= 8 -> eight
+    if n >= 4 -> four
+    if n == 0 -> done
+    # One to three: the first, the one in the middle, the last
+    h = n >> 1
+    e = n - 1
+    x = s[0]
+    y = s[h]
+    z = s[e]
+    d[0] = x
+    d[h] = y
+    d[e] = z
+  link done
+    return d
+  link four
+    # The first four and the last four. All is read before anything is written, here and everywhere.
+    e = n - 4
+    p: u32[] = s
+    q: u32[] = s + e
+    x = p[0]
+    y = q[0]
+    p = d
+    q = d + e
+    p[0] = x
+    q[0] = y
+    return d
+  link eight
+    e = n - 8
+    p8: u64[] = s
+    q8: u64[] = s + e
+    x = p8[0]
+    y = q8[0]
+    p8 = d
+    q8 = d + e
+    p8[0] = x
+    q8[0] = y
+    return d
+  link blocks
+    e = n - 16
+    first: u8x16 = s[0]
+    last: u8x16 = s[e]
+    if n <= 32 -> ends
+    second: u8x16 = s[16]
+    e = n - 32
+    fourth: u8x16 = s[e]
+    # The distance, around 2^64 if d stands before s
+    x = d - s
+    if x < n -> down
+    i = 0
+    if n < 64 -> up
+    e = n - 64
+  link up_four
+    v: u8x16 = s[i]
+    w: u8x16 = s[i + 16]
+    a: u8x16 = s[i + 32]
+    b: u8x16 = s[i + 48]
+    d[i] = v
+    d[i + 16] = w
+    d[i + 32] = a
+    d[i + 48] = b
+    i += 64
+    if i <= e -> up_four
+  link up
+    e = n - 32
+    if i >= e -> up_end
+    v = s[i]
+    w = s[i + 16]
+    d[i] = v
+    d[i + 16] = w
+    i += 32
+    -> up
+  link up_end
+    d[e] = fourth
+    e = n - 16
+    d[e] = last
+    return d
+  link down
+    # d stands inside of what is read: from the end to the beginning
+    i = n
+  link down_four
+    if i < 64 -> down_two
+    i -= 64
+    v = s[i + 48]
+    w = s[i + 32]
+    a = s[i + 16]
+    b = s[i]
+    d[i + 48] = v
+    d[i + 32] = w
+    d[i + 16] = a
+    d[i] = b
+    -> down_four
+  link down_two
+    if i < 32 -> down_end
+    i -= 32
+    v = s[i + 16]
+    w = s[i]
+    d[i + 16] = v
+    d[i] = w
+    -> down_two
+  link down_end
+    d[16] = second
+    d[0] = first
+    return d
+  link ends
+    d[0] = first
+    d[e] = last
+    return d
+
+# Fills n bytes with the lowest byte of v.
+fn canary_set(d: write u8[n], v: i32, n) -> d
+    if n >= 16 -> blocks
+    x: u32 = v
+    x = x & 255
+    y = x
+    y = y * 0x0101010101010101
+    if n >= 8 -> eight
+    if n >= 4 -> four
+    if n == 0 -> done
+    h = n >> 1
+    e = n - 1
+    d[0] = y
+    d[h] = y
+    d[e] = y
+  link done
+    return d
+  link four
+    e = n - 4
+    p: u32[] = d
+    q: u32[] = d + e
+    p[0] = y
+    q[0] = y
+    return d
+  link eight
+    e = n - 8
+    p8: u64[] = d
+    q8: u64[] = d + e
+    p8[0] = y
+    q8[0] = y
+    return d
+  link blocks
+    b: u8x16 = splat v
+    i = 0
+    if n < 64 -> rest
+    e = n - 64
+  link four_blocks
+    d[i] = b
+    d[i + 16] = b
+    d[i + 32] = b
+    d[i + 48] = b
+    i += 64
+    if i <= e -> four_blocks
+  link rest
+    e = n - 16
+  link one
+    if i >= e -> end
+    d[i] = b
+    i += 16
+    -> one
+  link end
+    d[e] = b
+    return d
+
+# Below, at or above 0, as the first byte that differs says.
+fn canary_compare(a: read u8[n], b: read u8[n], n) -> i32 gives result >= -255, result <= 255
+    i = 0
+    if n < 16 -> bytes
+    e = n - 16
+  link blocks
+    if i >= e -> last
+    v: u8x16 = a[i]
+    w: u8x16 = b[i]
+    same: u8x16 = v == w
+    all: u8x16 = v == v
+    same = same ^ all
+    if any same -> here
+    i += 16
+    -> blocks
+  link last
+    i = e
+    v = a[i]
+    w = b[i]
+    same = v == w
+    all = v == v
+    same = same ^ all
+    if none same -> equal
+  link here
+    j = first same
+    i += j
+  link bytes
+    if i >= n -> equal
+    x: i32 = a[i]
+    y: i32 = b[i]
+    if x == y -> on
+    x -= y
+    return x
+  link on
+    i += 1
+    -> bytes
+  link equal
+    return 0
+
+# 1 if all bytes are the same, else 0. Which way it goes depends on n and never on the bytes: for secrets.
+fn canary_same(a: read u8[n], b: read u8[n], n) -> i32 gives result >= 0, result <= 1
+    t = 0
+    if n < 16 -> bytes
+    d: u8x16 = 0
+    i = 0
+    e = n - 16
+  link blocks
+    v: u8x16 = a[i]
+    w: u8x16 = b[i]
+    v = v ^ w
+    d = d | v
+    i += 16
+    if i < e -> blocks
+    v = a[e]
+    w = b[e]
+    v = v ^ w
+    d = d | v
+    # The sum of 16 bytes is 0 if all of them are.
+    t = total d
+    -> end
+  link bytes
+    i = 0
+  link more
+    if i >= n -> end
+    x = a[i]
+    y = b[i]
+    x = x ^ y
+    t = t | x
+    i += 1
+    -> more
+  link end
+    r: i32 = 1 if t == 0 else 0
+    return r
