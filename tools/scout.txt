@@ -9,7 +9,7 @@ const KEEPS = 0     # 0 nobody came yet, 1 always this sum, 2 this sum and STRID
 const HOW = 8 const STRIDE = 16 const NAME = 24 const SUM = 32 const LEVEL = 160 const PLACE = 168 const BYTES4 = 176
 const FACTS_AT = 128 const FL = 18432 const GUESS = 144     # for each link up to 128 guesses: the sum, 128 alive
 # Numbers in s[10]
-const WALK = 0 const CHANGED = 8 const LOST = 16 const PARTS = 24 const LEVELS = 32 const AT = 40 const FAIL = 48 const ANSWERSAT = 56 const NT = 64 const EB = 72 const EE = 80 const LOOPS = 88 const NEWPART = 96 const LWHY = 104 const LAT = 112
+const WALK = 0 const CHANGED = 8 const LOST = 16 const PARTS = 24 const LEVELS = 32 const AT = 40 const FAIL = 48 const ANSWERSAT = 56 const NT = 64 const EB = 72 const EE = 80 const LOOPS = 88 const NEWPART = 96 const WAYCOUNT = 128 const RANKING = 136 const LWHY = 104 const LAT = 112
 const PARTLIST = 256    # 16 times: the sum, k
 const TABLELIST = 2560
 const START_X = 5120    # s[11], for each link 32 names of 160: first sum, 128 kind (0 nobody, 1 sum, 2 none), 136 how much more each time, 144 kind of that
@@ -19,6 +19,7 @@ fn main(table, d) {
     w = bytes(SIZE)
     s[0] = w s[1] = bytes(len(d) * 16 + 4194304) s[2] = table s[3] = bytes(20480) s[4] = bytes(get4(d, 12) * 16) s[5] = 0 s[6] = 300
     s[10] = bytes(8192)
+    s[WAYS] = bytes(65536)
     number_start(w)
     n = make(s, d)
     if n == 0 {
@@ -330,7 +331,10 @@ fn walk_loosely(s, f, mode) {
     v_set(s, WALK, mode)
     v_set(s, CHANGED, 0)
     v_set(s, LWHY, 0)
+    v_set(s, WAYCOUNT, 0)
     if not begin(s, f) { return 0 }
+    set8(w, READFIRST, 0)
+    set8(w, WRITTEN, 0)
     at = get8(w, START)
     to = get8(w, TO)
     set8(w, OPEN, 1)
@@ -348,6 +352,8 @@ fn walk_loosely(s, f, mode) {
                 if get8(w, OPEN) { arrive(s, at) set8(w, WHY, 0) }
                 set8(w, OPEN, 0)
                 if get8(s[7], link_record(s, i) + 32) { if not land(s, i) { missed(s) } }
+                set8(w, READFIRST, 0)
+                set8(w, WRITTEN, 0)
                 i += 1
                 continue
             }
@@ -356,6 +362,7 @@ fn walk_loosely(s, f, mode) {
         set8(w, NEXT, next)
         if get8(w, ARM) { k = arm_instruction(s, at) } else { k = x86_instruction(s, at) }
         if k == 0 { missed(s) at = next continue }
+        if get8(w, OPEN) == 0 { remember_way(s, -1) }
         at = k
     }
     return 1
@@ -375,11 +382,53 @@ fn missed(s) {
     set8(w, WHY, 0)
     set8(w, OPEN, 0)
 }
+# ---- which registers matter at a link: those read later before they are written. Ways are remembered as they arrive somewhere:
+# from which link (0 the start), to which, what was written, what was read
+const WAYS = 12     # in s: a list of bytes, 32 for each way
+fn remember_way(s, i) {
+    w = s[0]
+    b = s[WAYS]
+    n = v(s, WAYCOUNT)
+    if (n + 2) * 32 > len(b) { return 0 }
+    a = n * 32
+    set8(b, a, get8(w, BEGAN))
+    set8(b, a + 8, i + 1)
+    set8(b, a + 16, get8(w, WRITTEN))
+    set8(b, a + 24, get8(w, READFIRST))
+    return v_set(s, WAYCOUNT, n + 1)
+}
+fn matter(s) {
+    w = s[0]
+    b = s[WAYS]
+    h = s[7]
+    n = v(s, WAYCOUNT)
+    loop {
+        done = 1
+        for i in 0 .. n {
+            a = i * 32
+            from_ = get8(b, a)
+            to = get8(b, a + 8)
+            if from_ == 0 { continue }
+            m = get8(b, a + 24)
+            if to > 0 { m = m | get8(h, link_record(s, to - 1) + 40) & (get8(b, a + 16) ^ -1) }
+            e = link_record(s, from_ - 1) + 40
+            if m & (get8(h, e) ^ -1) != 0 { set8(h, e, get8(h, e) | m) done = 0 }
+        }
+        if done { break }
+    }
+    changed = 0
+    for i in 0 .. get8(w, LINKS) {
+        m = get8(h, link_record(s, i) + 40)
+        for r in 0 .. 32 { if m >> r & 1 == 0 { e = entry(s, i, r) k = get8(h, e) if k == 1 or k == 2 { set8(h, e, 3) changed = 1 } } }
+    }
+    return changed
+}
 fn shapes(s) {
     w = s[0]
     for i in 0 .. 40 {
         if not walk_loosely(s, get8(w, FUN), 1) { return 0 }
-        if v(s, NEWPART) or not v(s, CHANGED) { return 1 }
+        if v(s, NEWPART) { return 1 }
+        if not v(s, CHANGED) { return matter(s) >= 0 }
     }
     return no(s, 90)
 }
@@ -390,6 +439,14 @@ fn meets(s, place) {
     if mode == 0 { return 0 }
     i = get8(w, LONG)
     if i < 0 { return 1 }
+    remember_way(s, i)
+    a = get8(w, READFIRST)
+    r = arrived(s, i, mode)
+    set8(w, READFIRST, a)
+    return r
+}
+fn arrived(s, i, mode) {
+    w = s[0]
     clear(w, TRY)
     small(w, TRY, -1)
     s[6] = 100
@@ -585,12 +642,31 @@ fn first_sums(s, i) {
             continue
         }
         if get8(q, x + 128) != 0 { continue }
+        ends_of(s, i, j)
         k = 2
         if only_frame(w, D) { k = 1 }
         paste(q, x, w[LINKSUM + j * 128 : LINKSUM + j * 128 + 128])
         set8(q, x + 128, k)
     }
     compared(s)
+    compared_there(s, i)
+    carried(s, i)
+}
+# What the ranges say about the first sum of name j
+fn ends_of(s, i, j) {
+    w = s[0]
+    x = get8(w, FNAMES) + j
+    for up in 0 .. 2 {
+        load_sum(w, D, LINKSUM + j * 128)
+        if not end(w, D, up) { continue }
+        copy(w, N3, N0)
+        half(w, N4, N3, 34)
+        if not none(w, N4) { continue }
+        clear(w, A)
+        if up { add_name(w, A, x, LESS) } else { add_name(w, A, x, ONE) minus(w, N3, N3) }
+        add(w, A, A, N3)
+        guess(s, i)
+    }
 }
 fn compared(s) {
     w = s[0]
@@ -605,6 +681,84 @@ fn compared(s) {
         add(w, A, A, LESS)
         guess(s, i)
     }
+}
+# What was guessed at the link where the way began, if its names arrive here unchanged
+fn carried(s, i) {
+    w = s[0]
+    g = s[8]
+    from_ = get8(w, BEGAN) - 1
+    if from_ < 0 or from_ == i { return 0 }
+    n = get8(s[7], link_record(s, from_) + 24)
+    a = (get8(w, LINK) + from_) * FL
+    for j in 0 .. n {
+        paste(w, S4, g[a + j * GUESS : a + j * GUESS + 128])
+        if arrives_as(s, i) { guess(s, i) }
+    }
+}
+# A = the sum S4 with names of link i in place of those that stand for the same number
+fn arrives_as(s, i) {
+    w = s[0]
+    f = get8(w, FNAMES)
+    m = get8(s[7], link_record(s, i) + 16)
+    n = get8(w, S4)
+    clear(w, A)
+    copy(w, A, S4 + 16)
+    for k in 0 .. n {
+        x = w[S4 + 8 + k]
+        if x < f { add_name(w, A, x, S4 + 32 + k * 16) continue }
+        if not stands_for(w, m, x, get8(w, S4 + 32 + k * 16)) { return 0 }
+    }
+    return 1
+}
+# A += c * x, said with one of the m names of the link
+fn stands_for(w, m, x, c) {
+    y = -1
+    for j in 0 .. m { a = LINKSUM + j * 128 if get8(w, a) == 1 and w[a + 8] == x { if c % get8(w, a + 32) == 0 { y = j break } } }
+    if y < 0 { return 0 }
+    # c * x is so many times what the name y stands for, without its number
+    a = LINKSUM + y * 128
+    small(w, N7, c / get8(w, a + 32))
+    add_name(w, A, get8(w, FNAMES) + y, N7)
+    minus(w, N7, N7)
+    if not mul(w, N7, a + 16, N7) { return 0 }
+    return add(w, A, A, N7)
+}
+# The same comparison, said with the names of the link where it arrives
+fn compared_there(s, i) {
+    w = s[0]
+    if get8(w, FLAGS) != 1 { return 0 }
+    for j in 0 .. 2 { if not there_too(s, i, FLAGS + 64 + j * 128, S8 + j * 128) { return 0 } }
+    for j in 0 .. 2 {
+        gap(w, A, S8 + j * 128, S9 - j * 128)
+        guess(s, i)
+        gap(w, A, S8 + j * 128, S9 - j * 128)
+        add(w, A, A, LESS)
+        guess(s, i)
+    }
+}
+# y = the sum x with names of link i, if it is of the frame, or a fixed number away from what an entry holds
+fn there_too(s, i, x, y) {
+    w = s[0]
+    h = s[7]
+    load_sum(w, D, x)
+    if only_frame(w, D) { return keep(w, y, D) }
+    f = get8(w, FNAMES)
+    for j in 0 .. 64 {
+        e = entry(s, i, j)
+        if get8(h, e) != 2 { continue }
+        load_sum(w, D, x)
+        paste(w, S0, h[e + SUM : e + SUM + 128])
+        add_sum(w, D, S0, LESS)
+        small(w, N7, -get8(h, e + STRIDE))
+        add_sum(w, D, LINKSUM + (get8(h, e + NAME) - f) * 128, N7)
+        if names_in(w, D) != 0 { continue }
+        copy(w, S1, D)
+        entry_sum(s, e)
+        load_sum(w, D, S0)
+        add(w, D, D, S1)
+        return keep(w, y, D)
+    }
+    return 0
 }
 # The sum x as y, without names from k on that only say how often 2^w fits. 0 if there are others
 fn without_turns(s, x, y, k) {
@@ -628,7 +782,7 @@ fn guess(s, i) {
     if not keep(w, S0, A) { return 0 }
     c = link_record(s, i) + 24
     n = get8(h, c)
-    if n >= 110 { return 0 }
+    if n >= 126 { return 0 }
     a = (get8(w, LINK) + i) * FL
     for j in 0 .. n { if g[a + j * GUESS : a + j * GUESS + 128] == w[S0 : S0 + 128] { return 0 } }
     clean_sum(w, S0)
@@ -646,13 +800,35 @@ fn guesses(s) {
     fill_zero(s[11], get8(w, LINK) * START_X, (get8(w, LINK) + n) * START_X)
     for i in 0 .. n { set8(h, link_record(s, i) + 24, 0) }
     for turn_ in 0 .. 20 { if not walk_loosely(s, f, 2) { return 0 } if v(s, NEWPART) { return 1 } if not v(s, CHANGED) { break } if not shapes(s) { return 0 } }
-    for i in 0 .. n { if get8(h, link_record(s, i)) { steps_together(s, i) pairs(s, i) } }
+    # In rounds, because only so many can be believed at once. What survived one round helps in the next
+    for round_ in 0 .. ROUNDS {
+        for turn_ in 0 .. 3 { walk_loosely(s, f, 2) }
+        for i in 0 .. n { if get8(h, link_record(s, i)) { if round_ == 0 { steps_together(s, i) as_at_first(s, i) } pairs(s, i, round_) } }
+        if not settled(s, f) { return 0 }
+        if v(s, NEWPART) { return 1 }
+        for i in 0 .. n { closer(s, i) }
+    }
+    for turn_ in 0 .. 3 { walk_loosely(s, f, 2) }
+    return settled(s, f)
+}
+const ROUNDS = 4
+fn settled(s, f) {
     for turn_ in 0 .. 200 {
         if not walk_loosely(s, f, 3) { return 0 }
         if not v(s, CHANGED) { return 1 }
         if v(s, CHANGED) == 2 { return v_set(s, NEWPART, 2) }
     }
     return no(s, 91)
+}
+# The guesses that are left move together
+fn closer(s, i) {
+    g = s[8]
+    c = link_record(s, i) + 24
+    n = get8(s[7], c)
+    a = (get8(s[0], LINK) + i) * FL
+    k = 0
+    for j in 0 .. n { if get8(g, a + j * GUESS + 128) { if k < j { paste(g, a + k * GUESS, g[a + j * GUESS : a + j * GUESS + GUESS]) } k += 1 } }
+    set8(s[7], c, k)
 }
 # Names that grow by fixed numbers stay in line with each other
 fn steps_together(s, i) {
@@ -669,6 +845,53 @@ fn steps_together(s, i) {
         in_line(s, i, a + lead * 160, x)
     }
 }
+# Two names whose sum or difference stays as it was at first, and three of which one is the sum of the others
+fn as_at_first(s, i) {
+    w = s[0]
+    q = s[11]
+    a = (get8(w, LINK) + i) * START_X
+    n = get8(s[7], link_record(s, i) + 16)
+    if n > 8 { n = 8 }
+    for j in 1 .. n { if get8(q, a + j * 160 + 128) == 1 { for k in 0 .. j { if get8(q, a + k * 160 + 128) == 1 { two_and_three(s, i, j, k) } } } }
+}
+fn two_and_three(s, i, j, k) {
+    q = s[11]
+    a = (get8(s[0], LINK) + i) * START_X
+    x = j | k << 8
+    stays(s, i, x | 255 << 16, 1)
+    stays(s, i, x | 255 << 16, -1)
+    for m in 0 .. k { if get8(q, a + m * 160 + 128) == 1 { three(s, i, x | m << 16) } }
+}
+fn three(s, i, jkm) {
+    j = jkm & 255
+    k = jkm >> 8 & 255
+    m = jkm >> 16
+    stays(s, i, j | k << 8 | m << 16, -1)
+    stays(s, i, k | j << 8 | m << 16, -1)
+    stays(s, i, m | j << 8 | k << 16, -1)
+}
+# name j + how * (name k + name m), less the same of the first sums, is 0
+fn stays(s, i, jkm, how) {
+    w = s[0]
+    q = s[11]
+    f = get8(w, FNAMES)
+    a = (get8(w, LINK) + i) * START_X
+    for turn_ in 0 .. 2 {
+        clear(w, A)
+        for t in 0 .. 3 {
+            x = jkm >> 8 * t & 255
+            if x == 255 { continue }
+            c = 1 - 2 * turn_
+            if t > 0 { c = c * how }
+            small(w, N7, c)
+            add_name(w, A, f + x, N7)
+            minus(w, N7, N7)
+            first_of(s, a + x * 160)
+        }
+        guess(s, i)
+    }
+}
+fn first_of(s, a) { w = s[0] q = s[11] paste(w, S0, q[a : a + 128]) add_sum(w, A, S0, N7) }
 fn in_line(s, i, x, y) {
     w = s[0]
     q = s[11]
@@ -690,11 +913,32 @@ fn in_line(s, i, x, y) {
     }
 }
 # Each name of the link against each whole number that is around
-fn pairs(s, i) {
+fn pairs(s, i, round_) {
     w = s[0]
     n = get8(s[7], link_record(s, i) + 16)
-    for j in 0 .. n { name_sum(w, S3, get8(w, FNAMES) + j) load_sum(w, A, S3) add(w, A, A, LESS) guess(s, i) }
-    for step in 0 .. 4 { for j in 0 .. n { against_frame(s, i, j, step) against_names(s, i, j * 256 + n, step) } }
+    # What belongs together goes together: i <= k at one link may need i <= k + 1 at the next
+    if round_ == 0 { for j in 0 .. n { name_sum(w, S3, get8(w, FNAMES) + j) load_sum(w, A, S3) add(w, A, A, LESS) guess(s, i) } }
+    if round_ & 1 { for j in 1 .. n { for k in 0 .. j { two_together(s, i, j, k) } } }
+    for j in 0 .. n {
+        if round_ & 1 == 0 { against_names(s, i, j * 256 + n, 0) against_frame(s, i, j, 0) against_names(s, i, j * 256 + n, 3) }
+        if round_ & 1 { against_frame(s, i, j, 1) against_names(s, i, j * 256 + n, 1) against_frame(s, i, j, 2) }
+    }
+}
+# Two of them together are at most a whole number of the frame
+fn two_together(s, i, j, k) {
+    w = s[0]
+    first = 7 + 6 * get8(w, ARM)
+    m = get8(w, INPUTS)
+    for x in 0 .. m {
+        if not is_whole(get8(w, OWN + x * 288)) { continue }
+        one_sum(s, i, j)
+        paste(w, S5, w[S3 : S3 + 128])
+        one_sum(s, i, k)
+        name_sum(w, S4, first + x)
+        gap(w, A, S4, S3)
+        add_sum(w, A, S5, LESS)
+        guess(s, i)
+    }
 }
 fn against_frame(s, i, j, step) {
     w = s[0]
@@ -707,6 +951,21 @@ fn against_frame(s, i, j, step) {
         name_sum(w, S4, first + k)
         small(w, S4 + 32, 1 << get8(s[10], PARTLIST + k * 144 + 128))
         versus(s, i, step)
+    }
+    against_fixed(s, i, step)
+}
+# S3 against each sum of the frame that a register holds here, such as n - 8
+fn against_fixed(s, i, step) {
+    w = s[0]
+    h = s[7]
+    for k in 0 .. 64 {
+        e = entry(s, i, k)
+        if get8(h, e) != 1 or get8(h, e + SUM) == 0 { continue }
+        paste(w, S4, h[e + SUM : e + SUM + 128])
+        if get8(w, S4) == 1 and none(w, S4 + 16) { continue }
+        n = get8(w, S4)
+        for m in 0 .. n { if is_address(s, w[S4 + 8 + m]) or w[S4 + 8 + m] < 7 + 6 * get8(w, ARM) { n = -1 break } }
+        if n > 0 { versus(s, i, step) }
     }
 }
 fn against_names(s, i, j, step) {
@@ -827,9 +1086,9 @@ fn ranks(s) {
     # for each loop each guess at its first link that is still alive, and that with one more inside
     for k in 0 .. v(s, LOOPS) {
         a = LOOP + k * 40
-        v_set(s, AT + 80, k)
-        s[12] = bytes(256)
-        c = s[12]
+        v_set(s, RANKING, k)
+        s[13] = bytes(256)
+        c = s[13]
         n = get8(s[7], link_record(s, get8(x, a)) + 24)
         for j in 0 .. n { if get8(s[8], (get8(w, LINK) + get8(x, a)) * FL + j * GUESS + 128) { c[j] = 1 c[128 + j] = 1 } }
         walk_loosely(s, f, 5)
@@ -908,10 +1167,10 @@ fn test_ranks(s, i) {
     x = s[10]
     from_ = get8(w, BEGAN) - 1
     if v(s, WALK) == 4 { if from_ >= i { seen_loop(s, i, from_) } return 1 }
-    a = LOOP + v(s, AT + 80) * 40
+    a = LOOP + v(s, RANKING) * 40
     first = get8(x, a)
     if i < first or i > get8(x, a + 8) { return 1 }
-    c = s[12]
+    c = s[13]
     s[6] = 60
     for j in 0 .. 256 {
         if c[j] == 0 { continue }

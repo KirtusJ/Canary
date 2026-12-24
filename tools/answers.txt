@@ -28,6 +28,7 @@ fn search(s, depth, left) {
     if n == 0 { return 0 }
     set8(w, FNODES, n - 1)
     x = worst(w, t)
+    if x == -2 { return 0 }
     if x >= 0 { return with_facts(s, depth, left, x) }
     if names_in(w, t) == 0 { return from_any(s, depth, left) }
     # Only the number is too small: any name may help
@@ -54,22 +55,34 @@ fn from_any(s, depth, left) {
     }
     return 0
 }
-# The name that pulls the lower end down furthest, or -1
+# The name to remove next: one that pulls the lower end down, and of those the one for which fewest facts can help.
+# -1 if there is none, -2 if one pulls it down far and nothing can help
 fn worst(w, t) {
     n = get8(w, t + 16)
     best = -1
-    set8(w, FN0, 0)
-    set8(w, FN0 + 8, 0)
+    fewest = 1000
     for i in 0 .. n {
         x = w[t + 24 + i]
         f = t + 544 + x * 16
         if none(w, f) { continue }
         r = RANGE + x * 32
         if negative(w, f) { r += 16 }
-        if not mul(w, N2, f, r) { return x }
-        if less(w, N2, FN0) { copy(w, FN0, N2) best = x }
+        c = 0
+        far = 1
+        if mul(w, N2, f, r) { if not negative(w, N2) { continue } half(w, N3, N2, 24) far = not less_than_none(w, N3) }
+        c = helpers(w, x, negative(w, f))
+        if c == 0 and far { return -2 }
+        if not far { c += 300 }
+        if c > 0 and c < fewest and c != 300 { fewest = c best = x }
     }
     return best
+}
+fn less_than_none(w, a) { return get8(w, a + 8) == -1 and get8(w, a) == -1 }
+fn helpers(w, x, sign) {
+    n = get8(w, FACTS)
+    c = 0
+    for i in 0 .. n { at = holds_name(w, FACT + i * 128, x) if at { c += negative(w, at) == sign } }
+    return c
 }
 fn with_facts(s, depth, left, x) {
     w = s[0]

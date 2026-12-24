@@ -1,0 +1,43 @@
+# Words of a text of rows, one after the other, and what is wrong with them. s is a list whose first places are these:
+const T = 0 const P = 1 const K = 2 const W = 3 const V = 4 const LINE = 5 const START = 6 const FNAME = 7     # text, place, kind of the word, the word, its number, line, where it began, the function
+# Kinds: 0 the end, 1 a word, 2 a number, 3 a sign, 4 the end of a line
+
+fn next(s) {
+    t = s[T] p = s[P] n = len(t)
+    loop {
+        while p < n { if t[p] != ' ' { break } p += 1 }
+        if p < n { if t[p] == '#' { p = find(t, '\n', p) } }
+        break
+    }
+    if p >= n { s[K] = 0 s[W] = "end" s[P] = p return 0 }
+    c = t[p] a = p s[START] = p
+    if c == '\n' { s[K] = 4 s[W] = "end of line" s[P] = p + 1 s[LINE] = s[LINE] + 1 return 0 }
+    if c >= '0' and c <= '9' { while p < n { if not letter(t[p]) { break } p += 1 } s[K] = 2 s[W] = t[a : p] s[V] = value(t[a : p]) s[P] = p return 0 }
+    if letter(c) { while p < n { if not letter(t[p]) { break } p += 1 } s[K] = 1 s[W] = t[a : p] s[P] = p return 0 }
+    p += 1
+    if p < n { d = t[p]
+        if d == '=' or c == '-' and d == '>' or (c == '<' or c == '>') and d == c { p += 1 } }
+    s[K] = 3 s[W] = t[a : p] s[P] = p
+    return 0
+}
+fn letter(c) { return c >= 'a' and c <= 'z' or c >= 'A' and c <= 'Z' or c >= '0' and c <= '9' or c == '_' }
+fn value(b) {
+    if len(b) < 3 { return number(b) }
+    if b[1] != 'x' { return number(b) }
+    v = 0
+    for i in 2 .. len(b) { c = b[i] d = c - '0' if c >= 'a' { d = c - 'a' + 10 } v = v << 4 | d }
+    return v
+}
+fn fail(s, what) {
+    at = s[W]
+    if s[K] == 0 or s[K] == 4 { at = "the end of the line" }
+    where = ""
+    if len(s[FNAME]) > 0 { where = " in " }
+    stop("line ", decimal(s[LINE] - (s[K] == 4)), where, s[FNAME], ": ", what, " (here: ", at, ")")
+}
+fn is(s, w) { if s[K] == 0 or s[K] == 4 { return 0 } return s[W] == w }
+fn take(s, w) { if is(s, w) { next(s) return 1 } return 0 }
+fn need(s, w) { if not take(s, w) { stop("line ", decimal(s[LINE] - (s[K] == 4)), ": ", w, " is needed here, and not: ", s[W]) } }
+fn word(s) { if s[K] != 1 { fail(s, "a name is needed") } w = s[W] next(s) return w }
+fn skip(s) { while s[K] != 4 and s[K] != 0 { next(s) } return 0 }
+fn trim(b) { n = len(b) while n > 0 { if b[n - 1] != ' ' and b[n - 1] != '\n' { break } n -= 1 } return b[0 : n] }

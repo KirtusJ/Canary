@@ -125,6 +125,14 @@ fn st_bits(s, op, d, g) {
     }
     m = size(w, EX, g)
     n = size(w, EY, g)
+    if op == 1 and is_number(w, EY) {
+        plain(w, N1, n)
+        ones(w, N2, width_of(m | n))
+        v = new_name(s, N1, N2)
+        if v < 0 { return 0 }
+        name_sum(w, S0, v)
+        return put_sum(s, d, S0, 64)
+    }
     if op > 0 { return put_up_to(s, d, all_ones(width_of(m | n))) }
     m = lower64(m, n)
     if x >= 0 and y >= 0 { if not holds_sum(w, x) and not holds_sum(w, y) { return put_up_to(s, d, m) } }
@@ -473,6 +481,7 @@ fn st_store(s, n, z) {
         if n == 8 {
             if is_number(w, EY) { if not value(s, EY, 64) { return 0 } x = RESULT } else {
                 if x < 0 { return 1 }
+                was_read(w, x)
                 x = reg(x)
                 if get8(w, x) == 2 { return 1 }
             }

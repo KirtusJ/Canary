@@ -9,6 +9,14 @@ The checker of [the rules](../rules/README.md) and what will feed it. Being buil
 | `table` | makes the two lists of instructions into bytes |
 | `check` | the checker: a table and a module in, *accepted* or a rule and a place out |
 | `answers` | finds reasons. It holds no rules: the checker asks through `want(s, what)`, and what it answers is checked like anything else |
-| `try` | fills the answers into a module without them |
+| `fill` `try` | writes the answers into a module without them |
+| `scout` | finds the rest from machine code alone: links, what holds at each, a number that falls. It walks with the checker as a library and drops every guess that does not follow |
+| `words` `head` `rows` | rows to machine code for both processors, one row after the other, and contracts to bytes |
+
+```
+humboldt run rows.hb file.txt =1 --output draft                       1 is x86-64, 2 ARM64
+humboldt run scout.hb table.bin draft --output file.canary
+humboldt run check.hb table.bin file.canary
+```
 
 They need the Humboldt of the branch `canary`: `add64`, `mul64`, `high64`, `below64`, `stop`.
