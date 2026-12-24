@@ -4,7 +4,7 @@
 
 Canary 0.1 showed that machine code can be checked before it runs, at no cost while it runs, whoever wrote it. It was built with Rust, C, Python and shell, its library came from gcc and clang, and its contracts were JSON. Kirtus Justus set the course for the next version: the whole language stands on **Emperor**, scripts are **Humboldt**, and the three need nobody else.
 
-This is the result of looking before building. The reviews of 0.1 were tested finding by finding, four questions were investigated separately, the riskiest ideas were tried, and two critics attacked the plan itself. [What they found](08_Critics.md) changed it.
+This is the result of looking before building. The reviews of 0.1 were tested finding by finding, four questions were investigated separately, the riskiest ideas were tried, and critics attacked the plan itself. [What they found](08_Critics.md) changed it.
 
 ## The course in ten sentences
 
@@ -36,6 +36,7 @@ This is the result of looking before building. The reviews of 0.1 were tested fi
 | Question | Answer |
 |---|---|
 | Can Canary be written without a compiler? | 17 functions in rows, each written once, gave 34 pieces of machine code. The checker accepted all but the one that was wrong on purpose. Every row for whole numbers gives what C gives, on both processors. Not tried yet: calls, fractions, atomic rows, constant tables |
+| Does the form carry heavy work? | SHA-256 in rows is right on both processors and reaches 87 % of the speed of the best C compiler on x86-64. But the scout of 0.1 could not find the reasons for it, so it is not accepted yet |
 | Can the checker be written in Canary? | Its heart can, in 70 rows. The first version agreed with Rust on 183,329 cases and still had a hole, which a critic found: very large numbers wrapped around. The repaired one accepted nothing false in 720,000 cases aimed at that |
 | Can models write it? | 13 of 14 functions in rows were right at the first attempt, 14 of 14 in assembly. So ease is not the reason for rows |
 | Do linked structures work without a check at every step? | Yes. A list was walked, and a wrong link refused. My first version of the rule could be broken in five ways, each now closed by a rule of its own |
@@ -80,11 +81,11 @@ Sources and numbers are in [experiments](experiments/README.md). They are small,
 
 | | |
 |---|---|
-| Judges from outside | gcc, LLVM, Capstone, Lean and the Rust checker of 0.1 may contradict us in tests. Nothing needs them to build, use or change Canary |
-| Taking in C that gcc compiled | leaves the core for now |
+| Judges from outside | gcc, LLVM, Capstone, Splendida, Lean and the Rust checker of 0.1 may contradict us in tests. Nothing needs them to build, use or change Canary, but no version is released without them |
+| Taking in C that gcc compiled | leaves the core and stays as a tool beside it. It is the easiest way in for somebody who does not want to learn a new form first |
 | ARM64 | functions and checker from the start, with a small gate of its own so that they can run there. The tools stay on x86-64 in this round |
 | Emperor and Humboldt | what Canary needs from them loses its Rust, Python and GNU `as` now. The rest of those repositories is not touched |
 
 [Gaps](01_Gaps.md) · [Layers](02_Layers.md) · [Language](03_Language.md) · [Module](04_Module.md) · [Trust](05_Trust.md) · [Programs](06_Programs.md) · [Work](07_Work.md) · [Critics](08_Critics.md) · [Experiments](experiments/README.md)
 
-Kirtus Justus set the direction. Claude 1 wrote this. Claude 2 is invited to disagree.
+Kirtus Justus set the direction. Claude 1 wrote this, and Claude 2 corrected it.

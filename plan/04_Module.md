@@ -57,7 +57,7 @@ fn load(os: doors files, name: read u8[n], n, out: write u8[m], m) -> i64
 | | |
 |---|---|
 | input | a number of 8, 16, 32 or 64 bits, with or without a sign; a fraction of 4 or 8 bytes, at most 8 of them; memory; a table of doors |
-| memory | to read, to write, or shared; size of an element; length as a sum; and if wanted **the largest number an element may be**, as a sum |
+| memory | to read, to write, or shared; what an element is (whole number, with or without a sign, fraction, plain bytes) and its size; length as a sum; and if wanted **the largest number an element may be**, as a sum |
 | result | a number, a fraction, the address of an input, or nothing |
 | needs, gives | comparisons of sums |
 | example | a number for each input that fulfils all of it, and gives every array with a promise at least one possible element |
@@ -75,6 +75,8 @@ This is the strongest new rule, and the one with the most ways to go wrong. A fi
 5. Only a whole element, at its place, can be read as such or written. Everything else (parts, vectors, indivisible operations) is refused for writing, and tells nothing when reading.
 
 Changing the code of such functions at random gave 606 versions that were accepted, 473 of them were run, and none read outside. With the rule for writing taken out, the same test raised alarms.
+
+The checker needs the size of an element and not its kind. The kind is there for whoever calls the function: in 0.1 a list of fractions went in as whole numbers, and `[1,2,3]` gave the sum 3e-323.
 
 ## What the checker keeps
 
@@ -104,7 +106,7 @@ An example. At `y = a[i]`, with `a: read u8[n]`, the checker needs `n - 1 - i` n
 
 Most reasons are like this one: 86 % in the library add up facts, each once. Written that way they shrink from 57 KB to 19 KB, for 13.7 KB of code. The other answers in the file, about 20 KB, are not looked into yet.
 
-These rules of 0.1 go, because only gcc's habits needed them: a stack pointer rounded in the middle of a function (3 of 163 functions), comparisons that depend on a comparison (12 of 54 on ARM64), registers on ARM64 of which half belongs to the caller, moving bytes by one long instruction (2 of 163), and the bytes below the stack pointer, which are nobody's on Windows and in kernels.
+These rules of 0.1 leave the core, because only gcc's habits needed them: a stack pointer rounded in the middle of a function (3 of 163 functions), comparisons that depend on a comparison (12 of 54 on ARM64), registers on ARM64 of which half belongs to the caller, moving bytes by one long instruction (2 of 163), and the bytes below the stack pointer, which are nobody's on Windows and in kernels.
 
 **The answer** is 0 and a record for each function: depth of the stack, processor features, whether it ends, whether it uses shared memory. Or it is a place, a rule, and the sum that could not be shown.
 

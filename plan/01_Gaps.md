@@ -1,15 +1,28 @@
 # Gaps of 0.1
 
-*This page is being completed: the list of repairs follows with the repairs themselves.*
+Four reviews and our own repairs found 47 points in version 0.1, and nine more that nobody had named. The [list](../acr/07_Reviews.md) is on `main`, with what is repaired in 0.1.1 and what stays open. The [second review](../acr/second/README.md) adds what went wrong in ordinary use.
 
-The reviews of commit `3f63615` found holes. What matters for the plan is not the single hole but the class it belongs to, and the rule that makes the class impossible.
+For the plan the single hole matters less than the class it belongs to, and the rule that makes the class impossible.
 
-| Class | Examples in 0.1 | Rule in 0.2 |
+| Class | In 0.1 | Rule for 0.2 |
 |---|---|---|
-| Bytes changed after they were checked | a jump of two bytes was accepted as a call, and the loader wrote four bytes of distance over what stood behind it | no checked byte is changed, by nobody |
-| Something declared that nobody compares with the truth | processor features of called functions, a list of calls that were no calls, how deep a stack an outside function uses and whether it ends | the checker works it out and reports it. The file does not say it |
-| A rule that is right for the model and wrong for the processor | a bit search with a source of 0 leaves the register as it was. The checker believed the upper half was cleared (found by Claude 2) | every row of the table is compared with real processors at its edges: 0, 1, the largest value, leftovers in the upper half |
-| Numbers that wrap | the loader calculated a contract's needs in 128 bits without looking, and a function ran outside its contract | one exact way to calculate, used by checker and gate alike |
-| A second meaning for the same bytes | a yes-or-no byte of 2 was read as no | one way to write each thing, everything else refused |
-| A place nobody thought about | a landing in the middle of a jump stopped the checker with a crash | the checker is itself checked code: it cannot read outside, and it ends |
-| A sentence where a rule is needed | "c is a power of two", "the time does not depend on secrets", "no two callers get the same" | what cannot be checked is not promised, or is bounded by the manifest |
+| **Bytes change after the check** | a jump of two bytes was accepted as a call, and the loader wrote four bytes of distance over what stood behind it. A call in a shared library went to another function of the same name | no checked byte is changed. A call goes to a place, never to a name |
+| **Declared, and never compared with the truth** | features of called functions, stack and ending of outside functions, promises about a result that is no number | the checker works it out and says so. What it cannot work out is a door with a contract, and visible |
+| **A rule that is right for the model and wrong for the processor** | a bit search with a source of 0 leaves the register as it was. The checker believed that its upper half was cleared | every row of the table is compared with real processors, first of all at its edges |
+| **Two ways to calculate** | the loader worked out a contract's needs with numbers that wrap, the checker with exact ones | one exact way, for all |
+| **Two meanings for the same bytes** | a yes-or-no byte of 2 was read as no, a broken answer as none | absent, right and broken are three things, and broken is always refused |
+| **The file decides how much work there is** | 28 seconds for 3.7 MB. A long chain of calls ended the program | the work is counted, tables have a fixed size, nothing calls itself |
+| **A place nobody thought about** | a jump into the middle of a jump stopped the checker with a crash | the checker is itself checked code: it cannot read outside, and it ends |
+| **A number in too small a field** | object files with more parts than their count can say | does not fit means refused |
+| **A sentence where a rule is needed** | "c is a power of two", "no two callers get the same", "for secrets" | what cannot be checked is not promised, or its size is fixed in the manifest |
+| **Lost at a border** | features, stack and kinds of elements are not in the C header | the header is made from the checked module and says all of it |
+| **The safety net was never tested** | the clock that stops endless functions could itself hang the program | every tripwire is set off once on purpose |
+| **Words nobody knows are passed over** | `"need"` for `"needs"` was silently ignored | a head that is not understood is refused, with the place |
+
+## What was missing, apart from holes
+
+- **A form to write in.** Without gcc or clang there was hardly a way in.
+- **Programs.** There were functions, and nothing for memory that lives for a while, steps, or a border to the outside.
+- **Anything with links.** Only arrays, with a comparison at every step.
+- **Independence.** 414 KB of Rust, 88 KB of C, 54 KB of Python, 12 KB of shell, and JSON as the contract.
+- **A foundation in Emperor.** The checker was copied there, and did not stand on anything there.

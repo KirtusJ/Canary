@@ -135,7 +135,7 @@ fn known(s) { w = s[W] x = lookup(s, w) if kind(x) == 0 { fail(s, "nothing has t
 # ---- a function
 fn function(s) {
     next(s)
-    s[O] = bytes(65536) s[N] = 0 s[NAMES] = list(64) s[NC] = 0 s[LAB] = list(128) s[LC] = 0 s[FIX] = list(512) s[FC] = 0 s[KEPT] = 0 s[FREE] = 0 s[VEC] = 0 s[BACK] = bytes(0) s[22] = list(4096) s[23] = 0
+    s[O] = bytes(65536) s[N] = 0 s[NAMES] = list(400) s[NC] = 0 s[LAB] = list(128) s[LC] = 0 s[FIX] = list(512) s[FC] = 0 s[KEPT] = 0 s[FREE] = 0 s[VEC] = 0 s[BACK] = bytes(0) s[22] = list(16384) s[23] = 0
     need(s, "(")
     while not take(s, ")") {
         w = word(s) t = 8
@@ -247,6 +247,12 @@ fn branch(s) {
 fn let(s, x) {
     d = x[2] wide = (x[1] & 63) == 8
     if s[K] == 2 { v = s[V] next(s) if x[1] & 128 { if v != 0 { fail(s, "only 0") } if s[M] == 1 { byte(s, 0x66) rr(s, 0xfef, d, d) } else { code(s, 0x4f00e400 | d) } return 0 } return constant(s, d, v) }
+    if take(s, "rotate") { y = known(s) k = s[V] next(s) a = y[2]
+        if s[M] == 2 { return code(s, (0x13800000 | wide << 31 | wide << 22) | a << 16 | k << 10 | a << 5 | d) }
+        move(s, d, a) rr(s, wide << 20 | 0xc1, 1, d) return byte(s, k) }
+    if take(s, "swap") { y = known(s) a = y[2]
+        if s[M] == 2 { if wide { return code(s, 0xdac00c00 | a << 5 | d) } return code(s, 0x5ac00800 | a << 5 | d) }
+        move(s, d, a) rex = wide << 3 | d >> 3 if rex > 0 { byte(s, 0x40 | rex) } byte(s, 0x0f) return byte(s, 0xc8 | d & 7) }
     if take(s, "splat") { return splat(s, x, known(s)) }
     if take(s, "total") { return total(s, x, known(s)) }
     if take(s, "low") { return widenlanes(s, x, known(s), 0) }
