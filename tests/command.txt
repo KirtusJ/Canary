@@ -187,13 +187,15 @@ fn call(s, m, w, want) { return go(s, three("call\0--aloud\0-\0", w, ""), m, wan
 # A humboldt command that holds the functions, and a program that calls them
 fn into(s, h) {
     m = go(s, "make\0-\0-o\0-", CALLED, "0CN02")
-    go(s, three("humboldt\0-\0", h, "\0-o\0with_functions.exe"), m, "0mix is left out: it takes memory whose length is not simply its next input\nless is left out: it promises something about elements\nhalf is left out: it takes a fraction\nsame is left out: it takes memory whose length is not simply its next input\n")
+    go(s, three("humboldt\0-\0", h, "\0-o\0with_functions.exe"), m, "0less is left out: it promises something about elements\nhalf is left out: it takes a fraction\n")
     go(s, "humboldt\0-\0README.md\0-o\0nothing", m, "1this is no humboldt command")
     go(s, "humboldt\0-\0no such file\0-o\0nothing", m, "2this file cannot be read")
     go(s, "humboldt\0-", m, "2this needs a humboldt command")
     w = list(3)
     w[0] = "./with_functions.exe" w[1] = 0 w[2] = 0
-    ask(w, "functions", "0sum(bytes in 4s) -> u64\n")
+    ask(w, "functions", "0sum(bytes in 4s) -> u64\nmix(bytes, 4 elements in 2s, changed, i8, u16) -> i32\nsame(bytes, 1 elements in 8s)\n")
+    ask(w, "run\0=fn main() { b = bytes(10) r = host(5, \"mix\", b, -5, 300) put(decimal(r), \" \", decimal(get2(b, 2))) }\0--allow\0functions", "0295 295")
+    ask(w, "run\0=fn main() { return host(5, \"mix\", bytes(7), -5, 300) }\0--allow\0functions", "1a place, size or value outside its limits")
     ask(w, "run\0=fn main() { b = bytes(8) paste(b, 0, \"abcdefgh\") return host(5, \"sum\", b) }\0--allow\0functions", "03435841734\n")
     ask(w, "run\0=fn main() { return host(5, \"sum\", \"abcdefg\") }\0--allow\0functions", "1a place, size or value outside its limits")
     ask(w, "run\0=fn main() { return host(5, \"sum\", \"abcdefgh\") }", "1a power that is not allowed")

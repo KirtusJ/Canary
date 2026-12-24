@@ -222,7 +222,7 @@ class X86Meaning:
             else: st.some(0, top); st.some(2, top)
             return st.lost()
         if e == 'DIV8':
-            st.set(T, loaded(a, 1), 8); st.divide(U, T, reg(0), reg(T), 16, True); st.show(Sum(255).plus(st.full(reg(U), 64), -1))
+            st.set(T, loaded(a, 1), 8); st.divide(U, T, reg(0), reg(T), 16, True); u = st.full(reg(U), 64); u is None or st.show(Sum(255).plus(u, -1))     # None only while a way is looked at in advance
             st.set(U, (0, ((1, U), (256, T))), 64); st.merge(0, reg(U), 16); return st.lost()
         if e == 'DIV': X = loaded(a, bits); st.zero(reg(2), w); st.divide(0, 2, reg(0), X, w, True); return st.lost()
         if e == 'CWDE': return st.sign(0, reg(0), w // 2, w)
