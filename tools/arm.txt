@@ -59,6 +59,7 @@ fn arm_fits(w, c, i) {
     if c == 6 { return i >> 23 & 3 != 0 }
     if c == 7 { return size_ < 2 or two != 3 }
     if c == 8 { return i >> 23 & 1 == 0 or size_ == 0 }
+    if c == 10 { return i >> 22 & 1 == i >> 31 and (i >> 31 or i >> 15 & 1 == 0) }
     return i >> 10 & 3 != 3 or size_ & 1
 }
 # A register as something read. sp: 31 is the stack pointer

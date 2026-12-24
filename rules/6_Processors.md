@@ -32,7 +32,7 @@ Which instructions exist, and which bits and bytes belong to them, stands in two
 
 **Width**, capital letters, for vectors: how many bytes of memory: `B W D Q X` 1, 2, 4, 8, 16. `V` 16, or 32 with L. `H`, `Q4`, `Q8` a half, a quarter, an eighth of `V`. `Dq` 8, or 32 with L. Then `w`: written, not read. `u`: any address. `a`: aligned to its size, also with VEX. Neither `u` nor `a`: without VEX, 16 bytes are aligned to 16; everything else may stand anywhere. w is 32, or 64 with W.
 
-**Needs:** 1 `v2` (SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT), 2 `v3` (AVX, AVX2, BMI1, BMI2, FMA, LZCNT, F16C), 4 `aes` (AES, PCLMUL), 8 `sha`. With VEX, 2 is needed in place of 1. `i8<8` and the like are conditions for the number.
+**Needs:** 1 `v2` (SSE3, SSSE3, SSE4.1, SSE4.2, POPCNT), 2 `v3` (AVX, AVX2, BMI1, BMI2, FMA, LZCNT, F16C), 4 `aes` (AES, PCLMUL), 8 `sha`. An instruction with VEX always needs 2, whatever its line says about `v2` and `v3`, and never 1. `i8<8` and the like are conditions for the number.
 
 ## 6.2 From bytes to a line
 
@@ -81,7 +81,7 @@ A register of 8 bits with the number 4 to 7 without REX is one of `ah ch dh bh`:
 | POP | `load a = [rsp], 8` · `set rsp = rsp + 8, 64`. a may not be rsp |
 | LEAVE | `set rsp = rbp, 64` · then POP of rbp |
 | XCHGA | a register with rax: `set u = a, 64` · `set a = b, w` · `set b = u, w` |
-| XCHG | a register: w ≥ 32, as XCHGA. a in memory (with or without `lock`): `shared [a], w/8` · then b: w ≥ 32: `some b ≤ 2^w − 1`, otherwise `some b ≤ 2^64 − 1` |
+| XCHG | a register: w ≥ 32, as XCHGA; w < 32: refused. a in memory (with or without `lock`): `shared [a], w/8` · then b: w ≥ 32: `some b ≤ 2^w − 1`, otherwise `some b ≤ 2^64 − 1` |
 | XADD | `shared [a], w/8` · b as in XCHG · lost |
 | CMPXCHG | `shared [a], w/8` · `some rax ≤ 2^64 − 1` · lost |
 | IMUL | with a number: `mul a = b, number`. Without: `mul a = a, b`. Then lost |
@@ -99,7 +99,7 @@ A register of 8 bits with the number 4 to 7 without REX is one of `ah ch dh bh`:
 | MULX | `some` third register `≤ 2^w − 1` · `some a ≤ 2^w − 1`. b in memory is loaded |
 | NOP | nothing |
 | JCC, JMP, CALL | `jump c`, `go`, `call` to the place behind the instruction plus the number |
-| CALLX | b in memory: loaded first. `call a` |
+| CALLX | a in memory: loaded first. `call a` |
 | RET | `return` |
 | VEC | if a or b is in memory: `touch` it, as many bytes and aligned as the width says, written or read |
 | VECL | the same · lost |
@@ -136,6 +136,7 @@ The pattern has the 32 bits of the instruction, the highest first. 0 and 1 have 
 | ldst | bits 30, 31 are below 2, or bits 22, 23 are not 3 |
 | ldstv | bit 23 is 0, or bits 30, 31 are 0 |
 | twos | bits 10, 11 are not 3, or bit 30 is 1 |
+| extr | bit 22 is what bit 31 is, and if that is 0, bit 15 is 0 |
 
 **Needs:** 1 lse, 2 crc, 4 aes, 8 sha (sha2).
 
@@ -163,7 +164,7 @@ d is bits 0 to 4, n bits 5 to 9, m bits 16 to 20. w is 64 if bit 31 is 1, otherw
 | ADDX | k = bits 10 to 12, at most 4. y is m widened, times 2^k. n or sp; d or sp if S = 0. S = 1, o = 0: as in ADD |
 | LOGICI | b is the pattern of N (bit 22), r (16 to 21), s (10 to 15), see below. As LOGIC with b; S = 0: d or sp |
 | LOGIC | y is m moved. If bit 21 is 1, y is −1 − y. Unless y is a number or just a register: `set t = y, w`, and y is t. By bits 29, 30: 0 `and d = n, y` · 1 `or d = n, y` · 2 `xor d = n, y` · 3 `and d = n, y` · `result d` signed. If n is 31 and the operation 1 or 2, instead of all this `set d = y, w`, with y as the expression |
-| MOVE | v = bits 5 to 20, s = 16 times bits 21, 22, s < w. By bits 29, 30: 0: `set d = −1 − v·2^s, w`. 2: `set d = v·2^s, w`. 3: `set u = d, 64` · then if u holds a number, `set d =` that number with bits s to s + 15 replaced by v `, w`; otherwise `some d ≤ 2^w − 1`. 1: refused |
+| MOVE | v = bits 5 to 20, s = 16 times bits 21, 22, s < w. By bits 29, 30: 0: `set d = −1 − v·2^s, w`. 2: `set d = v·2^s, w`. 3: `set u = d, 64` · then if u holds a number, `set d =` that number with bits s to s + 15 replaced by v `, w`; otherwise `some d ≤ 2^w − 1`. 1: refused. Numbers are taken with the sign of their 64 bits, so that they lie from −2^63 to 2^63 − 1 |
 | FIELD | r = bits 16 to 21, s = bits 10 to 15, both below w; bit 22 equals bit 31; else refused. By bits 29, 30: **2**, without sign: s = w − 1: r = 0: `set d = n, w`, else `shr d = n, r`. Else s ≥ r: `set u = n, s + 1` · r = 0: `set d = u, 64`, else `shr d = u, r (64)`. Else s + 1 = r: `set d = 2^(w−r)·n, w`. Else `set u = n, s + 1` · `set d = 2^(w−r)·u, w`. **0**, with sign: s = w − 1: r = 0: `set d = n, w`, else `sar d = n, r`. Else `sign u = n, s + 1 (64)` · s ≥ r: if r > 0 `sar u = u, r (64)` · `set d = u, w`. s < r: `set d = 2^(w−r)·u, w`. **1**: `some d ≤ 2^w − 1`. 3: refused |
 | CARRY | `some d ≤ 2^w − 1`; bit 29: lost |
 | SELECT | c by bits 12 to 15 (14, 15 refused). y: bit 30, bit 10: 0 0 m · 0 1 m + 1 · 1 0 −1 − m · 1 1 −m. `pick d = c ? n : y` |

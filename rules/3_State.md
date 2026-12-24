@@ -61,7 +61,7 @@ An expression without registers is a number, with W = w.
 **To reach** n bytes at an address, to read or to write, aligned to z (1 if nothing is said):
 
 1. The address is read at 64 bits. It has to be a sum a with W = 64.
-2. If `a = S + f` with a number f, and the bytes f to f + n do not touch the block: this is a **place on the stack**. f must not be below the stack pointer. f + n must not be above 0, or when reading on x86-64 above 8, where the address to return to stands. On x86-64 f + 8, on ARM64 f must be a multiple of z. Done.
+2. If `a = S + f` with a number f, and the bytes f to f + n do not touch the block: this is a **place on the stack**. f must not be below the stack pointer. f + n must not be above 0. (On x86-64 the address to return to stands there. It belongs to the caller, and only the return itself reads it.) On x86-64 f + 8, on ARM64 f must be a multiple of z. Done.
 3. Otherwise a needs exactly one *base*: a term with `a = 1` whose name is S, an input that is memory or doors, or a constant table. (Terms of such names with other factors do not count.) The memory belonging to it is meant; S means the block. If there is no block, or the stack pointer is above its beginning, that is refused.
 4. The *offset* is a without the base, and for the block without the distance of its beginning from S.
 5. To write needs memory to write, shared memory, or the block. Shared memory is read and written in whole elements only: n has to be the size of the element, and z is raised to n if it is less.
@@ -86,7 +86,7 @@ Together with a comparison or a result up to four **choices** are kept (step `pi
 
 **To ask for a condition c:**
 
-1. If the flags hold the result in d: d is read at w bits. If that is a sum with W = w, the flags from now on hold the comparison of it with 0, plain, signed or full as before. If not, they hold nothing. A comparison made by the step `compare` is full.
+1. If the flags hold the result in d: if d holds *up to m*, it gets a new name first, 0 to m, and from now on holds that (64). Then d is read at w bits. If that is a sum with W = w, the flags from now on hold the comparison of it with 0, plain, signed or full as before. If not, they hold nothing. A comparison made by the step `compare` is full.
 2. If they hold nothing, or c is unknown, nothing is learned. The same if the comparison is plain and c is none of equal, not equal, minus, plus; or if it is signed and c is one of the four without a sign. The same if c is minus or plus and y is not the number 0.
 3. The two sums become numbers that can be compared, x first:
    - equal, not equal: if both, reduced to w bits, are within 0 to 2^w − 1, or both within −2^(w−1) to 2^(w−1) − 1, that is what they are. If not, both are made exact without a sign.
@@ -107,7 +107,7 @@ Together with a comparison or a result up to four **choices** are kept (step `pi
 | minus | −X − 1 |
 | plus | X |
 
-*Not equal:* with D = X − Y: if D has a lower end of at least 0, D − 1 is noted. If not, but −D has, −D − 1. If neither, one byte is read: 0, nothing is learned; 1, D is shown and D − 1 noted; 2, −D is shown and −D − 1 noted.
+*Not equal:* with D = X − Y: if D has a lower end of at least 0, D − 1 is noted. If not, but −D has, −D − 1. If neither, one byte is read: 0, nothing is learned; 1, D is shown and D − 1 noted; 2, −D is shown and −D − 1 noted; 3, X and then Y are made exact without a sign (1.9) at w bits, D becomes the difference of the two answers, is shown, and D − 1 is noted. If one of the two fails, nothing is learned.
 
 Then, for each choice that is kept, oldest first, made by the same condition: v − X and X − v, with the v and X of the choice. If it was made by the opposite condition: v − Y and Y − v.
 

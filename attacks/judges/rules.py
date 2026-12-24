@@ -66,8 +66,12 @@ class State:
     def note(s, x):
         x = x.shrunk()
         if s.above(x): return
-        if len(x.t) == 1 and x.t[0][1] == 1: s.low[x.t[0][0]] = -x.c; return
-        if len(x.t) == 1 and x.t[0][1] == -1: s.high[x.t[0][0]] = x.c; return
+        if len(x.t) == 1 and x.t[0][1] in (1, -1):
+            i = x.t[0][0]; was = s.low[i] is not None and s.high[i] is not None and s.low[i] > s.high[i]
+            if x.t[0][1] == 1: s.low[i] = -x.c
+            else: s.high[i] = x.c
+            if was or s.low[i] is None or s.high[i] is None or s.low[i] <= s.high[i]: return
+            x = Sum(s.high[i] - s.low[i])
         if x.long: return
         if len(s.facts) >= 256: raise Refused('1.5', 'more than 256 facts')
         s.facts.append(x)
@@ -285,7 +289,9 @@ class State:
     def ask(s, c):
         """Step 1 to 3 of asking. Gives whether something can be learned."""
         if s.flags and s.flags[0] == 'result':
-            _, d, w, full = s.flags; ch = s.choices; v = s.full(reg(d), w); s.flags = None if v is None else ('compare', v, Sum(0), w, full, {}); s.choices = ch
+            _, d, w, full = s.flags; ch = s.choices
+            if s.reg[d][0] == 'upto': s.reg[d] = summed(s.new(0, s.reg[d][1]))
+            v = s.full(reg(d), w); s.flags = None if v is None else ('compare', v, Sum(0), w, full, {}); s.choices = ch
         f = s.flags
         if f is None or c == 'unknown': return False
         _, x, y, w, full, nums = f
@@ -308,6 +314,7 @@ class State:
             elif s.above(N): s.note(N.add(-1))
             else:
                 k = s.ans.unequal(s, D)
+                if k == 3: X = s.exact(X, s.flags[3]); Y = s.exact(Y, s.flags[3]) if X is not None else None; k = 0 if Y is None else 1; D = X.plus(Y, -1) if k else D
                 if k == 1: s.show(D); s.note(D.add(-1))
                 elif k == 2: s.show(N); s.note(N.add(-1))
         elif c in ('below', 'less'): s.note(N.add(-1))

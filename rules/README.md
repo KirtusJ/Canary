@@ -11,7 +11,9 @@ These pages say what a module is and what a checker does with it. A checker buil
 | [5 Walk](5_Walk.md) | the way through a function: links, jumps, calls, returns, whether it ends |
 | [6 Processors](6_Processors.md) | how the bytes of an instruction become steps, with the lists [x86-64.txt](x86-64.txt) and [arm64.txt](arm64.txt) |
 
-**Status:** a draft. No checker follows it yet. Canary 0.1 follows older rules, which only its source states.
+**Status:** a draft that is being tried. A checker in Humboldt follows it ([`tools`](../tools/README.md)), and so does an outside reading in Python ([`attacks/judges`](../attacks/judges)). Canary 0.1 follows older rules, which only its source states.
+
+**Time.** There is no limit on work in these pages. The walk is linear in the bytes of the code, and every answer is a byte of the file that is read once, so the size of the file bounds it. A checker may still give up, for lack of time or memory. Then it has not answered, and nothing it has not accepted may run.
 
 ## The idea in five sentences
 

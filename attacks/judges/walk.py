@@ -129,7 +129,7 @@ class Reader:
     def divisor(s, st, Y):
         if s.r.byte(1): st.show(Y.add(-1)); return True
         return False
-    def unequal(s, st, D): return s.r.byte(2)
+    def unequal(s, st, D): return s.r.byte(3)
     def choice(s, st, v, X, Y, c, can): return [s.r.sum(s.names(st)) for _ in range(s.r.byte(8))]
     def around(s, st, tests, o): return s.r.sum(s.names(st)) if s.r.byte(1) else None
     def arrival(s, st, l, meet):

@@ -31,6 +31,7 @@ const LINK = 148928 const LINKS = 148936 const FROM = 148944 const TO = 148952 c
 const OFFSET = 148992 const BASE = 149000 const ELEMENT = 149008 const MODE = 149016 const NOTES = 149024 const CODE = 149032 const DATA = 149040 const DISTANCE = 149048
 const NEXT = 149056 const LONG = 149064 const DOORS = 149072 const FUNS = 149080 const TABS = 149088 const HEAD = 149096 const ANSWERS = 149104 const ALLLINKS = 149112
 const USED = 149120     # up to 16 numbers of constant tables, 8 bytes each
+const S15 = 164096
 # For whoever looks for answers, and of no meaning here: registers read before they were written, and those written, a bit for each
 const READFIRST = 149392 const WRITTEN = 149400
 const DOORREAD = 149408
@@ -142,8 +143,16 @@ fn note(s, t) {
         f = t + 544 + one * 16
         l = get8(w, f)
         h = get8(w, f + 8)
-        if l == 1 and h == 0 { minus(w, RANGE + one * 32, t) return 1 }
-        if l == -1 and h == -1 { copy(w, RANGE + 16 + one * 32, t) return 1 }
+        if (l == 1 and h == 0) or (l == -1 and h == -1) {
+            low_ = RANGE + one * 32
+            was = less(w, low_ + 16, low_)
+            if l == 1 { minus(w, low_, t) } else { copy(w, low_ + 16, t) }
+            if was or not less(w, low_ + 16, low_) { return 1 }
+            # Nothing is left for this name: a number below 0 says so
+            clear(w, t)
+            if not sub(w, t, low_ + 16, low_) { return no(s, 17) }
+            many = 0
+        }
     }
     if many > 6 { return 1 }
     n = get8(w, FACTS)
@@ -523,9 +532,7 @@ fn reach(s, n, how, z) {
         if get8(w, BLOCKB) == 0 or f >= low + get8(w, BLOCKB) or f + n <= low {
             if how == 2 { return no(s, 32) }
             if f < sp or f > 0x40000000 { return no(s, 33) }
-            top = 0
-            if how == 0 { top = eight }
-            if f + n > top { return no(s, 33) }
+            if f + n > 0 { return no(s, 33) }
             if (f + eight) % z != 0 { return no(s, 34) }
             set8(w, OFFSET, f)
             return 1
@@ -606,6 +613,7 @@ fn inside_of(s, x) {
     ok = by_ranges(w, D)
     if ok { rest_of(w, x) ok = by_ranges(w, A) }
     if not ok {
+        set8(w, LONG, x)
         want(s, 4)
         how = byte(s)
         if how < 0 { return 0 }
@@ -635,6 +643,15 @@ fn ask(s, c) {
     k = get8(w, FLAGS + 8)
     if get8(w, FLAGS) == 2 {
         register_x(w, EY, get8(w, FLAGS + 24))
+        a = reg(get8(w, FLAGS + 24))
+        if get8(w, a) == 0 {
+            # so that what is learned stays with the register
+            plain(w, N1, biggest(w, a))
+            x = new_name(s, ZERO, N1)
+            if x < 0 { return 0 }
+            name_sum(w, S14, x)
+            hold(w, a, S14, 64)
+        }
         if not value(s, EY, k) { return 0 }
         if not gave(w, k) { set8(w, FLAGS, 0) return 2 }
         paste(w, FLAGS + 64, w[RESULT + 32 : RESULT + 160])
@@ -716,8 +733,19 @@ fn differ(s, x, y) {
     how = byte(s)
     if how < 0 { return 0 }
     if how == 0 { return 1 }
-    if how > 2 { return no(s, 23) }
+    if how > 3 { return no(s, 23) }
     if how == 2 { how = x x = y y = how }
+    if how == 3 {
+        # The same two as numbers without a sign
+        k = get8(w, FLAGS + 8)
+        r = exact(s, x, k, 0)
+        if r != 1 { return r > 0 }
+        paste(w, S15, w[S10 : S10 + 128])
+        r = exact(s, y, k, 0)
+        if r != 1 { return r > 0 }
+        x = S15
+        y = S10
+    }
     if not show_gap(s, x, y, ZERO) { return 0 }
     return note_gap(s, x, y, LESS)
 }
@@ -738,4 +766,57 @@ fn restore(s) {
     paste(w, REGS, b[8192 : 8192 + CHOICE - REGS])
     paste(w, CHOICE, b[16384 : 17984])
     return 1
+}
+# ---- a sum for people to read, with x7 and so on for the names:  a - 2^64*x12 + 5
+fn say_total(w, t) {
+    n = get8(w, t + 16)
+    first = 1
+    for i in 0 .. n {
+        x = w[t + 24 + i]
+        f = t + 544 + x * 16
+        if none(w, f) { continue }
+        less_ = negative(w, f)
+        if less_ { minus(w, f, f) }
+        if first { if less_ { put("-") } } else { if less_ { put(" - ") } else { put(" + ") } }
+        first = 0
+        if get8(w, f) != 1 or get8(w, f + 8) != 0 { say_size(w, f) put("*") }
+        put("x", decimal(x))
+        if less_ { minus(w, f, f) }
+    }
+    if none(w, t) { if first { put("0") } return 0 }
+    less_ = negative(w, t)
+    if less_ { minus(w, t, t) }
+    if first { if less_ { put("-") } } else { if less_ { put(" - ") } else { put(" + ") } }
+    say_size(w, t)
+    if less_ { minus(w, t, t) }
+}
+# A number from 0 on. Near a large power of two it is shown as that and what is missing
+fn say_size(w, a) {
+    l = get8(w, a)
+    h = get8(w, a + 8)
+    for k in 32 .. 126 {
+        p = 0
+        q = 0
+        if k < 64 { p = 1 << k } else { q = 1 << k - 64 }
+        # h:l - q:p, if that is small
+        d = add64(add64(l, p ^ -1), 1)
+        c = add64(add64(h, q ^ -1), l == p or below64(p, l))
+        if c == 0 and d >= 0 and d < 65536 { put("2^", decimal(k)) if d > 0 { put(" + ", decimal(d)) } return 0 }
+        if c == -1 and d < 0 and d > -65536 { put("2^", decimal(k), " - ", decimal(-d)) return 0 }
+    }
+    # by tens, four parts of 32 bits
+    x = bytes(16)
+    set8(x, 0, l)
+    set8(x, 8, h)
+    t = bytes(40)
+    n = 40
+    loop {
+        r = 0
+        some = 0
+        for i in 0 .. 4 { r = r << 32 | get4(x, 12 - 4 * i) set4(x, 12 - 4 * i, r / 10) some = some | r / 10 r = r % 10 }
+        n -= 1
+        t[n] = '0' + r
+        if some == 0 { break }
+    }
+    put(t[n : 40])
 }

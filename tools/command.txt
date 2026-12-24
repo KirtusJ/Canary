@@ -186,13 +186,13 @@ fn why_not(o, d, t) {
         l = m[at : e]
         at = e + 1
         if l[0] == 'f' { if n == f { break } n += 1 base = number(l[3 : len(l)]) head_ = l[find(l, ' ', 3) + 1 : len(l)] continue }
-        if n == f { k = number(l[3 : len(l)]) if k - base <= p { line = number(l[find(l, ' ', 3) + 1 : len(l)]) } }
+        if n == f { k = number(l[3 : len(l)]) if k <= p { line = number(l[find(l, ' ', 3) + 1 : len(l)]) } }
     }
     say(o, o[FILE_NAME]) say(o, ":") say(o, decimal(line)) say(o, ": ")
     say(o, head_[0 : find(head_, ' ', 0)])
     say(o, ", ")
     say(o, sentence(r))
-    say(o, " (rule ") say(o, decimal(r)) say(o, ", byte ") say(o, decimal(p)) say(o, ")\n")
+    say(o, " (rule ") say(o, decimal(r)) say(o, ", byte ") say(o, decimal(p - base)) say(o, " of the function)\n")
     i = find(t, '\n', 0) + 1
     if i < len(t) { with_names(o, t[i : len(t)], head_) }
     return 1

@@ -120,6 +120,8 @@ If the checker accepts a module, then a function of it, called with registers an
 - returns after a finite number of instructions, if it is said to end,
 - keeps every promise about memory it was handed.
 
+**It does not promise** that nothing is told. A register or a piece of its own stack that nobody has set can still hold what earlier code left there: an address, a key, part of a door. A function may read such a value, calculate with it and return it. Whoever has secrets clears them before calling, as with any other code.
+
 **Whoever calls it** has to see to it that
 
 - the stack pointer is as the convention of the processor says: on x86-64 eight less than a multiple of 16 when the function starts, on ARM64 a multiple of 16,

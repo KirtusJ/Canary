@@ -122,7 +122,15 @@ fn holds_name(w, a, x) {
 fn factors(w, f, g, p) {
     a = get8(w, f)
     b = get8(w, g)
-    if get8(w, f + 8) != sar(a, 63) or get8(w, g + 8) != sar(b, 63) { return 0 }
+    if a == b and get8(w, f + 8) == get8(w, g + 8) { small(w, p + 8, 1) small(w, p + 24, 1) return 1 }
+    if get8(w, f + 8) != sar(a, 63) or get8(w, g + 8) != sar(b, 63) {
+        # Two multiples of 2^64, like those of a name that says how often a number went around
+        if a != 0 or b != 0 { return 0 }
+        a = get8(w, f + 8)
+        b = get8(w, g + 8)
+    }
+    # -2^63 has no opposite. Half of both does as well
+    if (a == 1 << 63 or b == 1 << 63) and a & 1 == 0 and b & 1 == 0 { a = a >> 1 | a & 1 << 63 b = b >> 1 | b & 1 << 63 }
     if a < 0 { a = add64(a ^ -1, 1) b = add64(b ^ -1, 1) }
     if a <= 0 or b <= 0 { return 0 }
     x = a
@@ -144,6 +152,26 @@ fn provable(s, g) {
         if search(s, 0, left) { return 1 }
     }
     return 0
+}
+# If -1 can be shown, nobody gets here. The facts for that, taken often enough, show the total g
+fn by_contradiction(s, g) {
+    w = s[0]
+    clear(w, FT)
+    small(w, FT, -1)
+    small(w, FMU, 1)
+    set8(w, FNODES, s[6])
+    found = 0
+    for left in 1 .. 7 { if search(s, 0, left) { found = 1 break } }
+    if not found { return 0 }
+    copy_total(w, FT, g)
+    shrink(w, FT)
+    if not end(w, FT, 0) { return 0 }
+    minus(w, N0, N0)
+    if negative(w, N0) or none(w, N0) { return 0 }
+    if not mul(w, FKEEP, N0, FMU) { return 0 }
+    n = get8(w, FDEPTH)
+    for i in 0 .. n { p = FPATH + i * 40 + 8 if not mul(w, p, p, FKEEP) { return 0 } }
+    return 1
 }
 # The reason that was found, as bytes. The factors on the way apply to all that came before
 fn write_reason(s) {

@@ -27,26 +27,36 @@ fn find(a: read u8[n], n, x: u8) -> size gives result <= n
 | `like` | `like n = 4, k = 1`: an example that fulfils the head. Only needed if none is found |
 | result | a number type, or the name of an input that is memory: its address comes back |
 
-**Names** are registers. A name begins with its first value and has 64 bits, or the type you give it: `x: u32 = a + b`. Names of 32 bits calculate modulo 2^32, and names with `i` compare with a sign. About 12 names fit at once. `q = p` gives memory a second name. An address that was calculated says what stands there: `q: u8[] = p + n`, counted in bytes. `drop x, y` ends names and makes room. After a call only names marked `keep` have a value.
+**Names** are registers. A name begins with its first value and keeps its type: `u64` if nothing is said, or `x: u32 = …` with one of `u64 i64 u32 i32`. (Inputs of 8 and 16 bits are names of 32 bits, with a sign if they are `i`.) About 12 names fit at once. `drop x, y` ends names and makes room. After a call only names marked `keep` have a value.
+
+A row takes the numbers of its names, calculates, and the name on the left keeps as many of the lowest bits as it has: everything counts modulo 2^64 or 2^32. Nothing else changes a width or a sign in silence:
+
+- In a row for 64 bits a `u32` stands for its number. An `i32` has to be made `i64` first, and a name of 64 bits has to be cut before it stands in a row for 32: `y: u32 = x`.
+- `<` and the others compare numbers, so both sides have a sign or neither (a `u32` may meet an `i64`). `>>` keeps the sign of an `i` name. `/` and `%` are for names without one.
+- `x = y`, `x = a[i]` and `x = f(a)` work if every number of the one type is a number of the other. With the type written, `x: u32 = y`, any will do, and the lowest bits are kept.
+- Memory, inputs of functions and results take the lowest bits of a name, as many as they have. An `i32` has to be made `i64` before it goes to a place of 64 bits.
+- A number has to fit: 0 to 2^64 − 1 for `u64`, −2^31 to 2^31 − 1 for `i32`, and so on. `x: i64 = -5`, `if x < -3 -> l`.
+
+`q = p` gives memory a second name. An address that was calculated says what stands there: `q: u8[] = p + n`, counted in bytes.
 
 **Rows** (one operation on the right side):
 
 | | |
 |---|---|
-| `x = 5` `x = y` `x = y + z` `x = y - 3` `x += y` | also `* & \| ^ << >>`. `x = 20 - y` too, but not `x = y - x` |
-| `x = y / z` `x = y % z` | z is a name and has to be shown not to be 0 |
-| `x y = a * b` `x = top a * b` | the full product, low half in x and high half in y. Only the high half |
+| `x = 5` `x = y` `x = y + z` `x = y - 3` `x += y` | also `* & \| ^ << >> / %`. The first can be a number too: `x = 20 - y`. A name behind `<<` or `>>` counts modulo the width. What divides has to be shown not to be 0 |
+| `x y = a * b` `x = top a * b` | the full product of two `u64`, low half in x and high half in y. Only the high half |
 | `x y += a b` `x y -= a b` | numbers of 128 bits, low half first |
-| `x = a[i]` `x = a[i + 3]` `a[i] = x` `a[i + 1] = 0` | i counts elements. Reading fills up to 64 bits, with the sign for `i` elements. Writing takes the low part |
-| `x = y if a < b else z` | also `<= > >= == !=` |
-| `x = first y` | the place of the lowest bit that is 1. y must not be 0 |
+| `x = a[i]` `x = a[i + 3]` `x = a[7]` | i counts elements. For types see `x = y` |
+| `a[i] = x` `a[i + 1] = 0` | takes the lowest bits of x |
+| `x = y if a < b else z` | y and z can be numbers. Also `<= > >= == !=` |
+| `x = first y` | the place of the lowest bit that is 1. If y is 0, x can be anything |
 | `x = rotate y 7` `x = swap y` | turned right by a number; bytes in reverse order |
 | `x = f(a, 3)` `f(a, b)` | a function that stands before this one |
 | `room: local u64[8]` | memory of its own for the length of the call, at most 4064 bytes in all. Its first contents are not known |
 
 **Links.** `link name` is a place to arrive at, `-> name` goes there, `if a < b -> name` goes there if it holds. The second side is a name or a number. `return x`, or `return`.
 
-**Vectors** have 16 bytes: `u8x16 u16x8 u32x4 u64x2`. `v: u8x16 = a[i]` reads 16 bytes from element i on, and all of them have to be inside. `v: u8x16 = 0`, `splat x`, `v + w` and `- & | ^ ==` lane by lane, `low v` and `high v` make the lower or upper lanes wider, `total v` adds all lanes of `u8x16` or `u64x2`. `if any v -> name`, `if none v -> name`. `first v`: the place of the first byte that is not 0, or 16.
+**Vectors** have 16 bytes: `u8x16 u16x8 u32x4 u64x2`. `v: u8x16 = a[i]` reads 16 bytes from element i on, and all of them have to be inside. `v: u8x16 = 0`, `splat x`, `v + w` and `- & | ^ ==` lane by lane, `low v` and `high v` make the lower or upper lanes wider, `total v` adds all lanes of `u8x16` or `u64x2`. `==` fills a lane with ones or zeros. `if any v -> name` goes there if some byte of v has its highest bit set, `if none v -> name` if none has. `first v`: the place of the first such byte, or 16.
 
 **Fractions** have 64 or 32 bits and always say so when they begin: `x: f64 = a[i]`, `x: f64 = 1.5`, `x = y * 0.1`, `+ - * /`, `sqrt y`, `abs y`. `y: f64 = x` turns an `f32` or a whole number into one, `n: i64 = whole x` cuts it off towards 0 (x has to be within 64 bits, or the processors differ), `n = bits x` and `x: f64 = bits n` keep the bits. `if x < y -> name` with all six signs. If one is no number, only `!=` holds. Decimal numbers are taken to the nearest fraction. A fraction does not outlive a call.
 
@@ -60,13 +70,13 @@ fn find(a: read u8[n], n, x: u8) -> size gives result <= n
 doors host
   door log(p: read u8[n], n) -> i32 stack 8192 ends many
 fn greet(h: host, p: read u8[n], n) -> i32
-    r = h.log(p, n)
+    r: i32 = h.log(p, n)
     return r
 ```
 
 `stack` is how much of it they may use (4096 if nothing is said), `ends` that they always return, `many` that several threads may use them at once.
 
-**Machine code.** A body can also be given as the bytes of its instructions, for one processor or for each. The checker treats it like any other:
+**Machine code.** A body can also be given as the bytes of its instructions, for one processor or for each. The checker treats it like any other. Bytes that no way leads to become instructions that stop, all others stay as they are:
 
 ```
 fn fits(d: u32) -> u32 gives result <= 1

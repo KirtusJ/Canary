@@ -6,6 +6,7 @@ fn main(canary) {
     good(s)
     bad(s)
     broken(s)
+    numbers(s)
     files(s)
     put(decimal(s[1]), " uses of the command, ", decimal(s[2]), " wrong\n")
     return s[2] > 0
@@ -61,10 +62,39 @@ fn broken(s) {
     refused(s, "fn f(a) -> u64\n -> nowhere", "there is no link nowhere")
     refused(s, "fn f(a) -> u64 needs a > a\n return a", "no example was found")
     refused(s, "fn f(a: f64) -> f64\n x = a\n return x", "write its type")
-    refused(s, "table t: u8 = 1 256\nfn f()\n return", "this number does not fit into the table")
+    refused(s, "table t: u8 = 1 256\nfn f()\n return", "line 1: this number does not fit into u8")
     refused(s, "fn f(a) -> u64\n on x86-64 zz\n on arm64 zz", "this is no hexadecimal digit")
     refused(s, "fn f(p: read u8[n], n) -> u8 needs n >= 1\n q = p + 0\n x = q[0]\n return x", "this is no memory")
     refused(s, "", "")
+}
+# Widths, signs and numbers: nothing changes in silence
+fn numbers(s) {
+    accepted(s, "fn f(a) -> u64 gives result <= 9223372036854775808\n if a < 0x8000000000000000 -> l\n return 9223372036854775808\n link l\n return a")
+    accepted(s, "fn f(a) -> u64 needs a <= 18446744073709551615 gives result <= 0xffffffffffffffff\n x = a & 0xfffffffffffffff0\n return x")
+    accepted(s, "fn f(a: i32) -> i64\n x: i64 = a\n x += -2147483649\n if x < -5 -> l\n x = -5\n link l\n return x")
+    accepted(s, "fn f(a: u32, b) -> u64\n x = a + b\n y: u32 = b\n y >>= 31\n x = x + y\n return x")
+    accepted(s, "fn f(p: write i8[4], a: i32) -> i64\n p[0] = -128\n p[1] = a\n x: i64 = p[2]\n return x")
+    accepted(s, "fn f(a) -> u64\n x = 7 if a == 3 else a\n return x")
+    accepted(s, "fn f(p: read u64[60000], a) -> u32\n i = a & 1\n x: u32 = p[i + 59998]\n return x")
+    refused(s, "fn f(a) -> u64\n x = 18446744073709551616\n return x", "does not fit into u64")
+    refused(s, "fn f(a) -> u64\n x = -1\n return x", "does not fit into u64")
+    refused(s, "fn f(a: u32) -> u32\n x: u32 = a + 4294967296\n return x", "does not fit into u32")
+    refused(s, "fn f(a: i32) -> i32\n if a < 2147483648 -> l\n link l\n return a", "does not fit into i32")
+    refused(s, "fn f(a) -> u8\n return 256", "does not fit into u8")
+    refused(s, "fn f(p: write u16[1])\n p[0] = 65536\n return", "does not fit into u16")
+    refused(s, "fn f(a) -> u64\n x = 9a\n return x", "nothing has this name")
+    refused(s, "fn f(a) -> u64\n x = a << 64\n return x", "one less than the width")
+    refused(s, "fn f(a: i32) -> u64\n x = a\n return x", "not every i32 is such a number")
+    refused(s, "fn f(a: i32, b) -> u64\n x = b + a\n return x", "make it i64 first")
+    refused(s, "fn f(a) -> u32\n x: u32 = 1 + a\n return x", "cut it first")
+    refused(s, "fn f(a: i32, b: u32) -> u64\n if a < b -> l\n link l\n return 0", "Make both alike first")
+    refused(s, "fn f(a: i32) -> u64\n return a", "make it i64 first")
+    refused(s, "fn f(a: i64) -> i64\n x: i64 = a / a\n return x", "without a sign can be divided")
+    refused(s, "fn f(a) -> u64\n x: u32 = 1\n x: u64 = a\n return x", "x has another type already")
+    refused(s, "fn f(a) -> u64\n x = 5\n k = 3\n link more\n y = x + 1\n drop x\n z = 9\n k -= 1\n if k != 0 -> more\n return y", "x has no value on some way")
+    refused(s, "fn f(a) -> u64\n x = a", "f has to end with return")
+    refused(s, "fn f(a) -> u64\n if = 3\n return a", "f")
+    accepted(s, "fn f(a, n) -> u64 gives result <= n\n if n >= 0 -> out\n if a <= 5 -> l\n a = 0\n link l\n a += 4\n link out\n return n")
 }
 fn files(s) {
     t = "fn five(a) -> u64 gives result == 5\n return 5\n"

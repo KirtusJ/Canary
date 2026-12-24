@@ -5,7 +5,7 @@ foS100010hiiiiiiiiiiiinnnnnddddd | | | ADDI
 foo100100Nrrrrrrssssssnnnnnddddd | | | LOGICI
 foo100101hhiiiiiiiiiiiiiiiiddddd | | | MOVE
 foo100110Nrrrrrrssssssnnnnnddddd | | | FIELD
-f00100111N0mmmmmssssssnnnnnddddd | | | SOME
+f00100111N0mmmmmssssssnnnnnddddd | extr | | SOME
 000101iiiiiiiiiiiiiiiiiiiiiiiiii | | | B
 100101iiiiiiiiiiiiiiiiiiiiiiiiii | | | BL
 01010100iiiiiiiiiiiiiiiiiii0cccc | | | BCOND
