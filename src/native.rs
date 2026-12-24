@@ -53,7 +53,7 @@ pub fn features() -> u32 {
         v2 as u32 | (v3 as u32) << 1 | ((is_x86_feature_detected!("aes") && is_x86_feature_detected!("pclmulqdq")) as u32) << 2 | (is_x86_feature_detected!("sha") as u32) << 3
     }
     #[cfg(target_arch = "aarch64")]
-    { use canary::arm::*; (if std::arch::is_aarch64_feature_detected!("lse") { LSE } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("crc") { CRC } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("aes") { AES } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("sha2") { SHA } else { 0 }) }
+    { use canary::arm::*; (if std::arch::is_aarch64_feature_detected!("lse") { LSE } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("crc") { CRC } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("aes") && std::arch::is_aarch64_feature_detected!("pmull") { AES } else { 0 }) | (if std::arch::is_aarch64_feature_detected!("sha2") { SHA } else { 0 }) }
 }
 pub const HERE: u8 = if cfg!(target_arch = "aarch64") { 2 } else { 1 };
 
@@ -61,7 +61,9 @@ impl Loaded {
     /// Checks the module and puts it into memory. `given`: addresses for the functions the module does not contain.
     pub fn new(m: &Module, given: &dyn Fn(&str) -> Option<usize>) -> Result<Loaded, String> {
         if m.machine != HERE { return Err("this module is for another kind of processor".into()) }
-        m.check().map_err(|(f, r)| format!("{}: {:?} at {:#x}", m.names.get(f).cloned().unwrap_or_default(), r.why, r.at))?;
+        // Windows writes below the stack pointer at any time, so nothing there belongs to the function: leave out the red zone.
+        let checked = if cfg!(windows) { m.check_bare() } else { m.check() };
+        checked.map_err(|(f, r)| format!("{}: {:?} at {:#x}", m.names.get(f).cloned().unwrap_or_default(), r.why, r.at))?;
         let mut image: Vec<u8> = vec![];
         let fill = canary::module::machine(m.machine).unwrap().fill;
         let mut at = vec![None; m.functions.len()];
@@ -175,7 +177,7 @@ pub fn call(l: &Loaded, m: &Module, which: usize, args: &[Value], free: &[u64], 
     let fault = guarded(&mut r);
     if let Some(s) = fault { return Err(if s.starts_with("signal 14 ") { Fault::Time } else { Fault::Alarm(s) }) }
     if r.kept != 1 { return Err(Fault::Alarm("a register that must be kept was changed, or the stack pointer".into())) }
-    let used = stack.bytes().iter().position(|b| *b != 0xa5).map_or(0, |p| top - 16 - (stack.at as usize + p));
+    let used = stack.bytes().iter().position(|b| *b != 0xa5).map_or(0, |p| (top - 16).saturating_sub(stack.at as usize + p));
     if used > body.stack as usize + 8 { return Err(Fault::Alarm(format!("{used} bytes of stack used, {} promised", body.stack))) }
     if let Some(Kind::Number(w, s)) = c.output {
         let k = 64 - w;
