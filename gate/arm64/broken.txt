@@ -1,4 +1,5 @@
-# Gates with one mistake each, to see whether the test notices.
+# Gates with one mistake each, to see whether the test notices. One that it could not notice is a wall that asks for a half of the
+# password only: nobody knows the password, the test neither.
 #   humboldt run broken.txt gate.s =3 --output gate      the third one. Behind the last one it says so and ends with 1
 use gate
 # What it is, which lines are changed, and what they become
@@ -11,8 +12,7 @@ data MISTAKES =
   "what is above the frame stays\0        sub     x2, x2, x0\n        bl      fill\n        mov     x1, x26\0        mov     x1, x26\0"
   "a register that is in no frame stays\0        msr     tpidr_el0, xzr\0        mov     x3, x3\0"
   "the stack pointer of the code decides where the kernel writes\0        .quad   0x80000000\0        .quad   0\0"
-  "the first half of the password is not asked for\0        .word   0x09000015, 0\0        .word   0x00000015, 0\0"
-  "the second half is not asked for\0        .word   0x07000015, 0\0        .word   0x00000015, 0\0"
+  "nobody is asked for the password\0        .word   0x09000015, 0\n        .word   0x00000020, 60\n        .word   0x07000015, 0\0        .word   0x00000015, 0\n        .word   0x00000020, 60\n        .word   0x00000015, 0\0"
   "the wall does not stand\0        mov     x1, #2\n        add     x2, x19, #48\0        mov     x1, #1\n        add     x2, x19, #48\0"
   "the gate's memory stays open\0        mov     x0, #DATA\n        mov     x2, #0\0        mov     x0, #DATA\n        mov     x2, #3\0"
   "the code can be written and run\0        mov     x2, #5   \0        mov     x2, #7   \0"

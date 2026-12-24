@@ -12,17 +12,17 @@ const TWO = 2
 const PLACE = 3        # where in the answers
 const CHANCE = 4
 const TOLD = 5
-const SUMS = 6         # cases, differences, words that are allowed and that the first processor does not know
+const SUMS = 6         # cases, differences, words that are allowed and that the first processor does not know, faults on both
 
 fn main(list_, one, two) {
-    s = list(9)
+    s = list(10)
     s[LIST] = list_
     s[ONE] = one
     s[TWO] = two
     s[PLACE] = 16
     s[CHANCE] = 1
     s[TOLD] = 0
-    s[SUMS] = 0 s[SUMS + 1] = 0 s[SUMS + 2] = 0
+    for k in 0 .. 4 { s[SUMS + k] = 0 }
     at = 0
     lines = 0
     while at < len(list_) {
@@ -32,8 +32,8 @@ fn main(list_, one, two) {
     }
     if kind(one) == 0 { return 0 }
     if s[PLACE] != len(one) or len(one) != len(two) { put("there are more or fewer answers than questions\n") return 1 }
-    put(decimal(lines), " lines, ", decimal(s[SUMS]), " runs, ", decimal(s[SUMS + 1]), " differences, ",
-        decimal(s[SUMS + 2]), " allowed words that do not exist\n")
+    put(decimal(lines), " lines, ", decimal(s[SUMS]), " runs, of them ", decimal(s[SUMS + 3]), " with a fault. ", decimal(s[SUMS + 1]), " differences. ",
+        decimal(s[SUMS + 2]), " runs of words that the rules allow and that do not exist\n")
     return s[SUMS + 1] + s[SUMS + 2] > 0
 }
 # Numbers that look like chance and are the same each time
@@ -184,8 +184,13 @@ fn differs(s, l, w, pc) {
     b = b[at : at + LENGTH]
     m = meaning(l)
     if get4(a, SIGNAL) == 4 and not refused_(m, w) { s[SUMS + 2] = s[SUMS + 2] + 1 tell(s, l, w, "does not exist") }
+    # What an instruction that did not get through has done already is not laid down, nor which of two signals comes for a crooked
+    # address where nothing is. That it did not get through has to be the same
+    if fault(a) and fault(b) and get8(a, PC) == get8(b, PC) { s[SUMS + 3] = s[SUMS + 3] + 1 return 0 }
     # why a signal came and at which address may be told in different ways
     if a[0 : SIGNAL + 4] == b[0 : SIGNAL + 4] and a[OTHERS : LENGTH] == b[OTHERS : LENGTH] { return 0 }
+    # qemu 8.2 lets a store with a condition fail quietly at a crooked address. The processor is right, and the rules allow none there
+    if m == "STXR" and get4(a, SIGNAL) == 7 and get4(b, SIGNAL) == 5 { return tell(s, l, w, "is not aligned, and the second did not notice") }
     s[SUMS + 1] = s[SUMS + 1] + 1
     if get4(a, SIGNAL) != get4(b, SIGNAL) { return tell(s, l, w, both_(get4(a, SIGNAL), get4(b, SIGNAL), "signals")) }
     for i in 0 .. 34 { if get8(a, i * 8) != get8(b, i * 8) { tell(s, l, w, both_(get8(a, i * 8), get8(b, i * 8), "register")) return tell(s, l, w, decimal(i)) } }
@@ -193,6 +198,7 @@ fn differs(s, l, w, pc) {
     for i in 0 .. 64 { k = VECTORS + 8 * i if get8(a, k) != get8(b, k) { return tell(s, l, w, both_(get8(a, k), get8(b, k), "a vector")) } }
     return tell(s, l, w, "memory")
 }
+fn fault(a) { return get4(a, SIGNAL) == 7 or get4(a, SIGNAL) == 11 }
 fn both_(x, y, what) {
     o = bytes(len(what) + 36)
     paste(o, 0, what)
