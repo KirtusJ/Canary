@@ -1,6 +1,7 @@
+# meets(s, place) is for whoever looks for answers and wants to see who arrives where; a checker says 0.
 # Pages 2 and 5 of the rules: the module, contracts, links, the way through a function, calls and returns.
 use steps
-const LPOS = 149248 const LEND = 149256 const OPEN = 149264 const ORDERAT = 149272 const OLDORDER = 149280 const NOTESEND = 149288 const START = 149296 const CODELEN = 149304 const PART = 149312
+const LPOS = 149248 const LEND = 149256 const OPEN = 149264 const ORDERAT = 149272 const OLDORDER = 149280 const NOTESEND = 149288 const START = 149296 const CODELEN = 149304 const PART = 149312 const TARGET = 149376 const SEEN = 149384
 const LRANGE = 149504   # ranges of the names of a link
 const ARGS = 157696     # sums for the names of a contract, 15
 const OFFS = 159616     # offsets, 14 sums
@@ -509,8 +510,8 @@ fn with_link(s, t, r) {
     }
     return 1
 }
-# The register that is EX has to hold the sum S0 as h says: 5.2, step 2. bind: a name of the link may still get its meaning
-fn matches(s, h, bind) {
+# The register that is EX has to hold the sum S0 as h says: 5.2, step 2
+fn matches(s, h) {
     w = s[0]
     k = h & 127
     a = reg(get8(w, EX + 16))
@@ -530,7 +531,7 @@ fn matches(s, h, bind) {
             if not show_gap(s, S2, S1, ZERO) { return 0 }
         }
     }
-    if bind and get8(w, S0) == 1 and get8(w, S0 + 32) == 1 and get8(w, S0 + 40) == 0 and none(w, S0 + 16) {
+    if get8(w, S0) == 1 and get8(w, S0 + 32) == 1 and get8(w, S0 + 40) == 0 and none(w, S0 + 16) {
         x = w[S0 + 8] - get8(w, FNAMES)
         if x >= 0 { if w[NAMED + x] == 0 { w[NAMED + x] = 1 paste(w, LINKSUM + x * 128, w[S1 : S1 + 128]) return 1 } }
     }
@@ -556,6 +557,7 @@ fn arrive(s, place) {
     if low < get8(w, LINKS) { there = get4(b, link_at(s, low)) == place }
     set8(w, LONG, -1)
     if there { set8(w, LONG, low) }
+    if meets(s, place) { return 1 }
     want(s, 8)
     how = byte(s)
     if how < 0 { return 0 }
@@ -568,10 +570,10 @@ fn arrive(s, place) {
     deep = count_of(s, 0x40000000)
     turn(s)
     for i in 0 .. n { w[NAMED + i] = 0 }
-    if how == 2 { for i in 0 .. n { if not read_sum(s, LINKSUM + i * 128, get8(w, NAMES)) { return 0 } w[NAMED + i] = 1 } }
+    if how == 2 { if not names_given(s, n) { return 0 } }
     if deep != -get8(w, SP) { return no(s, 61) }
-    if not registers_match(s, how == 1, n) { return 0 }
-    if not stack_matches(s, how == 1, n) { return 0 }
+    if not registers_match(s) { return 0 }
+    if not stack_matches(s) { return 0 }
     for i in 0 .. n {
         if w[NAMED + i] == 0 { return no(s, 58) }
         minus(w, N7, LRANGE + i * 32)
@@ -597,7 +599,18 @@ fn arrive(s, place) {
     }
     return falls(s, place)
 }
-fn registers_match(s, bind, n) {
+fn names_given(s, n) {
+    w = s[0]
+    b = s[1]
+    for i in 0 .. n {
+        p = get8(w, POS)
+        if p < get8(w, END) { if b[p] == 255 { set8(w, POS, p + 1) continue } }
+        if not read_sum(s, LINKSUM + i * 128, get8(w, NAMES)) { return 0 }
+        w[NAMED + i] = 1
+    }
+    return 1
+}
+fn registers_match(s) {
     w = s[0]
     turn(s)
     m = byte(s)
@@ -614,11 +627,11 @@ fn registers_match(s, bind, n) {
         } else { if is_kept(w, r) { name_sum(w, S0, kept_name(w, r)) g = 64 } }
         if g < 1 { continue }
         register_x(w, EX, r)
-        if not matches(s, g, bind) { return 0 }
+        if not matches(s, g) { return 0 }
     }
     return 1
 }
-fn stack_matches(s, bind, n) {
+fn stack_matches(s) {
     w = s[0]
     turn(s)
     m = byte(s)
@@ -635,7 +648,7 @@ fn stack_matches(s, bind, n) {
         if a == 0 { return no(s, 62) }
         paste(w, reg(UU), w[a : a + 160])
         register_x(w, EX, UU)
-        if not matches(s, width_byte(h), bind) { return 0 }
+        if not matches(s, width_byte(h)) { return 0 }
     }
     return 1
 }
@@ -1052,4 +1065,23 @@ fn still(s, r) {
     reduce(w, C, 64)
     if none(w, C) and names_in(w, C) == 0 { return 1 }
     return no(s, 79)
+}
+# An address made from a place: 6.4. It becomes register t, and EX is t
+fn data_place(s, p) {
+    w = s[0]
+    b = s[1]
+    p -= get8(w, DISTANCE)
+    n = get8(w, TABLES)
+    for i in 0 .. n {
+        r = get8(w, HEAD) + get8(w, USED + i * 8) * 24
+        a = get4(b, r)
+        if p >= a and p < a + get4(b, r + 4) * get4(b, r + 16) {
+            name_sum(w, S0, 7 + 6 * get8(w, ARM) + get8(w, INPUTS) + i)
+            small(w, S0 + 16, p - a)
+            if not put_sum(s, TT, S0, 64) { return 0 }
+            register_x(w, EX, TT)
+            return 1
+        }
+    }
+    return no(s, 82)
 }

@@ -119,6 +119,11 @@ fn main() {
     // lzcnt eax, esi; movzx eax, byte [rdi+rax]; ret, with 33 bytes: right where lzcnt is known. Elsewhere the same bytes are bsr.
     list.push(("a count of zeros on a processor that does not know it (issue 3)", Module::read(include_bytes!("../lzcnt.canary")).unwrap()));
     list.push(("a bit search with a source of 0 (issue 2)", Module::read(include_bytes!("../zero_source.canary")).unwrap()));
+    // These two were made by a checker without the rule in question, so only that rule can refuse them (issue 7).
+    // lea rcx, [rsi+1]; rep stosb, with n bytes to write
+    list.push(("a fill of one byte too many (issue 7)", Module::read(include_bytes!("../too_long.canary")).unwrap()));
+    // fmov d8, xzr; ret
+    list.push(("ARM64: a vector register of the caller is changed (issue 7)", Module::read(include_bytes!("../caller_vectors.canary")).unwrap()));
     list.push(("a promise to end, with a last call of a function nobody has seen", module(1, vec![(number(), None, vec![]), (number(), Some(Body { calls: vec![(0, 0)], stack: 4096, ends: true, ..body(&[0xe9, 0, 0, 0, 0]) }), vec![1, 0])])));
     list.push(("a promise that nobody looks at, for no number comes back: n <= 3", module(1, vec![(Contract { inputs: vec![Kind::Number(64, false)], free: 0, output: None, needs: vec![], gives: vec![s(&[(0, -1)], 3)] }, Some(body(&[0xc3])), vec![])])));
     // Bad functions with every liar. rdi: an array that may be empty, rsi: how long it is.

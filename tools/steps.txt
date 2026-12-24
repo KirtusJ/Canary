@@ -125,6 +125,14 @@ fn st_bits(s, op, d, g) {
     }
     m = size(w, EX, g)
     n = size(w, EY, g)
+    if op == 1 and is_number(w, EY) {
+        plain(w, N1, n)
+        ones(w, N2, width_of(m | n))
+        v = new_name(s, N1, N2)
+        if v < 0 { return 0 }
+        name_sum(w, S0, v)
+        return put_sum(s, d, S0, 64)
+    }
     if op > 0 { return put_up_to(s, d, all_ones(width_of(m | n))) }
     m = lower64(m, n)
     if x >= 0 and y >= 0 { if not holds_sum(w, x) and not holds_sum(w, y) { return put_up_to(s, d, m) } }
@@ -359,7 +367,7 @@ fn st_pick(s, d, c, g) {
     if r == 0 { return 0 }
     v = new_name(s, S3, S3 + 16)
     if v < 0 { return 0 }
-    set8(w, LONG, c * 256 + v)
+    set8(w, LONG, (r == 1) * 65536 + c * 256 + v)
     if not chosen(s, c, v, r) { return 0 }
     name_sum(w, S2, v)
     n = get8(w, CHOICES)
@@ -473,6 +481,7 @@ fn st_store(s, n, z) {
         if n == 8 {
             if is_number(w, EY) { if not value(s, EY, 64) { return 0 } x = RESULT } else {
                 if x < 0 { return 1 }
+                was_read(w, x)
                 x = reg(x)
                 if get8(w, x) == 2 { return 1 }
             }
@@ -518,16 +527,30 @@ fn st_shared(s, n) { w = s[0] set8(w, MARKS, get8(w, MARKS) | 2) return reach(s,
 fn st_compare(s, g) {
     w = s[0]
     flags_none(s)
-    if not value(s, EX, g) { return 0 }
+    if not side(s, EX, g) { return 0 }
     a = gave(w, g)
     paste(w, FLAGS + 64, w[RESULT + 32 : RESULT + 160])
-    if not value(s, EY, g) { return 0 }
+    if not side(s, EY, g) { return 0 }
     if not a or not gave(w, g) { return 1 }
     paste(w, FLAGS + 192, w[RESULT + 32 : RESULT + 160])
     set8(w, FLAGS, 1)
     set8(w, FLAGS + 8, g)
     set8(w, FLAGS + 16, 2)
     set8(w, FLAGS + 32, 0)
+    return 1
+}
+# One side of a comparison. If its lowest bits are not known at all, they get a name
+fn side(s, e, g) {
+    if not value(s, e, g) { return 0 }
+    w = s[0]
+    r = just(w, e)
+    if get8(w, RESULT) == 1 or r < 0 { return 1 }
+    ones(w, N1, g)
+    x = new_name(s, ZERO, N1)
+    if x < 0 { return 0 }
+    name_sum(w, S0, x)
+    hold(w, reg(r), S0, g)
+    hold(w, RESULT, S0, g)
     return 1
 }
 fn st_result(s, d, g, full) {

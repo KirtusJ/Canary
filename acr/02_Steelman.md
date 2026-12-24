@@ -27,7 +27,7 @@ This was not only planned. The scout did give a wrong bound once, when a number 
 | The instructions | Two million random instructions on an x86-64 processor and two million on an ARM64 processor, compared in registers, flags and memory. Two million for each against Capstone and LLVM. No difference that is not explained |
 | Everything together | 43,800 changed versions of real functions, on x86-64 and on a real ARM64 processor. The scout explained 6,692 of them anew and the checker accepted them. Those shown to end ran with fenced memory and a stack of exactly the promised size, 714,148 runs in all. No fault |
 | The tests themselves | 55 rules were broken on purpose, one at a time. Some test notices each of them |
-| Hostile modules | 24,137 functions of the library, each with one thing twisted and with reasons for everything else, are refused. So are 29 modules written to break one rule each, and 30 bad functions with helpers that lie |
+| Hostile modules | 24,137 functions of the library, each with one thing twisted and with reasons for everything else, are refused. So are 31 modules written to break one rule each, and 30 bad functions with helpers that lie |
 | Usefulness | Of 44 functions fixed beforehand, 43 are accepted as gcc writes them and 40 as clang does. For ARM64 it is 44 and 42 |
 | Speed | 24 of 37 functions of the library are more than 5 % faster than plain C from the better compiler, 6 are slower |
 | Reach | The same modules run on Linux and Windows. Linked with gcc, clang and rustc, on x86-64 and ARM64, with real threads |

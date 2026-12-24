@@ -235,25 +235,6 @@ fn x86_at(s) {
     if get8(w, XZ) { return data_place(s, get8(w, XE) + get8(w, EM)) }
     return 1
 }
-# An address made from a place: 6.4. It becomes register t, and EX is t
-fn data_place(s, p) {
-    w = s[0]
-    b = s[1]
-    p -= get8(w, DISTANCE)
-    n = get8(w, TABLES)
-    for i in 0 .. n {
-        r = get8(w, HEAD) + get8(w, USED + i * 8) * 24
-        a = get4(b, r)
-        if p >= a and p < a + get4(b, r + 4) * get4(b, r + 16) {
-            name_sum(w, S0, 7 + 6 * get8(w, ARM) + get8(w, INPUTS) + i)
-            small(w, S0 + 16, p - a)
-            if not put_sum(s, TT, S0, 64) { return 0 }
-            register_x(w, EX, TT)
-            return 1
-        }
-    }
-    return no(s, 82)
-}
 # An operand as expression e. In memory: loaded into t first
 fn x86_value(s, e, v) {
     w = s[0]
@@ -591,3 +572,15 @@ fn x86_more(s, m) {
     return 0
 }
 fn x86_some(s, m) { w = s[0] if get8(w, XA) == RSP { return no(s, 83) } return st_some(s, get8(w, XA), m) }
+# For whoever looks ahead: the place behind this instruction, or 0. TARGET is where it can go, or -1, and SEEN a place in the data it names, or -1
+fn x86_ahead(s, at) {
+    w = s[0]
+    set8(w, TARGET, -1)
+    set8(w, SEEN, -1)
+    if not x86_read(s, at) { return 0 }
+    e = get8(w, XE)
+    m = get8(w, XK) >> 3
+    if m == 7 or m == 8 { set8(w, TARGET, e + get8(w, XI)) }
+    if get8(w, XZ) and get8(w, XM) < 0xc0 { set8(w, SEEN, e + get8(w, EM)) }
+    return e
+}

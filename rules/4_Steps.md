@@ -48,16 +48,17 @@ w is 8 to 64. Machine: d becomes x mod 2^w and, or, exclusive or, y mod 2^w. If 
 1. The same register, or b = 0: as in 1 above.
 2. b all ones: d holds b (64).
 3. y a number, x a register that holds a sum: let 2^L be the smallest power of two above b. x is read at w bits to s with W = w, and all `a` in s are multiples of 2^L: with c₀ = c mod 2^L, d holds `s − c₀ + (c₀ or b)` as (w, clear) or (64).
-4. Otherwise *up to 2^L − 1*, with 2^L the smallest power of two above both sizes.
+4. y a number: v is a new name, from b to 2^L − 1, with 2^L the smallest power of two above both sizes. d holds v (64).
+5. Otherwise *up to 2^L − 1*, with the same L.
 
 **`xor d = x, y (w)`** State:
 
 1. The same register: d holds 0 (64). b = 0: as in 1 of `and`.
 2. b all ones: `set d = −1 − x, w`.
 3. b = 2^k − 1, x a register that holds a sum: x is read at w bits to s with W = w, and s is within 0 to b: d holds `b − s` (64).
-4. As 4 of `or`.
+4. As 5 of `or`.
 
-In 3 of `or` and of `xor`, if the last condition is not met, the reading stays done, and 4 follows.
+In 3 of `or` and of `xor`, if the last condition is not met, the reading stays done, and what follows is tried.
 
 ## 4.4 Multiplying, dividing, counting
 
@@ -130,7 +131,7 @@ n is 1, 2, 4 or 8 for `load`, `store` and `shared`, and up to 64 for `touch`.
 
 ## 4.7 Flags
 
-**`compare x, y (w)`** Machine: the flags say how x and y are related at w bits, for all conditions. State: x is read at w bits, then y. If both give sums with W = w, the flags hold their comparison. Otherwise nothing.
+**`compare x, y (w)`** Machine: the flags say how x and y are related at w bits, for all conditions. State: x is read at w bits, then y. If a reading gives no sum, and what was read is just a register r, r gets a new name with the range 0 to 2^w − 1 and from now on holds it (w), or (64) if w is 64; that is then what the reading gave. If both give sums with W = w, the flags hold their comparison. Otherwise nothing.
 
 **`result d (w)`**, *plain*, *signed* or *full*. Machine: the flags say whether the lowest w bits of d are 0, and what the highest of them is. That is plain. If signed, they answer the conditions with a sign as a comparison with 0 would. If full, all conditions. (On ARM64 `ands` clears the carry where a comparison with 0 would set it. So it is signed and not full.) State: the flags hold the result in d.
 
