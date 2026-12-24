@@ -402,7 +402,7 @@ fn branch(s) {
 # x := something
 fn let(s, x) {
     d = x[2] wide = (x[1] & 63) == 8
-    if s[K] == 2 { v = s[V] next(s) if x[1] & 128 { if v != 0 { fail(s, "only 0") } if s[M] == 1 { byte(s, 0x66) rr(s, 0xfef, d, d) } else { code(s, 0x4f00e400 | d) } return 0 } return constant(s, d, v) }
+    if s[K] == 2 { v = s[V] next(s) if x[1] & 128 { if v != 0 { fail(s, "only 0") } if s[M] == 1 { byte(s, 0x66) rr(s, 0xfef, d, d) } else { code(s, 0x4f00e400 | d) } return 0 } if s[K] == 3 { return number_first(s, x, v) } return constant(s, d, v) }
     if take(s, "rotate") { y = known(s) k = s[V] next(s) a = y[2]
         if s[M] == 2 { return code(s, (0x13800000 | wide << 31 | wide << 22) | a << 16 | k << 10 | a << 5 | d) }
         move(s, d, a) rr(s, wide << 20 | 0xc1, 1, d) return byte(s, k) }
@@ -433,6 +433,17 @@ fn let(s, x) {
         move(s, d, z[2]) rr(s, 0x100000 | 0xf40 | c, d, y[2])
         return 0 }
     op = s[W] next(s)
+    return apply(s, x, y, op[0] | (len(op) > 1) << 8)
+}
+# x := 20 - y: the number goes to the register of the translator
+fn number_first(s, x, v) {
+    aside = 16 * (s[M] == 2)
+    constant(s, aside, v)
+    y = list(6)
+    y[1] = x[1] y[2] = aside
+    op = s[W]
+    next(s)
+    if s[K] == 2 { fail(s, "two numbers: write their result") }
     return apply(s, x, y, op[0] | (len(op) > 1) << 8)
 }
 # x := y op z. In op: the sign, and 256 if it has two letters.

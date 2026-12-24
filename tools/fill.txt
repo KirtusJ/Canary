@@ -87,6 +87,7 @@ fn answer(s, what) {
     if what == 3 { return put_byte(s, exact_answer(s)) }
     if what == 5 { gap(w, TRY, FLAGS + 64, FLAGS + 192) if provable(s, TRY) { return put_byte(s, 1) } times(w, TRY, LESS) if provable(s, TRY) { return put_byte(s, 2) } return put_byte(s, 0) }
     if what == 6 { load_sum(w, TRY, S1) add(w, TRY, TRY, LESS) return put_byte(s, provable(s, TRY)) }
+    if what == 7 { return choice_answer(s) }
     if what == 8 { clear(w, TRY) small(w, TRY, -1) if get8(w, LONG) >= 0 and not provable(s, TRY) { return put_byte(s, 1) } return put_byte(s, 0) }
     if what == 9 { copy_total(w, TRY, D) add(w, TRY, TRY, LESS) return put_byte(s, provable(s, TRY)) }
     if what == 10 {
@@ -124,3 +125,52 @@ fn say_total(w, t) {
     say_number(w, t)
 }
 fn say_number(w, a) { h = get8(w, a + 8) if h == sar(get8(w, a), 63) { put(decimal(get8(w, a))) } else { put("(", decimal(h), " * 2^64 + ", decimal(get8(w, a) >> 1), " * 2)") } }
+
+# Facts about a chosen value v that hold for both: at most x, at most y, at least x, at least y (4.5)
+fn choice_answer(s) {
+    w = s[0]
+    v = get8(w, LONG) & 255
+    c = get8(w, LONG) >> 8 & 255
+    sure = get8(w, LONG) >> 16
+    pos = get8(w, POS)
+    good = 15
+    for k in 0 .. 2 {
+        save(s)
+        s[5] = 0
+        if sure { if k { learn(s, opposite(c)) } else { learn(s, c) } set8(w, WHY, 0) }
+        for j in 0 .. 4 {
+            # with x or y in place of v
+            one = S4 + k * 128
+            other = S4 + (j & 1) * 128
+            if j < 2 { gap(w, TRY, other, one) } else { gap(w, TRY, one, other) }
+            if good >> j & 1 { if not provable(s, TRY) { good = good ^ 1 << j } }
+        }
+        restore(s)
+        set8(w, POS, pos)
+    }
+    s[5] = 0
+    n = (good & 1) + (good >> 1 & 1) + (good >> 2 & 1) + (good >> 3)
+    put_byte(s, n)
+    name_sum(w, S6, v)
+    for j in 0 .. 4 {
+        if good >> j & 1 == 0 { continue }
+        if j < 2 { gap(w, TRY, S4 + (j & 1) * 128, S6) } else { gap(w, TRY, S6, S4 + (j & 1) * 128) }
+        if keep(w, S7, TRY) { put_sum_bytes(s, S7) } else { s[5] = 0 return put_byte(s, 0) }
+    }
+    return 1
+}
+# Writing sums. The place is POS + s[5]
+fn put_z(s, a) {
+    w = s[0]
+    add(w, FN1, a, a)
+    if negative(w, a) { minus(w, FN1, FN1) add(w, FN1, FN1, LESS) }
+    copy(w, N5, FN1)
+    return put_n(s, N5)
+}
+fn put_sum_bytes(s, r) {
+    w = s[0]
+    n = get8(w, r)
+    put_byte(s, n)
+    put_z(s, r + 16)
+    for i in 0 .. n { put_byte(s, w[r + 8 + i]) put_z(s, r + 32 + i * 16) }
+}

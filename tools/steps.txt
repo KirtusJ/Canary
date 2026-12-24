@@ -367,7 +367,7 @@ fn st_pick(s, d, c, g) {
     if r == 0 { return 0 }
     v = new_name(s, S3, S3 + 16)
     if v < 0 { return 0 }
-    set8(w, LONG, c * 256 + v)
+    set8(w, LONG, (r == 1) * 65536 + c * 256 + v)
     if not chosen(s, c, v, r) { return 0 }
     name_sum(w, S2, v)
     n = get8(w, CHOICES)
