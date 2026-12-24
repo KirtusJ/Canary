@@ -78,7 +78,7 @@ The library against the same task as a plain loop in C, compiled with `-O3 -marc
 | sum of fractions | 4.6 | SHA-256 | 1.03 |
 | **move memory** | **0.92** | **take by index** | **0.87** |
 
-24 of 37 are more than 5 % faster, 7 the same, 6 slower. Most of that is not magic: the library uses vectors and better methods where a plain loop does not, and sums of fractions are added in another order. [All numbers](bench/README.md).
+24 of 37 functions are more than 5 % faster, 7 the same, 6 slower. Most of that is not magic: the library uses vectors and better methods where a plain loop does not, and sums of fractions are added in another order. [All numbers](bench/README.md).
 
 ## Limits
 
