@@ -11,4 +11,6 @@
 | Findings and limitations | [05_Findings.md](05_Findings.md): what became of each claim, and what is open |
 | Final checks and certification | [06_Certification.md](06_Certification.md): what was run at the end, and why this is not a certificate |
 
-All stages were written by the one who built Canary. That is worth something, because the attacks found real holes, and it is not enough. The review that counts is one by somebody else.
+A [second review](second/README.md) looks at the brand, at what is said in public, at ordinary use and at the family.
+
+All stages of the first one were written by the one who built Canary. That is worth something, because the attacks found real holes, and it is not enough. The review that counts is one by somebody else.
