@@ -189,14 +189,21 @@ fn main() {
         }
     }
     println!("{twisted} functions of the standard library with one thing twisted");
-    // A yes-or-no byte in a proof has one canonical form. canary_move's proof byte 105 merely said "the helper declines"
-    // (0); read as 2 it meant the same and the module was accepted, two files for one meaning. Now it is refused.
-    let moved = Module::read(std[0]).unwrap();
-    if moved.names.first().map(String::as_str) == Some("canary_move") && moved.proofs[0].get(105) == Some(&0) {
-        let mut n = moved.clone();
-        n.proofs[0][105] = 2;
-        if n.check().is_ok() { bad += 1; println!("ACCEPTED: canary_move with a non-canonical yes-or-no byte in its proof") }
-    } else { bad += 1; println!("the canonicality test for proofs no longer fits the library") }
+    // The reasons: whatever is accepted is written in the one way the checker itself would record it. Each byte that is 0
+    // becomes 2 and 200 in turn. Another reason that holds as well is fine; another spelling of the same one is not.
+    let (mut spelled, small) = (0, Module::read(std[0]).unwrap());
+    for i in (0..small.proofs.len()).filter(|i| small.proofs[*i].len() < 900) {
+        for j in (0..small.proofs[i].len()).filter(|j| small.proofs[i][*j] == 0) {
+            for v in [2, 200] {
+                let mut p = small.proofs[i].clone();
+                p[j] = v;
+                let Ok(mut c) = Checker::new(machine(1).unwrap(), &small.functions, i, Recorded(Stored(Reader { b: &p, at: 0 }), Writer::default())) else { continue };
+                spelled += 1;
+                if c.run().is_ok() && c.h.0.0.at == p.len() && c.h.1.b != p { bad += 1; println!("ACCEPTED: {} with reasons spelled in another way, byte {j} = {v}", small.names[i]); break }
+            }
+        }
+    }
+    println!("{spelled} times a byte in the reasons of a function that holds was changed");
     // The file: there is one way to write a module, and every other byte is refused.
     let file = twins[2].1.write();
     let close = |mut b: Vec<u8>| { let h = sha256(&b); b.extend(h); b };
