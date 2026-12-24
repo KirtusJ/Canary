@@ -17,6 +17,7 @@ title "the library holds, on both kinds of processor"; for m in x86-64 x86-64-v3
 if [ "$machine" = x86_64 ]; then
   title "single instructions on this processor"; $x/processor $n 1 | tail -1
   if have qemu-aarch64 && have aarch64-linux-gnu-gcc; then title "single ARM64 instructions on qemu"; aarch64-linux-gnu-gcc -O2 -static tests/tools/runner.c -o "$d/runner"; $x/arm $n 1 qemu-aarch64 "$d/runner" | tail -1; fi
+  if have qemu-aarch64 && have aarch64-linux-gnu-gcc; then title "the ARM64 tripwire on qemu"; (echo ".globl canary_enter"; sed -n '/^    stp x29,x30,\[sp,-176\]!/,/^"#);/p' src/native.rs | sed '1i canary_enter:' | sed '$d') > "$d/enter.s"; aarch64-linux-gnu-gcc -O1 -static tests/tools/tripwire.c "$d/enter.s" -o "$d/tripwire"; qemu-aarch64 "$d/tripwire"; fi
   if module capstone && have llvm-mc; then title "the reader for x86-64 against Capstone and LLVM"; python3 tests/tools/readers.py $n 1 | tail -2; fi
 else
   title "single instructions on this processor"; gcc -O2 tests/tools/runner.c -o "$d/runner"; $x/arm $n 1 "$d/runner" | tail -1

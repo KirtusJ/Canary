@@ -179,6 +179,11 @@ pub fn call(l: &Loaded, m: &Module, which: usize, args: &[Value], free: &[u64], 
     if r.kept != 1 { return Err(Fault::Alarm("a register that must be kept was changed, or the stack pointer".into())) }
     let used = stack.bytes().iter().position(|b| *b != 0xa5).map_or(0, |p| (top - 16).saturating_sub(stack.at as usize + p));
     if used > body.stack as usize + 8 { return Err(Fault::Alarm(format!("{used} bytes of stack used, {} promised", body.stack))) }
+    if let Some(Kind::Same(i)) = c.output {
+        // The place of an input among the ordinary registers: fractions do not count.
+        let k = c.inputs[..i as usize].iter().filter(|k| !matches!(k, Kind::Fraction(_))).count();
+        if r.out != whole[k] { return Err(Fault::Alarm("another address came back than was given".into())) }
+    }
     if let Some(Kind::Number(w, s)) = c.output {
         let k = 64 - w;
         names.push(if s { ((r.out << k) as i64 >> k) as i128 } else { (r.out << k >> k) as i128 });
@@ -274,7 +279,14 @@ canary_enter:
     mov x26,x19
     mov x27,x19
     mov x28,x19
+    mov x29,x19
     fmov d8,x19
+    fmov d9,x19
+    fmov d10,x19
+    fmov d11,x19
+    fmov d12,x19
+    fmov d13,x19
+    fmov d14,x19
     fmov d15,x19
     blr x17
     ldr x16,[sp]
@@ -297,11 +309,23 @@ canary_enter:
     ccmp x26,x9,0,eq
     ccmp x27,x9,0,eq
     ccmp x28,x9,0,eq
-    b.ne 2f
+    ccmp x29,x9,0,eq
     fmov x11,d8
-    fmov x12,d15
-    cmp x11,x9
-    ccmp x12,x9,0,eq
+    ccmp x11,x9,0,eq
+    fmov x11,d9
+    ccmp x11,x9,0,eq
+    fmov x11,d10
+    ccmp x11,x9,0,eq
+    fmov x11,d11
+    ccmp x11,x9,0,eq
+    fmov x11,d12
+    ccmp x11,x9,0,eq
+    fmov x11,d13
+    ccmp x11,x9,0,eq
+    fmov x11,d14
+    ccmp x11,x9,0,eq
+    fmov x11,d15
+    ccmp x11,x9,0,eq
     b.ne 2f
     mov x10,1
 2:  str x10,[x16,160]
@@ -384,6 +408,15 @@ mod tests {
         let l = Loaded::new(&m, &|_| None).unwrap();
         let r = call(&l, &m, 0, &[Value::Memory(vec![]), Value::Number(1 << 29)], &[], true);
         assert!(matches!(r, Err(Fault::Contract(_))), "a wrapped length was accepted instead of refused");
+    }
+    // The code is that of one module and the contract that of another, as if the checker had missed it: mov eax, 5; ret.
+    #[test]
+    fn another_address_is_noticed() {
+        if HERE != 1 { return }
+        let make = |output| Module { machine: 1, names: vec!["f".into()], functions: vec![canary::check::Function { contract: Contract { inputs: vec![Kind::Fraction(8), Kind::Memory { element: 1, bytes: Sum::number(1), mode: Mode::Write }], free: 0, output, needs: vec![], gives: vec![] }, body: Some(canary::check::Body { code: vec![0xb8, 5, 0, 0, 0, 0xc3], ..Default::default() }) }], proofs: vec![vec![]] };
+        let l = Loaded::new(&make(None), &|_| None).unwrap();
+        assert!(call(&l, &make(None), 0, &[Value::F64(1.0), Value::Memory(vec![0])], &[], true).is_ok());
+        assert!(matches!(call(&l, &make(Some(Kind::Same(1))), 0, &[Value::F64(1.0), Value::Memory(vec![0])], &[], true), Err(Fault::Alarm(_))));
     }
     fn alloc_vec(name: u32, k: i128) -> Vec<(u32, i128)> { vec![(name, k)] }
 }
