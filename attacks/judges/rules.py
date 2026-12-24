@@ -366,7 +366,7 @@ class State:
         if not f.t and (not b or f.c + n <= lo or f.c >= hi):
             f = f.c
             if f < s.f: refuse('3.4', 'below the stack pointer')
-            if f + n > (0 if write or s.m == 2 else 8): refuse('3.4', 'above the stack of this function')
+            if f + n > 0: refuse('3.4', 'above the stack of this function')
             if (f + (8 if s.m == 1 else 0)) % z: refuse('3.4', f'not at a multiple of {z}')
             return dict(kind='place', name=0, mode='write', below=None), f
         area, o = s.base(a)

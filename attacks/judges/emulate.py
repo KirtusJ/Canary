@@ -6,7 +6,7 @@ import os, random, struct, subprocess, sys
 from unicorn import *; from unicorn.x86_const import *; from unicorn.arm64_const import *; import capstone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import book
 from book import WIDTH
-CODE, STACK, TOP, BACK, DOORS, MEMORY = 0x1000000, 0x7f0000000000, 0x7f0000100000, 0x5550000, 0x6660000, 0x1000000000
+CODE, STACK, TOP, BACK, DOORS, MEMORY = 0x1230000, 0x7f0000000000, 0x7f0000100000, 0x5550000, 0x6660000, 0x1000000000
 M = (1 << 64) - 1
 X = dict(args=['rdi', 'rsi', 'rdx', 'rcx', 'r8', 'r9'], all='rax rbx rcx rdx rsi rdi rbp r8 r9 r10 r11 r12 r13 r14 r15'.split(), kept='rbx rbp r12 r13 r14 r15'.split(), result='rax', sp='rsp', pc='rip', vectors=[f'xmm{i}' for i in range(16)], keptv=[], uc=(UC_ARCH_X86, UC_MODE_64), cs=(capstone.CS_ARCH_X86, capstone.CS_MODE_64), prefix='UC_X86_REG_')
 A = dict(args=[f'x{i}' for i in range(8)], all=[f'x{i}' for i in range(31)], kept=[f'x{i}' for i in range(18, 30)], result='x0', sp='sp', pc='pc', vectors=[f'q{i}' for i in range(32)], keptv=[f'd{i}' for i in range(8, 16)], uc=(UC_ARCH_ARM64, UC_MODE_ARM), cs=(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM), prefix='UC_ARM64_REG_')

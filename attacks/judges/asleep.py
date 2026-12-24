@@ -5,7 +5,7 @@ A refusal is noticed if the checker without it accepts a module that both checke
 said twice. The modules are those of the books and the *.canary in the folder MODULES (from the environment), whole and damaged (both.py), and those in the
 folder BAD: the bad ones of forms.py, and those of liar.py. With SHOWN in the environment only where something has to be shown.
 There the reason is still read, and then believed."""
-import collections, os, random, re, shutil, subprocess, sys
+import os, random, re, shutil, struct, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import book, both, modules
 FILES = ('number', 'state', 'steps', 'walk', 'x86', 'arm')
@@ -30,37 +30,31 @@ def asked(tools):
 def main():
     humboldt, tools, work = sys.argv[1:4]; want = int(sys.argv[4]) if len(sys.argv) > 4 else 6000; part, of = map(int, (sys.argv[5] if len(sys.argv) > 5 else '1/1').split('/'))
     here = os.path.dirname(os.path.abspath(__file__)); lists = os.path.join(here, '..', '..', 'rules'); r = random.Random(7)
-    def build(folder):
-        t = subprocess.run([humboldt, 'make', 'check.txt'], cwd=folder, capture_output=True, text=True); return t.returncode == 0
+    def build(folder): return subprocess.run([humboldt, 'make', 'many.txt'], cwd=folder, capture_output=True, text=True).returncode == 0
     base = os.path.join(work, 'whole'); shutil.copytree(tools, base); build(base) or sys.exit('the checker cannot be made')
     table = os.path.join(work, 'table.bin'); subprocess.run([humboldt, 'run', 'table.txt', os.path.abspath(lists + '/x86-64.txt'), os.path.abspath(lists + '/arm64.txt'), '--output', table], cwd=base, check=True)
-    def ask(folder, name): t = subprocess.run([humboldt, 'run', os.path.join(folder, 'check.hb'), table, name, '--steps', '2000000000'], capture_output=True, text=True); return t.returncode, t.stdout + t.stderr
-    more = os.environ.get('MODULES'); whole = [open(os.path.join(more, f), 'rb').read() for f in sorted(os.listdir(more))] if more else []
+    def ask(folder, ms):
+        """For each module whether it is accepted, or None if the checker does not come to an end"""
+        name = os.path.join(work, f'modules{part}'); open(name, 'wb').write(struct.pack('<I', len(ms)) + b''.join(struct.pack('<I', len(m)) + m for m in ms))
+        o = subprocess.run([humboldt, 'run', os.path.join(folder, 'many.hb'), table, name, '--steps', '4000000000', '--memory', '1000000000'], capture_output=True).stdout
+        if len(o) == len(ms): return [x > 0 for x in o]
+        return [None] if len(ms) == 1 else ask(folder, ms[:len(ms) // 2]) + ask(folder, ms[len(ms) // 2:])
+    folder_of = lambda name: [open(os.path.join(name, f), 'rb').read() for f in sorted(os.listdir(name)) if f.endswith('.canary') and not f.endswith('.good.canary')]
+    whole = folder_of(os.environ['MODULES']) if 'MODULES' in os.environ else []
     if 'ONLY' not in os.environ: whole += [modules.make(m, a, 'good') for m in ('x86-64', 'arm64') for a in book.read(os.path.join(here, '..', m + '.txt'))]
-    groups = collections.defaultdict(list)
+    bad = folder_of(os.environ['BAD']) if 'BAD' in os.environ else []
     for i in range(want):
         try: how, m = both.damage(r, r.choice(whole))
         except (ValueError, IndexError): continue
-        if both.mine(m)[0] is not False: continue
-        name = os.path.join(work, f'{i}.canary'); open(name, 'wb').write(m); status, said = ask(base, name); n = re.search(r'refused: rule (\d+)', said)
-        if status == 1 and n: groups[n.group(1)].append(name)
-        else: print('they do not say the same:', name, said[:200], flush=True)
-    bad = os.environ.get('BAD')
-    for f in sorted(os.listdir(bad)) if bad else []:
-        if f.endswith('.good.canary') or not f.endswith('.canary'): continue
-        name = os.path.join(bad, f); status, said = ask(base, name); n = re.search(r'refused: rule (\d+)', said)
-        if n: groups[n.group(1)].insert(0, name); groups['shown'].append(name)
-    print('modules that are refused, by number:', {k: len(v) for k, v in sorted(groups.items(), key=lambda x: int(x[0]) if x[0] != 'shown' else 0)}, flush=True)
-    everything = [x for v in groups.values() for x in v]; asleep = seen = 0; folder = os.path.join(work, f'one{part}')
+        if both.mine(m)[0] is False: bad.append(m)
+    said = ask(base, bad); print(len(bad), 'modules that my reading refuses,', sum(x is not False for x in said), 'of them accepted by the checker', flush=True); bad = [m for m, x in zip(bad, said) if x is False]
+    asleep = seen = 0; folder = os.path.join(work, f'one{part}')
     for i, (f, at, old, number, line) in enumerate([*asked(tools), *refusals(tools)]):
         if i % of != part - 1 or 'SHOWN' in os.environ and number != 'shown': continue
-        shutil.rmtree(folder, ignore_errors=True); shutil.copytree(base, folder); p = os.path.join(folder, f + '.txt'); t = open(p).read(); open(p, 'w').write(t[:at] + ('{ }' if number != 'shown' else old.replace('show', 'seen')) + t[at + len(old):] + (SEEN if number == 'shown' and f == 'state' else ''))
-        if number == 'shown' and f != 'state': open(os.path.join(folder, 'state.txt'), 'a').write(SEEN)
+        shutil.rmtree(folder, ignore_errors=True); shutil.copytree(base, folder); p = os.path.join(folder, f + '.txt'); t = open(p).read(); open(p, 'w').write(t[:at] + ('{ }' if number != 'shown' else old.replace('show', 'seen')) + t[at + len(old):])
+        if number == 'shown': open(os.path.join(folder, 'state.txt'), 'a').write(SEEN)
         if not build(folder): print(f'{f}.txt:{line} cannot be made without it'); continue
-        names = groups.get(number, []) if number else r.sample(everything, min(400, len(everything))); found = 0
-        for name in names if number == 'shown' else names[:400]:
-            if ask(folder, name)[0] == 0: found = 1; break
-        seen += 1; asleep += not found
-        if not found: print(f'{f}.txt:{line} nobody notices, of {len(names)}: {t.splitlines()[line - 1].strip()[:150]}', flush=True)
+        found = sum(x is True for x in ask(folder, bad)); seen += 1; asleep += not found
+        if not found: print(f'{f}.txt:{line} nobody notices: {t.splitlines()[line - 1].strip()[:150]}', flush=True)
     print(f'{seen} refusals put to sleep, {asleep} without anybody noticing')
 if __name__ == '__main__': main()
