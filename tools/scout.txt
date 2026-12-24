@@ -140,6 +140,7 @@ fn complete(s, f, at) {
     v_set(s, WALK, 0)
     s[6] = 4000
     if not real(s, f) { return 0 }
+    s[6] = 300
     return fewer(s, f)
 }
 fn used_tables(s) {
@@ -1204,6 +1205,7 @@ fn fewer(s, f) {
         step = step >> 1
     }
     set8(w, WHY, 0)
+    s[6] = 4000
     return real(s, f)
 }
 # The guesses from j on, how >> 2 of them: how & 3 is 2 to put them out for now, 1 to bring those back, 0 to forget them
