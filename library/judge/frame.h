@@ -16,7 +16,12 @@ static inline u64 any(void) { u64 x = seed_ += 0x9e3779b97f4a7c15ull; x = (x ^ x
 static inline u64 below(u64 n) { return n ? any() % n : 0; }
 static const char *now_ = "";
 static u64 round_, started_;
-static void wrong(const char *what) { printf("WRONG: %s: %s (seed %llu, round %llu)\n", now_, what, (unsigned long long)started_, (unsigned long long)round_); fflush(stdout); _exit(1); }
+static const u8 *about_; static size_t about_n;      /* what it was about, if a test says so */
+static void wrong(const char *what) {
+    printf("WRONG: %s: %s (seed %llu, round %llu)\n", now_, what, (unsigned long long)started_, (unsigned long long)round_);
+    if (about_) { for (size_t i = 0; i < about_n && i < 2000; i++) if (about_[i] >= 32 && about_[i] < 127) putchar(about_[i]); else printf("<%02x>", about_[i]); putchar('\n'); }
+    fflush(stdout); _exit(1);
+}
 #define CHECK(x) do { if (!(x)) wrong(#x); } while (0)
 static void fault(int s) { (void)s; wrong("a signal: memory outside of the contract, or written though it may only be read"); }
 
@@ -97,7 +102,7 @@ static int judge(const struct test *t, size_t n, int argc, char **argv) {
         now_ = t[k].name;
         u64 r = rounds / (u64)(t[k].times ? t[k].times : 1) + 1;
         seed_ = started_ * 1000003 + k * 7919;
-        for (round_ = 0; round_ < r; round_++) { t[k].one(); around(); }
+        for (round_ = 0; round_ < r; round_++) { about_ = 0; t[k].one(); around(); }
         done++;
     }
     printf("%d tests, %llu rounds each at most: all right\n", done, (unsigned long long)rounds);

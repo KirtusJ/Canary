@@ -1,0 +1,431 @@
+# Text: UTF-8, hexadecimal digits, base64, numbers. JSON stands in json.txt.
+
+# How many bytes from the start are valid UTF-8: n if all are. After RFC 3629: no overlong forms, no surrogates, nothing above 10ffff.
+fn canary_utf8(a: read u8[n], n) -> size gives result <= n
+    i = 0
+  link next
+    if i >= n -> all
+    c = a[i]
+    if c >= 0x80 -> more
+    # Bytes below 128 stand for themselves. After one there are often others.
+    left = n - i
+    if left < 33 -> one
+    v: u8x16 = a[i + 1]
+    if any v -> here
+    i += 16
+    v = a[i + 1]
+    if any v -> here
+    i += 17
+    -> next
+  link here
+    # Up to the first other byte. The comparison never says all, but only the processor knows.
+    j = first v
+    if j > 15 -> all
+    i += j
+  link one
+    i += 1
+    -> next
+  link more
+    if c < 0xc2 -> stop
+    if c > 0xf4 -> stop
+    left = n - i
+    if left < 2 -> stop
+    d = a[i + 1]
+    if c >= 0xe0 -> three
+    d = d & 0xc0
+    if d != 0x80 -> stop
+    i += 2
+    -> next
+  link three
+    # What the second byte can be depends on the first.
+    low = 0x80
+    low = 0xa0 if c == 0xe0 else low
+    low = 0x90 if c == 0xf0 else low
+    if d < low -> stop
+    high = 0xbf
+    high = 0x9f if c == 0xed else high
+    high = 0x8f if c == 0xf4 else high
+    if d > high -> stop
+    if left < 3 -> stop
+    d = a[i + 2]
+    d = d & 0xc0
+    if d != 0x80 -> stop
+    if c >= 0xf0 -> four
+    i += 3
+    -> next
+  link four
+    if left < 4 -> stop
+    d = a[i + 3]
+    d = d & 0xc0
+    if d != 0x80 -> stop
+    i += 4
+    -> next
+  link stop
+    return i
+  link all
+    return n
+
+# Two digits for each byte, the first in the lower half
+table hexes: u16 =
+  0x3030 0x3130 0x3230 0x3330 0x3430 0x3530 0x3630 0x3730 0x3830 0x3930 0x6130 0x6230 0x6330 0x6430 0x6530 0x6630
+  0x3031 0x3131 0x3231 0x3331 0x3431 0x3531 0x3631 0x3731 0x3831 0x3931 0x6131 0x6231 0x6331 0x6431 0x6531 0x6631
+  0x3032 0x3132 0x3232 0x3332 0x3432 0x3532 0x3632 0x3732 0x3832 0x3932 0x6132 0x6232 0x6332 0x6432 0x6532 0x6632
+  0x3033 0x3133 0x3233 0x3333 0x3433 0x3533 0x3633 0x3733 0x3833 0x3933 0x6133 0x6233 0x6333 0x6433 0x6533 0x6633
+  0x3034 0x3134 0x3234 0x3334 0x3434 0x3534 0x3634 0x3734 0x3834 0x3934 0x6134 0x6234 0x6334 0x6434 0x6534 0x6634
+  0x3035 0x3135 0x3235 0x3335 0x3435 0x3535 0x3635 0x3735 0x3835 0x3935 0x6135 0x6235 0x6335 0x6435 0x6535 0x6635
+  0x3036 0x3136 0x3236 0x3336 0x3436 0x3536 0x3636 0x3736 0x3836 0x3936 0x6136 0x6236 0x6336 0x6436 0x6536 0x6636
+  0x3037 0x3137 0x3237 0x3337 0x3437 0x3537 0x3637 0x3737 0x3837 0x3937 0x6137 0x6237 0x6337 0x6437 0x6537 0x6637
+  0x3038 0x3138 0x3238 0x3338 0x3438 0x3538 0x3638 0x3738 0x3838 0x3938 0x6138 0x6238 0x6338 0x6438 0x6538 0x6638
+  0x3039 0x3139 0x3239 0x3339 0x3439 0x3539 0x3639 0x3739 0x3839 0x3939 0x6139 0x6239 0x6339 0x6439 0x6539 0x6639
+  0x3061 0x3161 0x3261 0x3361 0x3461 0x3561 0x3661 0x3761 0x3861 0x3961 0x6161 0x6261 0x6361 0x6461 0x6561 0x6661
+  0x3062 0x3162 0x3262 0x3362 0x3462 0x3562 0x3662 0x3762 0x3862 0x3962 0x6162 0x6262 0x6362 0x6462 0x6562 0x6662
+  0x3063 0x3163 0x3263 0x3363 0x3463 0x3563 0x3663 0x3763 0x3863 0x3963 0x6163 0x6263 0x6363 0x6463 0x6563 0x6663
+  0x3064 0x3164 0x3264 0x3364 0x3464 0x3564 0x3664 0x3764 0x3864 0x3964 0x6164 0x6264 0x6364 0x6464 0x6564 0x6664
+  0x3065 0x3165 0x3265 0x3365 0x3465 0x3565 0x3665 0x3765 0x3865 0x3965 0x6165 0x6265 0x6365 0x6465 0x6565 0x6665
+  0x3066 0x3166 0x3266 0x3366 0x3466 0x3566 0x3666 0x3766 0x3866 0x3966 0x6166 0x6266 0x6366 0x6466 0x6566 0x6666
+
+# Writes each byte as two hexadecimal digits, small letters. The bytes choose places in a table: not for secrets.
+fn canary_hex_write(a: read u8[n], n, out: write u8[2*n])
+    t = hexes
+    i = 0
+    o: u16[] = out + 0
+  link more
+    if i >= n -> done
+    x = a[i]
+    y = t[x]
+    o[i] = y
+    i += 1
+    -> more
+  link done
+    return
+
+# The value of a digit, or 255
+table digits: u8 =
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 0 1 2 3 4 5 6 7 8 9 255 255 255 255 255 255
+  255 10 11 12 13 14 15 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  255 10 11 12 13 14 15 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+
+# Reads two hexadecimal digits for each of n bytes, large or small letters. 1 if all were digits, else 0; then out holds anything.
+# No branch depends on the digits, but they choose places in a table: not for secrets.
+fn canary_hex_read(a: read u8[2*n], n, out: write u8[n]) -> i32 gives result >= 0, result <= 1
+    t = digits
+    i = 0
+    j = 0
+    bad = 0
+  link more
+    if i >= n -> done
+    x = a[j]
+    y = a[j + 1]
+    x = t[x]
+    y = t[y]
+    bad = bad | x
+    bad = bad | y
+    x = x << 4
+    x = x | y
+    out[i] = x
+    i += 1
+    j += 2
+    -> more
+  link done
+    # Values are below 16.
+    r: i32 = 1 if bad < 16 else 0
+    return r
+
+table letters: u8 =
+  65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80
+  81 82 83 84 85 86 87 88 89 90 97 98 99 100 101 102
+  103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118
+  119 120 121 122 48 49 50 51 52 53 54 55 56 57 43 47
+
+# Base64 with = at the end (RFC 4648). Gives the length: 4 for each 3 begun.
+fn canary_base64_write(a: read u8[n], n, out: write u8[m], m) -> size needs 3*m >= 4*n + 8 gives result <= m
+    t = letters
+    i = 0
+    k = 0
+  link three
+    left = n - i
+    if left < 3 -> end
+    left = m - k
+    if left < 4 -> full
+    x = a[i]
+    y = a[i + 1]
+    z = a[i + 2]
+    x = x << 16
+    y = y << 8
+    x = x | y
+    x = x | z
+    y = x >> 18
+    y = t[y]
+    out[k] = y
+    y = x >> 12
+    y = y & 63
+    y = t[y]
+    out[k + 1] = y
+    y = x >> 6
+    y = y & 63
+    y = t[y]
+    out[k + 2] = y
+    x = x & 63
+    x = t[x]
+    out[k + 3] = x
+    i += 3
+    k += 4
+    -> three
+  link end
+    if left == 0 -> full
+    # One or two bytes are left.
+    r = m - k
+    if r < 4 -> full
+    x = a[i]
+    y = x >> 2
+    y = t[y]
+    out[k] = y
+    x = x << 4
+    if left == 1 -> single
+    y = a[i + 1]
+    z = y >> 4
+    x = x | z
+    x = x & 63
+    x = t[x]
+    out[k + 1] = x
+    y = y << 2
+    y = y & 63
+    y = t[y]
+    out[k + 2] = y
+    -> close
+  link single
+    x = x & 63
+    x = t[x]
+    out[k + 1] = x
+    out[k + 2] = 61
+  link close
+    out[k + 3] = 61
+    k += 4
+  link full
+    return k
+
+# The value of a letter, or 255
+table values: u8 =
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  255 255 255 255 255 255 255 255 255 255 255 62 255 255 255 63 52 53 54 55 56 57 58 59 60 61 255 255 255 255 255 255
+  255 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 255 255 255 255 255
+  255 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 255 255 255 255 255
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255
+
+# Reads base64. Gives the length, or -1 if this is not base64 in the one way that canary_base64_write has. Then out holds anything.
+fn canary_base64_read(a: read u8[n], n, out: write u8[m], m) -> i64 needs 4*m >= 3*n gives result <= m, result >= -1
+    t = values
+    k = 0
+    if n == 0 -> done
+    i = n & 3
+    if i != 0 -> bad
+    i = 0
+  link four
+    left = n - i
+    if left <= 4 -> end
+    left = m - k
+    if left < 3 -> bad
+    p = a[i]
+    q = a[i + 1]
+    r = a[i + 2]
+    s = a[i + 3]
+    p = t[p]
+    q = t[q]
+    r = t[r]
+    s = t[s]
+    x = p | q
+    x = x | r
+    x = x | s
+    if x > 63 -> bad
+    # Six bits of each
+    p = p << 2
+    x = q >> 4
+    p = p | x
+    out[k] = p
+    q = q << 4
+    x = r >> 2
+    q = q | x
+    out[k + 1] = q
+    r = r << 6
+    r = r | s
+    out[k + 2] = r
+    i += 4
+    k += 3
+    -> four
+  link end
+    if left != 4 -> bad
+    left = m - k
+    if left < 1 -> bad
+    p = a[i]
+    q = a[i + 1]
+    r = a[i + 2]
+    s = a[i + 3]
+    p = t[p]
+    q = t[q]
+    x = p | q
+    if x > 63 -> bad
+    p = p << 2
+    x = q >> 4
+    p = p | x
+    out[k] = p
+    if s == 61 -> closed
+    # Three whole bytes
+    r = t[r]
+    s = t[s]
+    x = r | s
+    if x > 63 -> bad
+    if left < 3 -> bad
+    q = q << 4
+    x = r >> 2
+    q = q | x
+    out[k + 1] = q
+    r = r << 6
+    r = r | s
+    out[k + 2] = r
+    k += 3
+    -> done
+  link closed
+    if r != 61 -> two
+    # One byte. The bits that are left over have to be 0, or the same bytes could be written in two ways.
+    q = q & 15
+    if q != 0 -> bad
+    k += 1
+    -> done
+  link two
+    r = t[r]
+    if r > 63 -> bad
+    x = r & 3
+    if x != 0 -> bad
+    if left < 2 -> bad
+    q = q << 4
+    x = r >> 2
+    q = q | x
+    out[k + 1] = q
+    k += 2
+  link done
+    return k
+  link bad
+    return -1
+
+# Reads digits from the start. Gives how many bytes were read, 0 if there is no number or it does not fit in 64 bits. Then out stays as it was.
+fn canary_number_read(a: read u8[n], n, out: write u64[1]) -> size gives result <= n
+    v = 0
+    i = 0
+    # 2^64 - 1 = 10 * most + 5
+    most = 1844674407370955161
+  link more
+    if i >= n -> end
+    d = a[i]
+    d -= 48
+    if d > 9 -> end
+    if v < most -> add
+    if v > most -> none
+    if d > 5 -> none
+  link add
+    v = v * 10
+    v += d
+    i += 1
+    -> more
+  link end
+    if i == 0 -> none
+    out[0] = v
+    return i
+  link none
+    return 0
+
+# Eight digits as bytes, the first in the lowest. x has to be below 100000000.
+fn eight(x) -> u64
+    # Twice four digits, then four times two, then eight times one. Dividing by 100 and by 10 is multiplying and shifting.
+    k = 109951163
+    q = x * k
+    q = q >> 40
+    r = q * 10000
+    r = x - r
+    r = r << 32
+    x = q | r
+    q = x * 10486
+    q = q >> 20
+    q = q & 0x7f0000007f
+    r = q * 100
+    r = x - r
+    r = r << 16
+    x = q | r
+    q = x * 103
+    q = q >> 10
+    q = q & 0x000f000f000f000f
+    r = q * 10
+    r = x - r
+    r = r << 8
+    x = q | r
+    return x
+
+# Writes v in digits. Gives how many. The bytes behind them in out become 0.
+fn canary_number_write(v: u64, keep out: write u8[20]) -> size gives result >= 1, result <= 20
+    own: local u64[6]
+    keep room = own
+    drop own
+    ten = 100000000
+    keep w = v % ten
+    v = v / ten
+    keep h = v % ten
+    v = v / ten
+    x = eight(v)
+    room[0] = x
+    x = eight(h)
+    room[1] = x
+    z = eight(w)
+    # Which of the 24 digits is the first that is not 0?
+    x = room[0]
+    y = room[1]
+    if x != 0 -> high
+    if y != 0 -> middle
+    i = first z
+    i = i >> 3
+    i = i if z != 0 else 7
+    i += 16
+    -> known
+  link middle
+    i = first y
+    i = i >> 3
+    i += 8
+    -> known
+  link high
+    i = first x
+    i = i >> 3
+  link known
+    s = 0x3030303030303030
+    x += s
+    y += s
+    z += s
+    drop s
+    room[0] = x
+    room[1] = y
+    room[2] = z
+    # What is copied below reaches behind the digits.
+    room[3] = 0
+    room[4] = 0
+    room[5] = 0
+    # At most 20 digits are not 0. These two comparisons change nothing.
+    i = i if i <= 23 else 23
+    i = i if i >= 4 else 4
+    f: u64[] = room + i
+    x = f[0]
+    y = f[1]
+    f = room + i
+    g: u32[] = f + 16
+    z = g[0]
+    f = out
+    f[0] = x
+    f[1] = y
+    g = out + 16
+    g[0] = z
+    k = 24 - i
+    return k

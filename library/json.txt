@@ -1,0 +1,295 @@
+# JSON (RFC 8259) as a flat list
+
+# From behind the opening mark of a text to its closing mark. Gives the place of that mark, or -(place + 1) of the first mistake;
+# the end of a is one, too. Mistakes are below 0, as numbers of 64 bits with a sign.
+fn text_end(a: read u8[n], n, i) -> u64 needs i <= n
+  link next
+    if i >= n -> bad
+    c = a[i]
+    if c == 34 -> end
+    if c < 32 -> bad
+    if c == 92 -> escaped
+    i += 1
+    -> next
+  link escaped
+    left = n - i
+    if left < 2 -> short
+    c = a[i + 1]
+    if c == 117 -> code
+    # " \ / b f n r t
+    if c == 34 -> two
+    if c == 92 -> two
+    if c == 47 -> two
+    if c == 98 -> two
+    if c == 102 -> two
+    if c == 110 -> two
+    if c == 114 -> two
+    if c == 116 -> two
+  link short
+    i += 1
+    -> bad
+  link two
+    i += 2
+    -> next
+  link code
+    # u and four hexadecimal digits
+    i += 2
+    four = 4
+  link digit
+    if i >= n -> bad
+    c = a[i]
+    d = c - 48
+    if d <= 9 -> good
+    d = c | 32
+    d -= 97
+    if d > 5 -> bad
+  link good
+    i += 1
+    four -= 1
+    if four != 0 -> digit
+    -> next
+  link bad
+    # -(i + 1)
+    i = i ^ 0xffffffffffffffff
+    return i
+  link end
+    return i
+
+# Behind the digits that begin at i
+fn digits_end(a: read u8[n], n, i) -> size needs i <= n gives result <= n, result >= i
+    j = i
+  link next
+    if j >= n -> end
+    c = a[j]
+    c -= 48
+    if c > 9 -> end
+    j += 1
+    -> next
+  link end
+    return j
+
+# From the beginning of a number, a digit or -, to behind it. Gives that place, or -(place + 1) of the first mistake, as above.
+fn number_end(keep a: read u8[n], keep n, i) -> u64 needs i < n
+    keep at = i
+    c = a[at]
+    if c != 45 -> whole
+    at += 1
+    if at >= n -> bad
+    c = a[at]
+  link whole
+    if c != 48 -> many
+    at += 1
+    -> point
+  link many
+    e = digits_end(a, n, at)
+    if e == at -> bad
+    at = e
+  link point
+    if at >= n -> end
+    c = a[at]
+    if c != 46 -> power
+    at += 1
+    e = digits_end(a, n, at)
+    if e == at -> bad
+    at = e
+    if at >= n -> end
+    c = a[at]
+  link power
+    c = c | 32
+    if c != 101 -> end
+    at += 1
+    if at >= n -> bad
+    c = a[at]
+    if c == 43 -> sign
+    if c != 45 -> least
+  link sign
+    at += 1
+  link least
+    e = digits_end(a, n, at)
+    if e == at -> bad
+    at = e
+  link end
+    return at
+  link bad
+    at = at ^ 0xffffffffffffffff
+    return at
+
+# Reads JSON into a flat list. Each entry has four numbers: kind, from, to, and the entry after everything inside of it.
+# Kinds: 1 object, 2 list, 3 text, 4 number, 5 true, 6 false, 7 null. In an object names and values alternate.
+# Texts stand there without their marks and as they are written, with every \. Gives the number of entries, or -(place + 1) of the first
+# mistake, or -(n + 2) if there is no room. It goes as deep as there is room, for what is open is kept in the list itself.
+fn canary_json(keep a: read u8[n], keep n, keep t: write u32[4*room], keep room) -> i64 needs n <= 4294967294 gives result <= room
+    own: local u64[3]
+    # own[0]: the innermost open entry, or none = 2^32 - 1. Its fourth number is the one around it.
+    # own[1]: what can come. 0 a value, 1 a value or the end, 2 a name or the end, 3 a name, 4 a colon, 5 a comma or the end, 6 nothing
+    # own[2]: how many entries there are
+    keep o = own
+    drop own
+    o[0] = 0xffffffff
+    o[1] = 0
+    o[2] = 0
+    keep i = 0
+  link next
+    if i >= n -> last
+    c = a[i]
+    if c > 32 -> sign
+    if c == 32 -> blank
+    if c == 10 -> blank
+    if c == 13 -> blank
+    if c == 9 -> blank
+    -> sign
+  link blank
+    i += 1
+    -> next
+  link sign
+    w = o[1]
+    if w == 6 -> bad
+    if w == 4 -> colon
+    if c == 125 -> close
+    if c == 93 -> close
+    if w == 5 -> comma
+    k = o[2]
+    if k >= room -> full
+    if c == 34 -> text
+    if w >= 2 -> bad
+    if c == 123 -> open
+    if c == 91 -> open
+    if c == 45 -> number
+    if c < 48 -> bad
+    if c <= 57 -> number
+    # true, null, false
+    d = n - i
+    if d < 4 -> bad
+    e = i + 4
+    q: u32[] = a + i
+    x = q[0]
+    d = 5
+    if x == 0x65757274 -> plain
+    d = 7
+    if x == 0x6c6c756e -> plain
+    if e >= n -> bad
+    if c != 102 -> bad
+    q = q + 1
+    x = q[0]
+    drop q
+    if x != 0x65736c61 -> bad
+    d = 6
+    e += 1
+    -> plain
+  link number
+    e = number_end(a, n, i)
+    # A mistake is below 0, so it is above every place here.
+    if e > n -> error
+    if e <= i -> error
+    d = 4
+    k = o[2]
+    if k >= room -> full
+  link plain
+    # An entry of kind d from i to e
+    x = k << 2
+    k += 1
+    t[x] = d
+    t[x + 1] = i
+    t[x + 2] = e
+    t[x + 3] = k
+    o[2] = k
+    -> value
+  link text
+    i += 1
+    e = text_end(a, n, i)
+    if e >= n -> error
+    if e < i -> error
+    k = o[2]
+    if k >= room -> full
+    d = k << 2
+    k += 1
+    t[d] = 3
+    t[d + 1] = i
+    t[d + 2] = e
+    t[d + 3] = k
+    o[2] = k
+    e += 1
+    # A name, if one was asked for. Then comes the colon.
+    w = o[1]
+    if w < 2 -> value
+    o[1] = 4
+    i = e
+    -> next
+  link open
+    e = k << 2
+    x = o[0]
+    d = 1 if c == 123 else 2
+    t[e] = d
+    t[e + 1] = i
+    t[e + 2] = 0
+    t[e + 3] = x
+    o[0] = k
+    # 2 a name or the end, 1 a value or the end
+    d = 3 - d
+    o[1] = d
+    k += 1
+    o[2] = k
+    i += 1
+    -> next
+  link colon
+    if c != 58 -> bad
+    o[1] = 0
+    i += 1
+    -> next
+  link comma
+    if c != 44 -> bad
+    x = o[0]
+    if x >= room -> bad
+    x = x << 2
+    d = t[x]
+    d = 3 if d == 1 else 0
+    o[1] = d
+    i += 1
+    -> next
+  link close
+    x = o[0]
+    if x >= room -> bad
+    # An object ends with } after a name or a value, a list with ]
+    d = 1 if c == 125 else 2
+    x = x << 2
+    e = t[x]
+    if e != d -> bad
+    if w == 5 -> closed
+    d = 3 - d
+    if w != d -> bad
+  link closed
+    e = i + 1
+    d = t[x + 3]
+    k = o[2]
+    t[x + 2] = e
+    t[x + 3] = k
+    o[0] = d
+  link value
+    # A value is over, and e is the place behind it: that was all, or a comma or an end comes.
+    x = o[0]
+    w = 6 if x == 0xffffffff else 5
+    o[1] = w
+    # It lies behind the beginning. This comparison is only there for the checker.
+    if e <= i -> never
+    i = e
+    -> next
+  link last
+    w = o[1]
+    if w != 6 -> bad
+    k = o[2]
+    if k > room -> bad
+    return k
+  link bad
+    r: i64 = i
+    r = -1 - r
+    return r
+  link error
+    r: i64 = e
+    if r >= 0 -> never
+    return r
+  link never
+    return -1
+  link full
+    r: i64 = n
+    r = -2 - r
+    return r

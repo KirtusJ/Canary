@@ -1,0 +1,335 @@
+# A graph in columns. A node has a place and a size in three dimensions, place[6*i …]: x y z, width height depth,
+# and a time in which it is there, life[2*i …]: from, and up to but not including. Links go from one node to another.
+
+# The nodes that are there at time t, in order. Gives how many. No branch depends on the times.
+fn canary_alive(life: read i64[2*n], n, t: i64, out: write u32[n]) -> size gives result <= n
+    i = 0
+    k = 0
+  link more
+    if i >= n -> done
+    # k never stands behind i.
+    if k > i -> done
+    j = i << 1
+    x: i64 = life[j]
+    y: i64 = life[j + 1]
+    out[k] = i
+    z = 1 if x <= t else 0
+    z = z if t < y else 0
+    k += z
+    i += 1
+    -> more
+  link done
+    k = k if k <= n else n
+    return k
+
+# The nodes that are there at time t and touch a box, which is given like a node. Gives how many.
+fn canary_within(place: read f32[6*n], life: read i64[2*n], n, box: read f32[6], t: i64, out: write u32[n]) -> size gives result <= n
+    # The box from its low to its high corner
+    x: f32 = box[0]
+    y: f32 = box[1]
+    z: f32 = box[2]
+    x2: f32 = box[3]
+    x2 = x + x2
+    y2: f32 = box[4]
+    y2 = y + y2
+    z2: f32 = box[5]
+    z2 = z + z2
+    drop box
+    i = 0
+    k = 0
+  link more
+    if i >= n -> done
+    j = i << 1
+    at: i64 = life[j]
+    if t < at -> next
+    at = life[j + 1]
+    if t >= at -> next
+    j = i << 1
+    e = i << 2
+    j += e
+    low: f32 = place[j]
+    size_: f32 = place[j + 3]
+    # Written so that what is no number touches nothing
+    if low < x2 -> a1
+    -> next
+  link a1
+    low = low + size_
+    if x < low -> a2
+    -> next
+  link a2
+    low = place[j + 1]
+    size_ = place[j + 4]
+    if low < y2 -> a3
+    -> next
+  link a3
+    low = low + size_
+    if y < low -> a4
+    -> next
+  link a4
+    low = place[j + 2]
+    size_ = place[j + 5]
+    if low < z2 -> a5
+    -> next
+  link a5
+    low = low + size_
+    if z < low -> a6
+    -> next
+  link a6
+    if k > i -> done
+    out[k] = i
+    k += 1
+  link next
+    i += 1
+    -> more
+  link done
+    k = k if k <= n else n
+    return k
+
+# Groups links by where they start: those of node i are to[first[i]] up to first[i + 1]. 1 if all nodes exist, else 0.
+fn canary_links(from: read u32[m], target: read u32[m], m, first: write u32[n + 1], n, to: write u32[m]) -> i32 needs m <= 4294967295, n <= 4294967294 gives result >= 0, result <= 1
+    i = 0
+  link clear
+    first[i] = 0
+    i += 1
+    if i <= n -> clear
+    # How many start at each node
+    j = 0
+  link count
+    if j >= m -> counted
+    i = from[j]
+    if i >= n -> no
+    x = target[j]
+    if x >= n -> no
+    x = first[i]
+    x += 1
+    first[i] = x
+    j += 1
+    -> count
+  link counted
+    # Where the links of the node behind each begin
+    i = 0
+    s = 0
+  link sum
+    x = first[i]
+    s += x
+    first[i] = s
+    i += 1
+    if i <= n -> sum
+    # From the last to the first, so that they keep their order
+    j = m
+  link put
+    if j == 0 -> yes
+    j -= 1
+    i = from[j]
+    # These two are never so. Only a comparison can show that.
+    if i >= n -> no
+    x = first[i]
+    x -= 1
+    if x >= m -> no
+    first[i] = x
+    s = target[j]
+    to[x] = s
+    -> put
+  link yes
+    return 1
+  link no
+    return 0
+
+# How many links go to each node, as far as those exist
+fn arriving(layer: write u32[n], n, to: read u32[m], m)
+    i = 0
+  link clear
+    if i >= n -> cleared
+    layer[i] = 0
+    i += 1
+    -> clear
+  link cleared
+    j = 0
+  link count
+    if j >= m -> done
+    v = to[j]
+    j += 1
+    if v >= n -> count
+    x = layer[v]
+    x += 1
+    layer[v] = x
+    -> count
+  link done
+    return
+
+# The nodes with a layer of 0, in order. Gives how many.
+fn zeros(layer: read u32[n], n, order: write u32[n]) -> size gives result <= n
+    i = 0
+    k = 0
+  link more
+    if i >= n -> done
+    if k > i -> done
+    x = layer[i]
+    order[k] = i
+    y = k + 1
+    k = y if x == 0 else k
+    i += 1
+    -> more
+  link done
+    k = k if k <= n else n
+    return k
+
+# The nodes that are not among the first tail of the order never came. They still have a count; it becomes 2^32 - 1. Gives tail.
+fn never_reached(layer: write u32[n], n, order: read u32[n], tail) -> size needs tail <= n gives result <= n
+    i = 0
+  link mark
+    if i >= n -> marked
+    x = layer[i]
+    x = x | 0x80000000
+    layer[i] = x
+    i += 1
+    -> mark
+  link marked
+    i = 0
+  link clear
+    if i >= tail -> cleared
+    v = order[i]
+    i += 1
+    if v >= n -> clear
+    x = layer[v]
+    x = x & 0x7fffffff
+    layer[v] = x
+    -> clear
+  link cleared
+    i = 0
+  link last
+    if i >= n -> done
+    x = layer[i]
+    x = x if x < 0x80000000 else 0xffffffff
+    layer[i] = x
+    i += 1
+    -> last
+  link done
+    return tail
+
+# An order in which every node comes after all that lead to it, and its layer: the longest way to it. Gives how many nodes have one.
+# If that is fewer than n, the others are in a circle or behind one, and their layer is 2^32 - 1.
+fn canary_layers(keep first: read u32[n + 1], keep n, keep to: read u32[m], keep m, keep layer: write u32[n], keep order: write u32[n]) -> size needs n <= 2147483647 gives result <= n
+    arriving(layer, n, to, m)
+    tail = zeros(layer, n, order)
+    head = 0
+  link node
+    if head >= tail -> walked
+    if tail > n -> walked
+    v = order[head]
+    head += 1
+    if v >= n -> node
+    j = first[v]
+    end = first[v + 1]
+    end = end if end <= m else m
+    d = layer[v]
+    d += 1
+    drop v
+  link arrow
+    if j >= end -> node
+    w = to[j]
+    j += 1
+    if w >= n -> arrow
+    x: u32 = layer[w]
+    x -= 1
+    layer[w] = x
+    if x != 0 -> arrow
+    if tail >= n -> arrow
+    # The last link to w: nothing longer comes any more.
+    layer[w] = d
+    order[tail] = w
+    tail += 1
+    -> arrow
+  link walked
+    if tail >= n -> all
+    tail = never_reached(layer, n, order, tail)
+    return tail
+  link all
+    return n
+
+# How far every node is from those whose distance is 0 at the start; all others begin with anything else. Gives how many are reached.
+# The others get 2^32 - 1.
+fn canary_reach(first: read u32[n + 1], n, to: read u32[m], m, distance: write u32[n], queue: write u32[n]) -> size needs n <= 4294967294 gives result <= n
+    i = 0
+    tail = 0
+  link begin
+    if i >= n -> begun
+    if tail > i -> begun
+    x = distance[i]
+    queue[tail] = i
+    y = tail + 1
+    tail = y if x == 0 else tail
+    x = 0 if x == 0 else 0xffffffff
+    distance[i] = x
+    i += 1
+    -> begin
+  link begun
+    drop i, x, y
+    head = 0
+  link node
+    if head >= tail -> done
+    if tail > n -> done
+    v = queue[head]
+    head += 1
+    if v >= n -> node
+    j = first[v]
+    end = first[v + 1]
+    end = end if end <= m else m
+    v = distance[v]
+    v += 1
+  link arrow
+    if j >= end -> node
+    w = to[j]
+    j += 1
+    if w >= n -> arrow
+    x = distance[w]
+    if x != 0xffffffff -> arrow
+    if tail >= n -> arrow
+    distance[w] = v
+    queue[tail] = w
+    tail += 1
+    -> arrow
+  link done
+    tail = tail if tail <= n else n
+    return tail
+
+# Gives each node a place by its layer: side by side in x, layers in y, groups in z. count is for working.
+fn canary_place(layer: read u32[n], group: read u32[n], n, count: write u32[n], place: write f32[6*n])
+    i = 0
+  link clear
+    if i >= n -> cleared
+    count[i] = 0
+    i += 1
+    -> clear
+  link cleared
+    i = 0
+    one: f32 = 1
+  link more
+    if i >= n -> done
+    l: u32 = layer[i]
+    k: u32 = 0
+    if l >= n -> alone
+    k = count[l]
+    x: u32 = k + 1
+    count[l] = x
+  link alone
+    j = i << 1
+    e = i << 2
+    j += e
+    p: f32 = k
+    p = p * 1.5
+    place[j] = p
+    p = l
+    p = p + p
+    place[j + 1] = p
+    l = group[i]
+    p = l
+    p = p + p
+    place[j + 2] = p
+    place[j + 3] = one
+    place[j + 4] = one
+    place[j + 5] = one
+    i += 1
+    -> more
+  link done
+    return

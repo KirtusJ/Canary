@@ -1,0 +1,224 @@
+# Sorting
+
+# Up to about 48 numbers: each goes to its place among those before it.
+fn few_u32(a: write u32[n], n)
+    i = 1
+  link next
+    if i >= n -> done
+    x: u32 = a[i]
+    j = i
+  link down
+    if j == 0 -> put
+    y: u32 = a[j - 1]
+    if y <= x -> put
+    a[j] = y
+    j -= 1
+    -> down
+  link put
+    a[j] = x
+    i += 1
+    -> next
+  link done
+    return
+
+# Puts the numbers of a into b, sorted by their byte k, 0 the lowest. Equal ones keep their order.
+fn pass_u32(a: read u32[n], b: write u32[n], n, k) needs n <= 4294967295, k <= 3
+    # Byte k of each number, the numbers being next to each other
+    q: u8[] = a + k
+    at: local u32[256]
+    # How often each byte occurs
+    i = 0
+    z: u8x16 = 0
+  link clear
+    at[i] = z
+    i += 4
+    if i < 256 -> clear
+    i = 0
+  link count
+    if i >= n -> counted
+    x = i << 2
+    x = q[x]
+    c = at[x]
+    c += 1
+    at[x] = c
+    i += 1
+    -> count
+  link counted
+    # Where the numbers with each byte begin
+    i = 0
+    s = 0
+  link sum
+    c = at[i]
+    at[i] = s
+    s += c
+    i += 1
+    if i < 256 -> sum
+    i = 0
+  link move
+    if i >= n -> done
+    y = a[i]
+    x = i << 2
+    x = q[x]
+    c = at[x]
+    # It is always below n. That it is only this comparison can show.
+    if c >= n -> done
+    b[c] = y
+    c += 1
+    at[x] = c
+    i += 1
+    -> move
+  link done
+    return
+
+# Sorts, the smallest first. work is for working. Two passes each time, there and back, for two bytes; not if they are the same everywhere.
+fn canary_sort_u32(keep a: write u32[n], keep n, keep work: write u32[n]) needs n <= 4294967295
+    if n >= 48 -> many
+    few_u32(a, n)
+    return
+  link many
+    all = 0xffffffffffffffff
+    any_ = 0
+    i = 0
+  link look
+    x = a[i]
+    all = all & x
+    any_ = any_ | x
+    i += 1
+    if i < n -> look
+    keep differ = all ^ any_
+    keep k = 0
+  link two
+    x = differ & 0xffff
+    if x == 0 -> next
+    pass_u32(a, work, n, k)
+    x = k + 1
+    pass_u32(work, a, n, x)
+  link next
+    differ = differ >> 16
+    k += 2
+    if k < 4 -> two
+    return
+
+# Up to about 48 numbers: each goes to its place among those before it.
+fn few_u64(a: write u64[n], n)
+    i = 1
+  link next
+    if i >= n -> done
+    x = a[i]
+    j = i
+  link down
+    if j == 0 -> put
+    y = a[j - 1]
+    if y <= x -> put
+    a[j] = y
+    j -= 1
+    -> down
+  link put
+    a[j] = x
+    i += 1
+    -> next
+  link done
+    return
+
+# Puts the numbers of a into b, sorted by their byte k, 0 the lowest. Equal ones keep their order.
+fn pass_u64(a: read u64[n], b: write u64[n], n, k) needs n <= 4294967295, k <= 7
+    # Byte k of each number, the numbers being next to each other
+    q: u8[] = a + k
+    at: local u32[256]
+    # How often each byte occurs
+    i = 0
+    z: u8x16 = 0
+  link clear
+    at[i] = z
+    i += 4
+    if i < 256 -> clear
+    i = 0
+  link count
+    if i >= n -> counted
+    x = i << 3
+    x = q[x]
+    c = at[x]
+    c += 1
+    at[x] = c
+    i += 1
+    -> count
+  link counted
+    # Where the numbers with each byte begin
+    i = 0
+    s = 0
+  link sum
+    c = at[i]
+    at[i] = s
+    s += c
+    i += 1
+    if i < 256 -> sum
+    i = 0
+  link move
+    if i >= n -> done
+    y = a[i]
+    x = i << 3
+    x = q[x]
+    c = at[x]
+    # It is always below n. That it is only this comparison can show.
+    if c >= n -> done
+    b[c] = y
+    c += 1
+    at[x] = c
+    i += 1
+    -> move
+  link done
+    return
+
+# Sorts, the smallest first. work is for working. Two passes each time, there and back, for two bytes; not if they are the same everywhere.
+fn canary_sort_u64(keep a: write u64[n], keep n, keep work: write u64[n]) needs n <= 4294967295
+    if n >= 48 -> many
+    few_u64(a, n)
+    return
+  link many
+    all = 0xffffffffffffffff
+    any_ = 0
+    i = 0
+  link look
+    x = a[i]
+    all = all & x
+    any_ = any_ | x
+    i += 1
+    if i < n -> look
+    keep differ = all ^ any_
+    keep k = 0
+  link two
+    x = differ & 0xffff
+    if x == 0 -> next
+    pass_u64(a, work, n, k)
+    x = k + 1
+    pass_u64(work, a, n, x)
+  link next
+    differ = differ >> 16
+    k += 2
+    if k < 8 -> two
+    return
+
+# The order in which the keys are sorted: order[0] is the place of the smallest. Equal keys keep their order.
+fn canary_order_u32(keep key: read u32[n], keep n, keep order: write u32[n], keep work: write u64[2*n]) needs n <= 4294967295
+    i = 0
+  link pack
+    if i >= n -> packed
+    x = key[i]
+    x = x << 32
+    x = x | i
+    work[i] = x
+    i += 1
+    -> pack
+  link packed
+    x = n << 3
+    w: u64[] = work + x
+    canary_sort_u64(work, n, w)
+    i = 0
+  link out
+    if i >= n -> done
+    x = work[i]
+    order[i] = x
+    i += 1
+    -> out
+  link done
+    return

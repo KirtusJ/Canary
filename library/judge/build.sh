@@ -20,4 +20,4 @@ if [ -n "$old" ]; then
   $copy --prefix-symbols=old_ "$d/old.o"
   with="-DOLD"; objects="$objects $d/old.o"
 fi
-$cc -std=gnu11 -O1 -ffp-contract=off -Wall -Wextra -Wno-parentheses $static $with "$here/judge.c" "$d/plain.o" $objects -lm -o "$d/judge"
+$cc -std=gnu11 -O1 -ffp-contract=off -Wall -Wextra -Wno-parentheses -Wno-misleading-indentation $static $with "$here/judge.c" "$d/plain.o" $objects -lm -o "$d/judge"

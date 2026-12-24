@@ -1,0 +1,179 @@
+# Tables: columns of the same length, and a map in two columns
+
+# Where the search for a key begins
+fn home(key, c) -> size needs c >= 1 gives result < c
+    x = key >> 32
+    x = x ^ key
+    x = x * 0x9e3779b97f4a7c15
+    y = x >> 29
+    x = x ^ y
+    x = top x * c
+    # It is below c, but the checker does not multiply names.
+    d = c - 1
+    x = x if x <= d else d
+    return x
+
+# A map in two columns. Before the first use all keys are 2^64 - 1, which means empty and cannot be a key.
+# Gives the place of the key, new or old, or c if there is no room.
+fn canary_map_put(keep keys: write u64[c], keep values: write u64[c], keep c, keep key, keep value) -> size gives result <= c
+    if key == 0xffffffffffffffff -> none
+    if c == 0 -> none
+    i = home(key, c)
+    left = c
+  link more
+    x = keys[i]
+    if x == key -> here
+    if x == 0xffffffffffffffff -> here
+    left -= 1
+    if left == 0 -> none
+    i += 1
+    if i < c -> more
+    i = 0
+    -> more
+  link none
+    return c
+  link here
+    keys[i] = key
+    values[i] = value
+    return i
+
+# The place of the key, or c.
+fn canary_map_find(keep keys: read u64[c], keep c, keep key) -> size gives result <= c
+    if key == 0xffffffffffffffff -> none
+    if c == 0 -> none
+    i = home(key, c)
+    left = c
+  link more
+    x = keys[i]
+    if x == key -> here
+    if x == 0xffffffffffffffff -> none
+    left -= 1
+    if left == 0 -> none
+    i += 1
+    if i < c -> more
+    i = 0
+    -> more
+  link none
+    return c
+  link here
+    return i
+
+# Takes out what stands at a place, and moves what would no longer be found.
+fn canary_map_drop(keep keys: write u64[c], keep values: write u64[c], keep c, at)
+    if at >= c -> done
+    keep hole = at
+    keep i = at
+    keep left = c
+  link more
+    i += 1
+    if i < c -> look
+    i = 0
+  link look
+    x = keys[i]
+    if x == 0xffffffffffffffff -> free
+    h = home(x, c)
+    # It can stay if its home lies behind the hole and not behind its place, once around.
+    if hole <= i -> before
+    if h > hole -> stay
+    if h <= i -> stay
+    -> move
+  link before
+    if h <= hole -> move
+    if h > i -> move
+    -> stay
+  link move
+    x = keys[i]
+    keys[hole] = x
+    x = values[i]
+    values[hole] = x
+    hole = i
+  link stay
+    left -= 1
+    if left != 0 -> more
+  link free
+    keys[hole] = 0xffffffffffffffff
+  link done
+    return
+
+# The places where low <= a < high, in order. Gives how many. No branch depends on the numbers.
+fn canary_where_u32(a: read u32[n], n, low: u32, high: u32, out: write u32[n]) -> size gives result <= n
+    i = 0
+    k = 0
+  link more
+    if i >= n -> done
+    x: u32 = a[i]
+    # k never stands behind i.
+    if k > i -> done
+    out[k] = i
+    y = 1 if x >= low else 0
+    y = y if x < high else 0
+    k += y
+    i += 1
+    -> more
+  link done
+    k = k if k <= n else n
+    return k
+
+# out[i] = a[which[i]]. Gives how many: fewer than m if a place is not in a.
+fn canary_take_u32(a: read u32[n], n, which: read u32[m], m, out: write u32[m]) -> size gives result <= m
+    i = 0
+  link more
+    if i >= m -> done
+    j = which[i]
+    if j >= n -> done
+    x: u32 = a[j]
+    out[i] = x
+    i += 1
+    -> more
+  link done
+    return i
+
+# sums[group[i]] += values[i]. Gives how many: fewer than n if a group is not below groups.
+fn canary_sum_by_u32(values: read u32[n], group: read u32[n], n, sums: write u64[groups], groups) -> size gives result <= n
+    i = 0
+  link more
+    if i >= n -> done
+    j = group[i]
+    if j >= groups -> done
+    x = values[i]
+    y = sums[j]
+    y += x
+    sums[j] = y
+    i += 1
+    -> more
+  link done
+    return i
+
+# a and b are sorted. The pairs of places with the same key, in order. Gives how many pairs; room if there may be more.
+fn canary_join_u32(a: read u32[n], n, b: read u32[m], m, out: write u32[2*room], room) -> size gives result <= room
+    i = 0
+    j = 0
+    k = 0
+  link next
+    if i >= n -> done
+    x: u32 = a[i]
+  link behind
+    if j >= m -> done
+    y: u32 = b[j]
+    if y >= x -> here
+    j += 1
+    -> behind
+  link here
+    # All places of b with this key. The next of a may have it, too, so j stays.
+    l = j
+  link pair
+    if l >= m -> on
+    y = b[l]
+    if y != x -> on
+    if k >= room -> done
+    e = k << 1
+    out[e] = i
+    out[e + 1] = l
+    k += 1
+    l += 1
+    -> pair
+  link on
+    i += 1
+    -> next
+  link done
+    return k
