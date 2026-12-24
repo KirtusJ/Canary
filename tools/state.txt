@@ -33,6 +33,7 @@ const NEXT = 149056 const LONG = 149064 const DOORS = 149072 const FUNS = 149080
 const USED = 149120     # up to 16 numbers of constant tables, 8 bytes each
 # For whoever looks for answers, and of no meaning here: registers read before they were written, and those written, a bit for each
 const READFIRST = 149392 const WRITTEN = 149400
+const DOORREAD = 149408
 const TT = 32 const UU = 33
 
 fn no(s, why) {
@@ -427,7 +428,10 @@ fn just(w, e) { if get8(w, e + 40) == 1 { if get8(w, e) == 0 and get8(w, e + 8) 
 fn is_number(w, e) { return get8(w, e + 40) == 0 }
 fn holds_sum(w, d) { return get8(w, reg(d)) == 1 }
 fn biggest(w, r) { if get8(w, r) == 0 { return get8(w, r + 8) } return -1 }
-fn was_read(w, r) { if get8(w, WRITTEN) >> r & 1 == 0 { set8(w, READFIRST, get8(w, READFIRST) | 1 << r) } }
+# Every step that reads a register comes through here. One that holds a door must not be read: 3.3, step 1
+fn was_read(w, r) {
+    if get8(w, reg(r)) == 2 { set8(w, DOORREAD, 1) }
+    if get8(w, WRITTEN) >> r & 1 == 0 { set8(w, READFIRST, get8(w, READFIRST) | 1 << r) } }
 fn value(s, e, k) {
     w = s[0]
     n = get8(w, e + 40)
@@ -531,7 +535,7 @@ fn reach(s, n, how, z) {
     mode = get8(w, MODE)
     if how > 0 and mode != 17 and mode != 18 { return no(s, 32) }
     if how == 2 and mode != 18 { return no(s, 32) }
-    if mode == 18 { if n > 8 { return no(s, 32) } if z < n { z = n } }
+    if mode == 18 { if n != get8(w, ELEMENT) { return no(s, 32) } if z < n { z = n } }
     small(w, S5 + 16, n)
     number_sum(w, S5)
     if not inside_of(s, S5) { return 0 }
@@ -589,7 +593,7 @@ fn base(s, x) {
     c = OWN + found * 288
     set8(w, MODE, get8(w, c))
     set8(w, ELEMENT, get8(w, c + 8))
-    if get8(w, c) == 32 { small(w, S6 + 16, get8(w, c + 16) * 8) return 1 }
+    if get8(w, c) == 32 { f = s[1] small(w, S6 + 16, f[get8(w, NOTES) + get4(f, 64 + 4 * get8(w, c + 16))] * 8) return 1 }
     small(w, N1, get8(w, c + 8))
     clear(w, C)
     if not add_sum(w, C, c + 32, N1) { return no(s, 17) }

@@ -99,7 +99,8 @@ If nothing could be learned in step 1, nothing is noted in 2 and 3.
 1. The stack pointer has to be S. Each kept register is read at 64 bits and has to give its own name.
 2. If the contract has gives: the register for results is read at w bits, has to give a sum with W = w, and is made exact as the kind says; if that fails, refused. Each give is shown, with it in place of the result.
 3. If the result is the address of an input: the register is read at 64 bits and has to give the name of that input.
-4. The way is closed.
+4. The register for results must not hold a door.
+5. The way is closed.
 
 A sum "has to give a name" means the difference reduced to 64 bits is 0.
 

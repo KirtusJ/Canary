@@ -46,7 +46,7 @@ fn contract(s, t, doors) {
         }
         if k < 16 or k > 18 { return no(s, 50) }
         e = byte(s)
-        if e < 1 or e > 13 { return no(s, 50) }
+        if e < 1 or e > 13 or k == 18 and e > 8 { return no(s, 50) }
         set8(w, a + 8, SIZES[e])
         if not read_sum(s, a + 32, n) { return 0 }
         p = byte(s)
@@ -112,11 +112,11 @@ fn example(s, t) {
         if not none(w, C) { return no(s, 51) }
         if get8(w, a + 24) { if not with_args(w, C, a + 160) { return no(s, 17) } if negative(w, C) or none(w, C) { return no(s, 51) } }
     }
-    set8(w, LPOS, get8(w, POS))
+    at = get8(w, POS)
     set8(w, POS, get8(w, t + NEEDAT))
     n = get8(w, t + NEEDN)
     for i in 0 .. n { read_sum(s, S0, 256) if not with_args(w, C, S0) { return no(s, 17) } if negative(w, C) { return no(s, 51) } }
-    set8(w, POS, get8(w, LPOS))
+    set8(w, POS, at)
     return 1
 }
 # t = the sum r with the sums ARGS in place of its names
@@ -745,6 +745,7 @@ fn one_function(s, f, e) {
     set8(w, HERE, get8(w, START))
     frame(s, f)
     set8(w, BACK, 0)
+    set8(w, DOORREAD, 0)
     if not claims(s) { return 0 }
     if not links(s) { return 0 }
     if e > get8(w, NOTESEND) or e < get8(w, POS) { return no(s, 6) }
@@ -774,6 +775,7 @@ fn one_function(s, f, e) {
             set8(w, NEXT, next)
             if get8(w, ARM) { k = arm_instruction(s, at) } else { k = x86_instruction(s, at) }
             if k == 0 { return 0 }
+            if get8(w, DOORREAD) { return no(s, 38) }
             at = k
         } else {
             for j in 0 .. unit { if b[code + at + j] != 204 * (unit == 1) { return no(s, 64) } }
@@ -1036,6 +1038,7 @@ fn st_return(s) {
     set8(w, OPEN, 0)
     if get8(w, SP) != 0 { return no(s, 70) }
     for r in 0 .. 32 { if is_kept(w, r) { name_sum(w, S0, kept_name(w, r)) if not still(s, r) { return 0 } } }
+    if get8(w, reg(0)) == 2 { return no(s, 38) }
     k = get8(w, OWN + KIND)
     n = get8(w, INPUTS)
     for i in 0 .. n { name_sum(w, ARGS + i * 128, i + 7 + 6 * get8(w, ARM)) }

@@ -10,6 +10,8 @@
 0:o:83/k lock m | rm,i8 | z | | LOCKED
 0:-:50+r | low | q | | PUSH
 0:-:58+r | low | q | | POP
+0:-:68 | iz | q | | PUSH
+0:-:6a | i8 | q | | PUSH
 0:-:63 W1 | reg,rm | q4 | | MOVSX
 0:-:69 | reg,rm,iz | y | | IMUL
 0:-:6b | reg,rm,i8 | y | | IMUL

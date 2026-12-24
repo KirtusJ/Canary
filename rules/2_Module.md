@@ -62,7 +62,7 @@ A contract stands in the notes as:
 
 - *Element* (one byte): 1 to 10 as above, 11 a byte of anything, 12 a block of 16 bytes, 13 a block of 64 bytes. Memory begins at a multiple of the size of its element.
 - *Length*: a sum, how many elements. *Bytes* is the length times the size of an element.
-- *Promise*: one byte, 0 none, 1 a sum B follows. It says that every element is below B. The element is then of kind 1 to 4, and the memory is not shared.
+- *Promise*: one byte, 0 none, 1 a sum B follows. It says that every element is below B. The element is then of kind 1 to 4, and the memory is not shared. An element of shared memory is a whole number (kind 1 to 8).
 
 At most six inputs are whole numbers, memory or doors. At most eight are fractions.
 
