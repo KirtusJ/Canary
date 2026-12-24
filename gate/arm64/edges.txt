@@ -1,0 +1,210 @@
+# What a processor does with every instruction in the list of the rules, at its edges.
+#   humboldt run edges.txt arm64.txt --output cases --steps 100000000000      what to ask
+#   humboldt run edges.txt arm64.txt answers other --steps 100000000000       do two runs agree? For example of a processor and an emulator
+# For each line of the list some words that it allows, for each word some states of all registers.
+use case
+const USED_BYTES = 512
+const MIDDLE = 0x200008ff00       # of the used bytes, 256 before the end of the piece
+
+const LIST = 0
+const ONE = 1          # answers
+const TWO = 2
+const PLACE = 3        # where in the answers
+const CHANCE = 4
+const TOLD = 5
+const SUMS = 6         # cases, differences, words that are allowed and that the first processor does not know
+
+fn main(list_, one, two) {
+    s = list(9)
+    s[LIST] = list_
+    s[ONE] = one
+    s[TWO] = two
+    s[PLACE] = 16
+    s[CHANCE] = 1
+    s[TOLD] = 0
+    s[SUMS] = 0 s[SUMS + 1] = 0 s[SUMS + 2] = 0
+    at = 0
+    lines = 0
+    while at < len(list_) {
+        e = find(list_, '\n', at)
+        if e > at + 34 { if list_[at] != '#' { line(s, list_[at : e]) lines += 1 } }
+        at = e + 1
+    }
+    if kind(one) == 0 { return 0 }
+    if s[PLACE] != len(one) or len(one) != len(two) { put("there are more or fewer answers than questions\n") return 1 }
+    put(decimal(lines), " lines, ", decimal(s[SUMS]), " runs, ", decimal(s[SUMS + 1]), " differences, ",
+        decimal(s[SUMS + 2]), " allowed words that do not exist\n")
+    return s[SUMS + 1] + s[SUMS + 2] > 0
+}
+# Numbers that look like chance and are the same each time
+fn chance(s) { x = s[CHANCE] x = x ^ x << 13 x = x ^ x >> 7 x = x ^ x << 17 s[CHANCE] = x return x }
+
+fn line(s, l) {
+    vector = l[0 : 32] != "" and find(l, '.', 0) < 32
+    words = 24 - 16 * vector
+    states = 10 - 6 * vector
+    c = bytes(words * 16)
+    n = 0
+    tries = 0
+    while n < words and tries < 4000 {
+        w = a_word(s, l, tries)
+        tries += 1
+        if holds(l, w) { set4(c, n * 16, w) for k in 1 .. 4 { set4(c, n * 16 + 4 * k, 0xd4200000) } n += 1 }
+    }
+    if n < words { put("not enough words for ", l, "\n") }
+    if kind(s[ONE]) == 0 { put(head(len(c), n * states, 100, pieces_(1, USED_BYTES, 1)), c) }
+    m = meaning(l)
+    memory_ = in_memory(m)
+    missing = 0
+    for k in 0 .. n {
+        for j in 0 .. states {
+            q = a_state(s, memory_, get4(c, k * 16), j)
+            set8(q, PC, k * 16)
+            if kind(s[ONE]) == 0 { put(q) continue }
+            differs(s, l, get4(c, k * 16), k * 16)
+        }
+    }
+    return 0
+}
+# ---- Words
+fn a_word(s, l, t) {
+    w = 0
+    x = chance(s)
+    if t == 0 { x = 0 }
+    if t == 1 { x = -1 }
+    fields = t % 4 != 3
+    for i in 0 .. 32 {
+        c = l[i]
+        b = x >> 31 - i & 1
+        if c == '0' or c == '1' { b = c - '0' }
+        else if fields { r = register_(l, i) if r >= 0 { b = r } }
+        w = w << 1 | b
+    }
+    return w
+}
+# The bit of a register's number at place i of a line, or -1. Registers are: d t 0, n 1, m 2, a 3, u 4, s 5
+fn register_(l, i) {
+    c = l[i]
+    if c == '.' { if i > 26 { return 0 } if i > 21 { return i == 26 } return -1 }
+    a = i
+    while a > 0 { if l[a - 1] != c { break } a -= 1 }
+    e = i
+    while e < 32 { if l[e] != c { break } e += 1 }
+    if e - a != 5 { return -1 }
+    r = find("tnmaus", c, 0)
+    if c == 'd' { r = 0 }
+    if r > 5 { return -1 }
+    return r >> e - 1 - i & 1
+}
+fn holds(l, w) {
+    a = find(l, '|', 0) + 2
+    n = l[a : find(l, ' ', a)]
+    b22 = w >> 22 & 3
+    b10 = w >> 10 & 3
+    b30 = w >> 30
+    if n == "shift" { return b22 != 3 }
+    if n == "dmb" { return w >> 8 & 3 != 0 }
+    if n == "crc" { return (b10 == 3) == w >> 31 }
+    if n == "rev" { return w >> 31 == 1 or b10 != 3 }
+    if n == "not3" { return b30 != 3 }
+    if n == "sw" { return w >> 23 & 3 != 0 }
+    if n == "ldst" { return b30 < 2 or b22 != 3 }
+    if n == "ldstv" { return b22 < 2 or b30 == 0 }
+    if n == "twos" { return b10 != 3 or b30 & 1 == 1 }
+    return 1
+}
+fn meaning(l) { i = len(l) while l[i - 1] != ' ' { i -= 1 } return l[i : len(l)] }
+data IN_MEMORY = "PAIR OFFSET OFFSET9 POST PRE INDEX LSE STXR LDXR LDAR STLR CAS MULTIPLE SINGLE "
+fn in_memory(m) { i = 0 while i < len(IN_MEMORY) { e = find(IN_MEMORY, ' ', i) if IN_MEMORY[i : e] == m { return 1 } i = e + 1 } return 0 }
+# The page says of some words that their line allows that they are refused, because they do not exist
+fn refused_(m, w) {
+    f = w >> 31
+    s = w >> 10 & 63
+    r = w >> 16 & 63
+    wide = 32 + 32 * f
+    if m == "MOVE" { return w >> 29 & 3 == 1 or (w >> 21 & 3) * 16 >= wide }
+    if m == "FIELD" { return w >> 22 & 1 != f or r >= wide or s >= wide or w >> 29 & 3 == 3 }
+    if m == "LOGICI" {
+        n = w >> 22 & 1
+        x = n << 6 | s ^ 63
+        e = 6
+        while e > 0 { if x >> e & 1 { break } e -= 1 }
+        return e == 0 or n > f or s & (1 << e) - 1 == (1 << e) - 1
+    }
+    if m == "LOGIC" or m == "ADD" { return s >= wide }
+    if m == "ADDX" { return s & 7 > 4 }
+    if m == "PAIR" { return w >> 30 == 1 and w >> 22 & 1 == 0 and w >> 26 & 1 == 0 }
+    if m == "SELECT" { return w >> 29 & 1 }
+    if m == "POST" or m == "PRE" { return w >> 30 == 3 and w >> 22 & 3 == 2 and w >> 26 & 1 == 0 }
+    if m == "BLR" { return w >> 5 & 31 == 31 }
+    return 0
+}
+
+# ---- States
+data EDGES = 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 1f
+  00 00 00 00 00 00 00 20 00 00 00 00 00 00 00 3f 00 00 00 00 00 00 00 40 00 00 00 00 7f ff ff ff
+  00 00 00 00 80 00 00 00 00 00 00 00 80 00 00 01 00 00 00 00 ff ff ff ff 00 00 00 01 00 00 00 00
+  7f ff ff ff ff ff ff ff 80 00 00 00 00 00 00 00 80 00 00 00 00 00 00 01 ff ff ff ff ff ff ff ff
+  ff ff ff ff ff ff ff fe ff ff ff ff 00 00 00 00 ff ff ff ff 80 00 00 00 01 23 45 67 89 ab cd ef
+  00 00 00 00 00 00 00 ff 00 00 00 00 00 00 80 00 fe dc ba 98 76 54 32 10 00 00 ff ff 00 00 ff ff
+fn edge(s) { k = (chance(s) >> 20) % 24 * 8 return get4b(EDGES, k) << 32 | get4b(EDGES, k + 4) }
+fn a_state(s, memory_, w, j) {
+    q = bytes(MEMORY + USED_BYTES)
+    for i in 0 .. 30 { set8(q, i * 8, edge(s)) }
+    set8(q, 240, BACK)
+    set8(q, SP, MIDDLE)
+    set4(q, FLAGS, (chance(s) >> 9 & 15) << 28)
+    for i in 0 .. 64 { set8(q, VECTORS + 8 * i, edge(s)) }
+    if j & 1 { for i in 0 .. 64 { set8(q, VECTORS + 8 * i, chance(s)) } }
+    for i in 0 .. USED_BYTES / 8 { set8(q, MEMORY + 8 * i, chance(s)) }
+    if memory_ {
+        # the address stands in the middle of the memory, also a little beside, and what is added is small
+        n = w >> 5 & 31
+        a = MIDDLE
+        if j == 7 { a += 4 }
+        if j == 8 { a += 1 }
+        if j == 9 { a += 224 + (chance(s) >> 9 & 31) }
+        if n < 31 { set8(q, n * 8, a) } else { set8(q, SP, a & -16) }
+        m = w >> 16 & 31
+        if m < 30 and m != n and j & 1 { set8(q, m * 8, (chance(s) >> 30 & 15) - 8) }
+    }
+    return q
+}
+
+# ---- Comparing
+const LENGTH = 1344
+fn differs(s, l, w, pc) {
+    a = s[ONE]
+    b = s[TWO]
+    at = s[PLACE]
+    s[PLACE] = at + LENGTH
+    s[SUMS] = s[SUMS] + 1
+    if at + LENGTH > len(a) or at + LENGTH > len(b) { return 0 }
+    a = a[at : at + LENGTH]
+    b = b[at : at + LENGTH]
+    m = meaning(l)
+    if get4(a, SIGNAL) == 4 and not refused_(m, w) { s[SUMS + 2] = s[SUMS + 2] + 1 tell(s, l, w, "does not exist") }
+    # why a signal came and at which address may be told in different ways
+    if a[0 : SIGNAL + 4] == b[0 : SIGNAL + 4] and a[OTHERS : LENGTH] == b[OTHERS : LENGTH] { return 0 }
+    s[SUMS + 1] = s[SUMS + 1] + 1
+    if get4(a, SIGNAL) != get4(b, SIGNAL) { return tell(s, l, w, both_(get4(a, SIGNAL), get4(b, SIGNAL), "signals")) }
+    for i in 0 .. 34 { if get8(a, i * 8) != get8(b, i * 8) { tell(s, l, w, both_(get8(a, i * 8), get8(b, i * 8), "register")) return tell(s, l, w, decimal(i)) } }
+    if get8(a, FPSR) != get8(b, FPSR) { return tell(s, l, w, both_(get8(a, FPSR), get8(b, FPSR), "fpsr")) }
+    for i in 0 .. 64 { k = VECTORS + 8 * i if get8(a, k) != get8(b, k) { return tell(s, l, w, both_(get8(a, k), get8(b, k), "a vector")) } }
+    return tell(s, l, w, "memory")
+}
+fn both_(x, y, what) {
+    o = bytes(len(what) + 36)
+    paste(o, 0, what)
+    n = len(what)
+    o[n] = ' ' o[n + 17] = ' ' o[n + 18] = '/' o[n + 19] = ' '
+    paste(o, n + 1, hex(x, 16))
+    paste(o, n + 20, hex(y, 16))
+    return o
+}
+fn hex(v, n) { o = bytes(n) for k in 0 .. n { h = v >> 4 * (n - 1 - k) & 15 o[k] = h + '0' + 39 * (h > 9) } return o }
+fn tell(s, l, w, what) {
+    s[TOLD] = s[TOLD] + 1
+    if s[TOLD] < 400 { put(l, ": ", hex(w, 8), " ", what, "\n") }
+    return 0
+}
