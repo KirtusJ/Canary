@@ -11,6 +11,7 @@ const MORE = 7          # two more inputs for a tool
 const SAYS = 5          # where messages go: 2 standard error, 1 standard output
 const GATHER = 9        # for the tool server: what is written gathers here, bytes and how many. Otherwise nil
 const COFF = 10         # 1 if an object file is for Windows
+const NEEDS = 12         # canary humboldt: functions for processors with AVX2 are let in, because the programs look first
 const TEXTS = 11        # canary make: the files of rows, one behind the other. How many, then for each its name and its first line
 data VERSION_ = "0.2.0-alpha"
 
@@ -21,7 +22,7 @@ fn main() {
     if what == "help" or what == "--help" or what == "-h" { put(host(6, PART, HELP)) return 0 }
     if what == "page" { put(host(6, PART, PAGE)) return 0 }
     if what == "version" or what == "--version" { put(VERSION_, "\n") return 0 }
-    o = list(12)
+    o = list(13)
     o[VALUES] = 0
     o[COFF] = 0
     if what == "mcp" { o[SAYS] = 2 o[STEPS] = 1 << 36 return server(o, w) }
@@ -68,6 +69,7 @@ fn wrong(o, a, b) { say(o, "canary: ") say(o, a) say(o, b) say(o, "\n") return 2
 fn options(o, w) {
     o[SAYS] = 2
     o[FOR] = 0
+    o[NEEDS] = 0
     o[STEPS] = 1 << 36
     n = 0
     i = 2
@@ -90,6 +92,7 @@ fn options(o, w) {
         if a == "--steps" and number(b) > 0 { o[STEPS] = number(b) continue }
         if a == "--for" and b == "x86-64" { o[FOR] = 1 continue }
         if a == "--for" and b == "arm64" { o[FOR] = 2 continue }
+        if a == "--needs" and b == "avx2" { o[NEEDS] = 1 continue }
         wrong(o, "this is not understood: ", a)
         return 0
     }
@@ -323,6 +326,7 @@ fn humboldt(o, d) {
     if kind(h) == 0 { return wrong(o, "this file cannot be read: ", o[FN]) }
     f = copied(host(6, OUTPUT))
     o[MORE] = h
+    if o[NEEDS] { f[0] = '!' }
     if part(HUMBOLDT, d, f, o) { return 1 }
     x = copied(host(6, OUTPUT))
     n = get4(x, 0)

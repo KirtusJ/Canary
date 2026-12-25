@@ -15,6 +15,7 @@ canary page                     the language, on one page
   --for arm64         for that one
   --aloud             messages to standard output too, for programs that call this one
   --steps NUMBER      give up after so many
+  --needs avx2        canary humboldt: let functions in that need AVX2. The programs have to look first whether the processor has it
 
 Values for canary call: a number, and for memory =text, a list like 1,2,0:62 (62 zeros) or the name of a file.
 _ is as many as fit into the memory that was given, or for memory as many zeros as the function asks for.
