@@ -1,0 +1,75 @@
+# The file CN01, after docs/format.md of Canary 0.1. r is a list: the bytes, and in 8 bytes where to read next.
+# A wrong file stops the program: something is read outside, or `bad` divides by zero.
+fn reader(b) { r = list(2) r[0] = b r[1] = bytes(8) return r }
+fn bad() { x = 0 return 1 / x }
+fn byte(r) {
+    at = get8(r[1], 0)
+    set8(r[1], 0, at + 1)
+    return r[0][at]
+}
+# A size below 2^31, seven bits in each byte
+fn size(r) {
+    v = 0
+    k = 0
+    loop {
+        b = byte(r)
+        if k > 0 and b == 0 or k > 28 { bad() }
+        v = v | (b & 127) << k
+        if b < 128 { break }
+        k += 7
+    }
+    if v >> 31 != 0 { bad() }
+    return v
+}
+# Past a number of any size
+fn number_(r) { while byte(r) > 127 { } return 0 }
+fn sum(r) { number_(r) for i in 0 .. size(r) { number_(r) number_(r) } return 0 }
+fn sums(r) { for i in 0 .. size(r) { sum(r) } return 0 }
+fn part(r) {
+    n = size(r)
+    at = get8(r[1], 0)
+    set8(r[1], 0, at + n)
+    return r[0][at : at + n]
+}
+fn type(r) {
+    k = byte(r)
+    if k > 6 { bad() }
+    if k == 6 { size(r) return 0 }
+    byte(r)
+    if k > 2 { sum(r) }
+    return 0
+}
+fn contract(r) {
+    for i in 0 .. size(r) { type(r) }
+    size(r)
+    if byte(r) == 1 { type(r) }
+    sums(r)
+    sums(r)
+    return 0
+}
+# A function: a list of its name, code, data, reasons, and how many landings it has. Without a body, only the name.
+fn function(r) {
+    f = list(5)
+    f[0] = part(r)
+    contract(r)
+    if byte(r) == 0 { return f }
+    f[1] = part(r)
+    f[2] = part(r)
+    for i in 0 .. size(r) { size(r) size(r) }
+    size(r) size(r) size(r) byte(r)
+    for i in 0 .. size(r) { sum(r) byte(r) }
+    size(r) size(r) byte(r)
+    n = size(r)
+    for i in 0 .. n { landing(r) }
+    f[4] = n
+    f[3] = part(r)
+    return f
+}
+fn landing(r) {
+    size(r) size(r)
+    for i in 0 .. size(r) { byte(r) sum(r) }
+    for i in 0 .. size(r) { size(r) byte(r) sum(r) }
+    sums(r)
+    sums(r)
+    return 0
+}

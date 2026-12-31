@@ -1,0 +1,4 @@
+# Tern's function, as its eleven bytes. The contract says exactly what it does.
+fn budget(d: u32) -> u32
+  gives result <= 1, 7812501*result + d >= 7812501, 4287154795*result + d <= 4294967295
+    on x86-64 81 ff 95 35 77 00 19 c0 f7 d8 c3

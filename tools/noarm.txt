@@ -1,0 +1,4 @@
+# For programs that only need x86-64
+use walk
+fn arm_instruction(s, at) { return 0 }
+fn arm_ahead(s, at) { return 0 }

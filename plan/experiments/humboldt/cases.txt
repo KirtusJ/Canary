@@ -1,0 +1,15 @@
+use holds
+# For each case 1 if its reason holds, otherwise 0. A second input says how often, to measure.
+fn main(b, times) {
+    w = workplace()
+    n = 1
+    if kind(times) == 2 { n = number(times) }
+    for i in 1 .. n { all(b, w, 0) }
+    all(b, w, 1)
+    return 0
+}
+fn all(b, w, show) {
+    set8(w, POS, 0)
+    while get8(w, POS) < len(b) { r = holds(b, w) if show { put(48 + r) } }
+    return 0
+}

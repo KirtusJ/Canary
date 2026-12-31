@@ -1,0 +1,338 @@
+# Rows for x86-64. MAP:PP:OPCODE [conditions] | operands | width or memory | needs | meaning
+# MAP 0 one byte, 1 0f, 2 0f38, 3 0f3a. PP: - none, o none or 66 for 16 bits, 66 f3 f2.
+# OPCODE: xx, xx-yy, xx+r (register), xx+c (condition), bits as 00kkk00w (k chooses the meaning, w the width). /d the middle field, /k chooses the meaning by it.
+# conditions: v only with VEX, * with and without, m memory only, r registers only, W0 W1 L0 L1, lock, v3 the third operand is used, rmN, norex, fill (idle prefixes allowed)
+# operands: A,B[,imm]: reg rm low acc vex | one cl | i8 iz iv
+# width: b 8 bits, g 8 or by prefix (last bit of the opcode), z 16 32 64 by prefix, y 32 64 by W, q 64, then 1 2 4: bytes of the second operand, if they are others; memory of vectors: B W D Q X V H Q4 Q8 Dq, then w written, u any address, a aligned
+# meaning: a name from means.txt
+0:o:00kkk00w | rm,reg | g | | ALU
+0:o:00kkk01w | reg,rm | g | | ALU
+0:o:00kkk10w | acc,iz | g | | ALU
+0:o:80-81/k | rm,iz | g | | ALU
+0:o:83/k | rm,i8 | z | | ALU
+0:o:00kkk00w lock m | rm,reg | g | | LOCKED
+0:o:80-81/k lock m | rm,iz | g | | LOCKED
+0:o:83/k lock m | rm,i8 | z | | LOCKED
+0:-:50+r | low | q | | PUSH
+0:-:58+r | low | q | | POP
+0:-:63 W1 | reg,rm | q4 | | MOVSX
+0:-:69 | reg,rm,iz | y | | IMUL3
+0:-:6b | reg,rm,i8 | y | | IMUL3
+0:-:70+c norex | i8 | q | | JCC
+0:o:84-85 | rm,reg | g | | TESTR
+0:o:86-87 | rm,reg | g | | XCHG
+0:o:86-87 lock m | rm,reg | g | | XCHG
+0:o:88-89 | rm,reg | g | | MOV
+0:o:8a-8b | reg,rm | g | | MOV
+0:-:8d m | reg,rm | y | | LEA
+0:o:90 B0 fill | | y | | NOP
+0:f3:90 B0 | | y | | NOP
+0:-:91-97 | low,acc | y | | XCHGA
+0:-:98 | acc | y | | CWDE
+0:-:99 | acc | y | | CDQ
+0:f3:a4-a5 | | g | | MOVS
+0:f3:aa-ab | | g | | STOS
+0:o:a8-a9 | acc,iz | g | | TESTI
+0:-:b0+r | low,i8 | b | | MOVB
+0:-:b8+r | low,iv | y | | MOVI
+0:o:c0-c1/k | rm,i8 | g | | SHIFT
+0:o:d0-d1/k | rm,one | g | | SHIFT
+0:o:d2-d3/k | rm,cl | g | | SHIFT
+0:-:c3 norex | | q | | RET
+0:f3:c3 norex | | q | | RET
+0:o:c6-c7/0 | rm,iz | g | | MOVMI
+0:-:c9 | | q | | LEAVE
+0:-:e8 norex | iz | y | | CALL
+0:-:e9 norex | iz | y | | JMP
+0:-:eb norex | i8 | y | | JMP
+0:o:f6-f7/0 | rm,iz | g | | TESTI
+0:o:f6-f7/2 | rm | g | | NOT
+0:o:f6-f7/3 | rm | g | | NEG
+0:o:f6-f7/2 lock m | rm | g | | LOCKED1
+0:o:f6-f7/3 lock m | rm | g | | LOCKED1
+0:-:f7/4 | rm | y | | MUL
+0:-:f7/5 | rm | y | | MUL
+0:-:f7/6 | rm | y | | DIV
+0:o:fe-ff/0 | rm | g | | INC
+0:o:fe-ff/1 | rm | g | | DEC
+0:o:fe-ff/0 lock m | rm | g | | LOCKED1
+0:o:fe-ff/1 lock m | rm | g | | LOCKED1
+# 0f
+1:f3:1e/7 r rm2 norex | rm | q | | NOP
+1:o:1f fill | rm | z | | NOP
+1:-:ae/5 r rm0 norex | rm | q | | NOP
+1:-:ae/6 r rm0 norex | rm | q | | NOP
+1:-:ae/7 r rm0 norex | rm | q | | NOP
+1:-:40+c | reg,rm | y | | CMOV
+1:-:80+c norex | iz | y | | JCC
+1:-:90+c | rm | b | | SETCC
+1:-:a3 r | rm,reg | y | | BT
+1:-:ba/4 | rm,i8 | y | | BTI
+1:-:ba/5 r | rm,i8 | y | | BITS
+1:-:ba/6 r | rm,i8 | y | | BITS
+1:-:ba/7 r | rm,i8 | y | | BITS
+1:-:ab r | rm,reg | y | | BITS
+1:-:b3 r | rm,reg | y | | BITS
+1:-:bb r | rm,reg | y | | BITS
+1:-:a4 r | rm,reg,i8 | y | | BITS
+1:-:ac r | rm,reg,i8 | y | | BITS
+1:-:a5 r | rm,reg | y | | BITS
+1:-:ad r | rm,reg | y | | BITS
+1:-:af | reg,rm | y | | IMUL2
+1:o:b0-b1 lock m | rm,reg | g | | CMPXCHG
+1:o:c0-c1 lock m | rm,reg | g | | XADD
+1:-:b6 | reg,rm | y1 | | MOVZX
+1:-:b7 | reg,rm | y2 | | MOVZX
+1:-:be | reg,rm | y1 | | MOVSX
+1:-:bf | reg,rm | y2 | | MOVSX
+1:f3:b8 | reg,rm | y | v2 | COUNT
+1:-:bc | reg,rm | y | | BSF
+1:f3:bc | reg,rm | y | | BSF
+1:-:bd | reg,rm | y | | BSF
+1:f3:bd | reg,rm | y | v3 | COUNT
+1:-:c8+r | low | y | | BSWAP
+# numbers in ordinary registers, 0f38 and 0f3a
+2:f2:f0 | reg,rm | y1 | v2 | CRC
+2:f2:f1 | reg,rm | y | v2 | CRC
+2:-:f0 m | reg,rm | y | v3 | MOVBEL
+2:-:f1 m | rm,reg | y | v3 | MOVBES
+2:-:f2 v L0 v3 | reg,rm | y | | ANDN
+2:-:f3/1 v L0 v3 | vex,rm | y | | BLSR
+2:-:f3/2 v L0 v3 | vex,rm | y | | BLSMSK
+2:-:f3/3 v L0 v3 | vex,rm | y | | BLSI
+2:-:f5 v L0 v3 | reg,rm | y | | BZHI
+2:f2:f5 v L0 v3 | reg,rm | y | | SOME
+2:f3:f5 v L0 v3 | reg,rm | y | | SOME
+2:f2:f6 v L0 v3 | reg,rm | y | | MULX
+2:-:f7 v L0 v3 | reg,rm | y | | SOMEF
+2:f3:f7 v L0 v3 | reg,rm | y | | SOME
+2:66:f7 v L0 v3 | reg,rm | y | | SOME
+2:f2:f7 v L0 v3 | reg,rm | y | | UNDER
+3:f2:f0 v L0 | reg,rm,i8 | y | | SOME
+# between vectors and ordinary registers
+1:-:77 v | | q | | NOP
+1:66:6e * L0 r | reg,rm | y | | NOP
+1:66:6e * L0 m W0 | reg,rm | Du | | VEC
+1:66:6e * L0 m W1 | reg,rm | Qu | | VEC
+1:66:7e * L0 r | rm,reg | y | | ANYR
+1:66:7e * L0 m W0 | rm,reg | Dwu | | VEC
+1:66:7e * L0 m W1 | rm,reg | Qwu | | VEC
+1:-:50 * r | reg,rm | V | | MASK4
+1:66:50 * r | reg,rm | V | | MASK8
+1:66:d7 * r | reg,rm | V | | MASK1
+1:66:c4 * L0 v3 | reg,rm,i8 | Wu | | VEC
+3:66:20 * L0 v3 | reg,rm,i8 | Bu | v2 | VEC
+3:66:22 * L0 v3 W0 | reg,rm,i8 | Du | v2 | VEC
+3:66:22 * L0 v3 W1 | reg,rm,i8 | Qu | v2 | VEC
+1:66:c5 * L0 r | reg,rm,i8 | W | | EXTR
+3:66:14 * L0 | rm,reg,i8 | Bwu | v2 | EXTR
+3:66:15 * L0 | rm,reg,i8 | Wwu | v2 | EXTR
+3:66:16 * L0 W0 | rm,reg,i8 | Dwu | v2 | EXTR
+3:66:16 * L0 W1 | rm,reg,i8 | Qwu | v2 | EXTR
+3:66:17 * L0 | rm,reg,i8 | Dwu | v2 | EXTR
+1:f3:2a * v3 W0 | reg,rm | Du | | VEC
+1:f3:2a * v3 W1 | reg,rm | Qu | | VEC
+1:f2:2a * v3 W0 | reg,rm | Du | | VEC
+1:f2:2a * v3 W1 | reg,rm | Qu | | VEC
+1:f3:2c-2d * | reg,rm | Du | | CVT
+1:f2:2c-2d * | reg,rm | Qu | | CVT
+1:66:71-72/2 * r v3 | rm,i8 | X | | NOP
+1:66:71-72/4 * r v3 | rm,i8 | X | | NOP
+1:66:71-72/6 * r v3 | rm,i8 | X | | NOP
+1:66:73/2 * r v3 | rm,i8 | X | | NOP
+1:66:73/3 * r v3 | rm,i8 | X | | NOP
+1:66:73/6 * r v3 | rm,i8 | X | | NOP
+1:66:73/7 * r v3 | rm,i8 | X | | NOP
+# vectors: only the memory they touch, and which exist
+1:-:10 * | reg,rm | Vu |  | VEC
+1:66:10 * | reg,rm | Vu |  | VEC
+1:f3:10 * r v3 | reg,rm | D |  | VEC
+1:f3:10 * m | reg,rm | D |  | VEC
+1:f2:10 * r v3 | reg,rm | Q |  | VEC
+1:f2:10 * m | reg,rm | Q |  | VEC
+1:-:11 * | rm,reg | Vwu |  | VEC
+1:66:11 * | rm,reg | Vwu |  | VEC
+1:f3:11 * r v3 | rm,reg | Dw |  | VEC
+1:f3:11 * m | rm,reg | Dw |  | VEC
+1:f2:11 * r v3 | rm,reg | Qw |  | VEC
+1:f2:11 * m | rm,reg | Qw |  | VEC
+1:-:12 * L0 v3 | reg,rm | Q |  | VEC
+1:66:12 * L0 m v3 | reg,rm | Q |  | VEC
+1:f3:12 * | reg,rm | V | v2 | VEC
+1:f2:12 * | reg,rm | Dqu | v2 | VEC
+1:-:13 * L0 m | rm,reg | Qw |  | VEC
+1:66:13 * L0 m | rm,reg | Qw |  | VEC
+1:-:14-15 * v3 | reg,rm | V |  | VEC
+1:66:14-15 * v3 | reg,rm | V |  | VEC
+1:-:16 * L0 v3 | reg,rm | Q |  | VEC
+1:66:16 * L0 m v3 | reg,rm | Q |  | VEC
+1:f3:16 * | reg,rm | V | v2 | VEC
+1:-:17 * L0 m | rm,reg | Qw |  | VEC
+1:66:17 * L0 m | rm,reg | Qw |  | VEC
+1:-:28 * | reg,rm | Va |  | VEC
+1:66:28 * | reg,rm | Va |  | VEC
+1:-:29 * | rm,reg | Vwa |  | VEC
+1:66:29 * | rm,reg | Vwa |  | VEC
+1:-:2b * m | rm,reg | Vwa |  | VEC
+1:66:2b * m | rm,reg | Vwa |  | VEC
+1:-:2e-2f * | reg,rm | D |  | VECF
+1:66:2e-2f * | reg,rm | Q |  | VECF
+1:-:51 * | reg,rm | V |  | VEC
+1:66:51 * | reg,rm | V |  | VEC
+1:f3:51 * v3 | reg,rm | D |  | VEC
+1:f2:51 * v3 | reg,rm | Q |  | VEC
+1:-:52-53 * | reg,rm | V |  | VEC
+1:f3:52-53 * v3 | reg,rm | D |  | VEC
+1:-:54-57 * v3 | reg,rm | V |  | VEC
+1:66:54-57 * v3 | reg,rm | V |  | VEC
+1:-:58-59 * v3 | reg,rm | V |  | VEC
+1:66:58-59 * v3 | reg,rm | V |  | VEC
+1:f3:58-59 * v3 | reg,rm | D |  | VEC
+1:f2:58-59 * v3 | reg,rm | Q |  | VEC
+1:-:5a * | reg,rm | Hu |  | VEC
+1:66:5a * | reg,rm | V |  | VEC
+1:f3:5a * v3 | reg,rm | D |  | VEC
+1:f2:5a * v3 | reg,rm | Q |  | VEC
+1:-:5b * | reg,rm | V |  | VEC
+1:66:5b * | reg,rm | V |  | VEC
+1:f3:5b * | reg,rm | V |  | VEC
+1:-:5c-5f * v3 | reg,rm | V |  | VEC
+1:66:5c-5f * v3 | reg,rm | V |  | VEC
+1:f3:5c-5f * v3 | reg,rm | D |  | VEC
+1:f2:5c-5f * v3 | reg,rm | Q |  | VEC
+1:66:60-6d * v3 | reg,rm | V |  | VEC
+1:66:6f * | reg,rm | Va |  | VEC
+1:f3:6f * | reg,rm | Vu |  | VEC
+1:66:70 * | reg,rm,i8 | V |  | VEC
+1:f3:70 * | reg,rm,i8 | V |  | VEC
+1:f2:70 * | reg,rm,i8 | V |  | VEC
+1:66:74-76 * v3 | reg,rm | V |  | VEC
+1:66:7c-7d * v3 | reg,rm | V | v2 | VEC
+1:f2:7c-7d * v3 | reg,rm | V | v2 | VEC
+1:f3:7e * L0 | reg,rm | Q |  | VEC
+1:66:7f * | rm,reg | Vwa |  | VEC
+1:f3:7f * | rm,reg | Vwu |  | VEC
+1:-:c2 v3 | reg,rm,i8 | V | i8<8 | VEC
+1:-:c2 v v3 | reg,rm,i8 | V | i8<32 | VEC
+1:66:c2 v3 | reg,rm,i8 | V | i8<8 | VEC
+1:66:c2 v v3 | reg,rm,i8 | V | i8<32 | VEC
+1:f3:c2 v3 | reg,rm,i8 | D | i8<8 | VEC
+1:f3:c2 v v3 | reg,rm,i8 | D | i8<32 | VEC
+1:f2:c2 v3 | reg,rm,i8 | Q | i8<8 | VEC
+1:f2:c2 v v3 | reg,rm,i8 | Q | i8<32 | VEC
+1:-:c6 * v3 | reg,rm,i8 | V |  | VEC
+1:66:c6 * v3 | reg,rm,i8 | V |  | VEC
+1:66:d0 * v3 | reg,rm | V | v2 | VEC
+1:f2:d0 * v3 | reg,rm | V | v2 | VEC
+1:66:d1-d3 * v3 | reg,rm | X |  | VEC
+1:66:d4-d5 * v3 | reg,rm | V |  | VEC
+1:66:d6 * L0 | rm,reg | Qw |  | VEC
+1:66:d8-e0 * v3 | reg,rm | V |  | VEC
+1:66:e1-e2 * v3 | reg,rm | X |  | VEC
+1:66:e3-e5 * v3 | reg,rm | V |  | VEC
+1:66:e6 * | reg,rm | V |  | VEC
+1:f3:e6 * | reg,rm | Hu |  | VEC
+1:f2:e6 * | reg,rm | V |  | VEC
+1:66:e7 * m | rm,reg | Vwa |  | VEC
+1:66:e8-ef * v3 | reg,rm | V |  | VEC
+1:f2:f0 * m | reg,rm | Vu | v2 | VEC
+1:66:f1-f3 * v3 | reg,rm | X |  | VEC
+1:66:f4-f6 * v3 | reg,rm | V |  | VEC
+1:66:f8-fe * v3 | reg,rm | V |  | VEC
+2:66:00-0b * v3 | reg,rm | V | v2 | VEC
+2:66:10  | reg,rm | V | v2 | VEC
+2:66:14-15  | reg,rm | V | v2 | VEC
+2:66:17 * | reg,rm | V | v2 | VECF
+2:66:18 v W0 | reg,rm | D |  | VEC
+2:66:19 v W0 L1 | reg,rm | Q |  | VEC
+2:66:1a v W0 L1 m | reg,rm | X |  | VEC
+2:66:1c-1e * | reg,rm | V | v2 | VEC
+2:66:20 * | reg,rm | Hu | v2 | VEC
+2:66:21 * | reg,rm | Q4u | v2 | VEC
+2:66:22 * | reg,rm | Q8u | v2 | VEC
+2:66:23 * | reg,rm | Hu | v2 | VEC
+2:66:24 * | reg,rm | Q4u | v2 | VEC
+2:66:25 * | reg,rm | Hu | v2 | VEC
+2:66:28-29 * v3 | reg,rm | V | v2 | VEC
+2:66:2a * m | reg,rm | Va | v2 | VEC
+2:66:2b * v3 | reg,rm | V | v2 | VEC
+2:66:2c-2d v W0 m v3 | reg,rm | V |  | VEC
+2:66:2e-2f v W0 m v3 | rm,reg | Vw |  | VEC
+2:66:30 * | reg,rm | Hu | v2 | VEC
+2:66:31 * | reg,rm | Q4u | v2 | VEC
+2:66:32 * | reg,rm | Q8u | v2 | VEC
+2:66:33 * | reg,rm | Hu | v2 | VEC
+2:66:34 * | reg,rm | Q4u | v2 | VEC
+2:66:35 * | reg,rm | Hu | v2 | VEC
+2:66:36 v W0 L1 v3 | reg,rm | V |  | VEC
+2:66:37-40 * v3 | reg,rm | V | v2 | VEC
+2:66:41 * L0 | reg,rm | X | v2 | VEC
+2:66:45 v v3 | reg,rm | V |  | VEC
+2:66:46 v W0 v3 | reg,rm | V |  | VEC
+2:66:47 v v3 | reg,rm | V |  | VEC
+2:66:58 v W0 | reg,rm | D |  | VEC
+2:66:59 v W0 | reg,rm | Q |  | VEC
+2:66:5a v W0 L1 m | reg,rm | X |  | VEC
+2:66:78 v W0 | reg,rm | B |  | VEC
+2:66:79 v W0 | reg,rm | W |  | VEC
+2:66:8c v m v3 | reg,rm | V |  | VEC
+2:66:8e v m v3 | rm,reg | Vw |  | VEC
+2:66:96-98 v v3 | reg,rm | V |  | VEC
+2:66:9a v v3 | reg,rm | V |  | VEC
+2:66:9c v v3 | reg,rm | V |  | VEC
+2:66:9e v v3 | reg,rm | V |  | VEC
+2:66:a6-a8 v v3 | reg,rm | V |  | VEC
+2:66:aa v v3 | reg,rm | V |  | VEC
+2:66:ac v v3 | reg,rm | V |  | VEC
+2:66:ae v v3 | reg,rm | V |  | VEC
+2:66:b6-b8 v v3 | reg,rm | V |  | VEC
+2:66:ba v v3 | reg,rm | V |  | VEC
+2:66:bc v v3 | reg,rm | V |  | VEC
+2:66:be v v3 | reg,rm | V |  | VEC
+2:66:99 v W0 v3 | reg,rm | D |  | VEC
+2:66:9b v W0 v3 | reg,rm | D |  | VEC
+2:66:9d v W0 v3 | reg,rm | D |  | VEC
+2:66:9f v W0 v3 | reg,rm | D |  | VEC
+2:66:a9 v W0 v3 | reg,rm | D |  | VEC
+2:66:ab v W0 v3 | reg,rm | D |  | VEC
+2:66:ad v W0 v3 | reg,rm | D |  | VEC
+2:66:af v W0 v3 | reg,rm | D |  | VEC
+2:66:b9 v W0 v3 | reg,rm | D |  | VEC
+2:66:bb v W0 v3 | reg,rm | D |  | VEC
+2:66:bd v W0 v3 | reg,rm | D |  | VEC
+2:66:bf v W0 v3 | reg,rm | D |  | VEC
+2:66:99 v W1 v3 | reg,rm | Q |  | VEC
+2:66:9b v W1 v3 | reg,rm | Q |  | VEC
+2:66:9d v W1 v3 | reg,rm | Q |  | VEC
+2:66:9f v W1 v3 | reg,rm | Q |  | VEC
+2:66:a9 v W1 v3 | reg,rm | Q |  | VEC
+2:66:ab v W1 v3 | reg,rm | Q |  | VEC
+2:66:ad v W1 v3 | reg,rm | Q |  | VEC
+2:66:af v W1 v3 | reg,rm | Q |  | VEC
+2:66:b9 v W1 v3 | reg,rm | Q |  | VEC
+2:66:bb v W1 v3 | reg,rm | Q |  | VEC
+2:66:bd v W1 v3 | reg,rm | Q |  | VEC
+2:66:bf v W1 v3 | reg,rm | Q |  | VEC
+2:66:db * L0 | reg,rm | X | aes | VEC
+2:66:dc-df * L0 v3 | reg,rm | X | aes | VEC
+2:-:c8-cd  | reg,rm | X | sha | VEC
+3:66:00-01 v W1 L1 | reg,rm,i8 | V |  | VEC
+3:66:02 v W0 v3 | reg,rm,i8 | V |  | VEC
+3:66:04-05 v W0 | reg,rm,i8 | V |  | VEC
+3:66:06 v W0 L1 v3 | reg,rm,i8 | V |  | VEC
+3:66:08-09 * | reg,rm,i8 | V | v2 i8<16 | VEC
+3:66:0a * v3 | reg,rm,i8 | D | v2 i8<16 | VEC
+3:66:0b * v3 | reg,rm,i8 | Q | v2 i8<16 | VEC
+3:66:0c-0f * v3 | reg,rm,i8 | V | v2 | VEC
+3:66:18 v W0 L1 v3 | reg,rm,i8 | X |  | VEC
+3:66:19 v W0 L1 | rm,reg,i8 | Xw |  | VEC
+3:66:38 v W0 L1 v3 | reg,rm,i8 | X |  | VEC
+3:66:39 v W0 L1 | rm,reg,i8 | Xw |  | VEC
+3:66:40 * v3 | reg,rm,i8 | V | v2 | VEC
+3:66:41 * L0 v3 | reg,rm,i8 | X | v2 | VEC
+3:66:42 * v3 | reg,rm,i8 | V | v2 | VEC
+3:66:44 * L0 v3 | reg,rm,i8 | X | aes | VEC
+3:66:46 v W0 L1 v3 | reg,rm,i8 | V |  | VEC
+3:66:4a-4c v W0 v3 | reg,rm,i8 | V | i8&15=0 | VEC
+3:66:df * L0 | reg,rm,i8 | X | aes | VEC
+3:-:cc  | reg,rm,i8 | X | sha | VEC

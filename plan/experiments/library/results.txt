@@ -1,0 +1,45 @@
+canary_move                 541 B   0.02s -:12: canary_move, this instruction is not in the list (rule 80, byte 534)
+canary_set                  345 B   0.02s -:8: canary_set, this instruction is not in the list (rule 80, byte 339)
+canary_compare              358 B   3.12s -:4: canary_compare, this could not be shown: the sum would have to be 0 or more (rule 16, byte 148)     needed: 1*x10 + 0 >= 0
+canary_same                 390 B   0.66s accepted
+canary_find_u8              345 B   1.82s -:5: canary_find_u8, this could not be shown: the sum would have to be 0 or more (rule 16, byte 148)     needed: 1*x10 + 0 >= 0
+canary_count_u8             927 B   5.75s -:4: canary_count_u8, this could not be shown: the sum would have to be 0 or more (rule 16, byte 104)     needed: -1*x12 + 1*n + -96 >= 0
+canary_find_text            381 B   0.02s -:3: canary_find_text, this is not the address of any memory that was given (rule 30, byte 36)
+canary_below_u32             57 B   0.20s accepted
+canary_below_u64             58 B   0.20s accepted
+canary_sum_u32              477 B   3.32s accepted
+canary_sum_f64              285 B   4.00s -:6: canary_sum_f64, this could not be shown: the sum would have to be 0 or more (rule 16, byte 208)     needed: -1*x10 + 1*n + -1 >= 0
+canary_dot_f64              395 B   6.07s -:7: canary_dot_f64, this could not be shown: the sum would have to be 0 or more (rule 16, byte 256)     needed: -4*x11 + -1*x14 + 1*n + -4 >= 0
+canary_dot_f32              515 B   5.79s -:7: canary_dot_f32, this could not be shown: the sum would have to be 0 or more (rule 16, byte 296)     needed: -8*x11 + -1*x14 + 1*n + -8 >= 0
+canary_add_f32              437 B   9.21s accepted
+canary_range_i32            435 B   0.50s -:11: canary_range_i32, this instruction is not in the list (rule 80, byte 408)
+canary_random                73 B   0.02s accepted
+canary_utf8                 328 B   8.24s -:4: canary_utf8, this could not be shown: the sum would have to be 0 or more (rule 16, byte 50)     needed: -1*x9 + 1*n + -1 >= 0
+canary_number_read          264 B   4.04s -:5: canary_number_read, this could not be shown: the sum would have to be 0 or more (rule 16, byte 105)     needed: -1*x11 + -1*x14 + 1*n + -1 >= 0
+canary_json                1397 B  13.84s canary: no steps left. --steps gives more than the usual 68719476736
+canary_sha256_end           231 B   0.02s -:8: canary_sha256_end, this instruction is not in the list (rule 80, byte 221)
+canary_crc32c                89 B   0.21s accepted
+canary_hash                 332 B   0.77s accepted
+canary_sort_u32             716 B   3.35s -:8: canary_sort_u32, nothing says what memory this belongs to (rule 31, byte 256)
+canary_sort_u64             670 B   5.61s -:5: canary_sort_u64, this could not be shown: the sum would have to be 0 or more (rule 16, byte 128)     needed: -2*x10 + 1*n + -1 >= 0
+canary_map_put              164 B   2.24s -:5: canary_map_put, this could not be shown: the sum would have to be 0 or more (rule 16, byte 134)     needed: -1*x13 + 1*c + -1 >= 0
+canary_map_find             122 B   0.78s -:5: canary_map_find, this could not be shown: the sum would have to be 0 or more (rule 16, byte 106)     needed: -1*x10 + 1*c + -1 >= 0
+canary_map_drop             241 B   7.02s -:6: canary_map_drop, nothing says what memory this belongs to (rule 31, byte 211)
+canary_take_u32             162 B   0.22s accepted
+canary_sum_by_u32           164 B   0.24s accepted
+canary_join_u32             175 B   2.79s accepted
+canary_alive                 83 B   0.44s accepted
+canary_within               166 B   2.11s accepted
+canary_links                375 B   4.94s -:4: canary_links, this could not be shown: the sum would have to be 0 or more (rule 16, byte 88)     needed: -8*x14 + 1*n + -15 >= 0
+canary_layers               927 B   0.02s -:4: canary_layers, this is not the address of any memory that was given (rule 30, byte 25)
+canary_reach                261 B   3.51s -:8: canary_reach, this could not be shown: the sum would have to be 0 or more (rule 16, byte 232)     needed: -1*x19 + 1*n + -1 >= 0
+canary_add                    9 B   0.02s accepted
+canary_next                  39 B   0.02s accepted
+canary_try_lock              32 B   0.01s accepted
+canary_unlock                 7 B   0.01s accepted
+canary_ring_put              52 B   0.02s accepted
+canary_ring_take             50 B   0.02s accepted
+canary_queue_start           50 B   0.11s accepted
+canary_queue_put             91 B   0.03s accepted
+canary_queue_take            99 B   0.04s accepted
+22 accepted; left out for tables or calls: 11 canary_hex_write canary_hex_read canary_base64_write canary_base64_read canary_number_write canary_sha256_start canary_sha256_blocks canary_sha256_blocks_ni canary_order_u32 canary_where_u32 canary_place

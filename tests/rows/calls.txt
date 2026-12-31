@@ -1,0 +1,52 @@
+# Tries calls, kept names and memory of its own
+fn least(a: u64, b: u64) -> u64 gives result <= a, result <= b
+    r = a if a <= b else b
+    return r
+
+fn sum(a: read u32[n], n) -> u64
+    s = 0
+    i = 0
+  link more
+    if i >= n -> done
+    x = a[i]
+    s += x
+    i += 1
+    -> more
+  link done
+    return s
+
+# The first k elements of a and of b, k no more than both have
+fn both(keep a: read u32[n], n, keep b: read u32[m], keep m, k) -> u64
+    keep q = least(n, k)
+    keep h = least(q, m)
+    keep s = sum(a, h)
+    t = sum(b, h)
+    s += t
+    return s
+
+fn digits(v: u64, out: write u8[20]) -> u64 gives result <= 20
+    room: local u8[32]
+    i = 20
+    ten = 10
+  link next
+    if i == 0 -> stop
+    q = v / ten
+    r = v % ten
+    r += 48
+    v = q
+    i -= 1
+    room[i] = r
+    if v != 0 -> next
+  link stop
+    n = 20 - i
+    k = 0
+  link copy
+    if i >= 20 -> done
+    if k >= 20 -> done
+    c = room[i]
+    out[k] = c
+    i += 1
+    k += 1
+    -> copy
+  link done
+    return k

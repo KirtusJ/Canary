@@ -22,9 +22,9 @@ jobs:
           git -C ../splendida checkout -q FETCH_HEAD
           cargo build -q --release --offline --locked --manifest-path ../splendida/Cargo.toml --bin splendida-order
           echo "SPLENDIDA=$(realpath ../splendida/target/release/splendida-order)" >> "$GITHUB_ENV"
-      - name: The checker is the one published in Emperor, at a fixed commit of its branch canary
+      - name: The checker is the one published in Emperor, at a fixed commit
         run: |
-          git init -q ../emperor && git -C ../emperor fetch -q --depth 1 https://github.com/KirtusJ/Emperor c88ac2c467fa3cdbe0b496390b3f6229c35b317c
+          git init -q ../emperor && git -C ../emperor fetch -q --depth 1 https://github.com/KirtusJ/Emperor f18b7c72b7c6783db863a0cecd4f602c5e980312
           git -C ../emperor checkout -q FETCH_HEAD
           for f in check sum x86 arm module; do cmp "src/$f.rs" "../emperor/languages/contracts/$f.rs"; done
       - run: tests/run.sh
@@ -52,6 +52,49 @@ jobs:
           ./target/release/canary header std/std.json > canary.h
           gcc -O2 -Iinclude -I. tests/workers.c std.obj -o workers.exe
           ./workers.exe 2
+  # Version 0.2: the canary command out of the texts in tools/, made by Humboldt, and tested by a Humboldt program
+  tools:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04, humboldt: humboldt, system: "", canary: canary }
+          - { os: windows-2025, humboldt: humboldt.exe, system: "=windows", canary: canary.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: { repository: KirtusJ/Humboldt, ref: 3ded683c4575443fe18b5a186da3fb5565a9a6ab, path: humboldt }
+      - shell: bash
+        run: |
+          H=humboldt/${{ matrix.humboldt }}
+          $H run tools/build.txt --read . --allow programs --allow log --output archive
+          $H run humboldt/src/build.hb archive ${{ matrix.system }} --read humboldt/src --allow programs --output ${{ matrix.canary }} --executable
+          $H run tests/command.txt =./${{ matrix.canary }} =$H --read . --allow commands --steps 100000000000
+          for f in tests/rows/*.txt; do for m in x86-64 arm64; do ./${{ matrix.canary }} make $f --for $m -o out.canary && sha256sum out.canary; done; done
+          for f in tests/compiled/fram_*.txt; do ./${{ matrix.canary }} make $f --steps 1000000000000 | grep 'always ends' || echo "$f IS NOT ACCEPTED"; done | tee out.txt; [ $(grep -c 'always ends' out.txt) -ge 12 ]
+          C=$PWD/${{ matrix.canary }}; O=${{ matrix.system == '' && 'many.o' || 'many.obj' }}; cd tests/linked
+          $C make many.txt -o many.canary; $C header many.canary -o many.h; $C object many.canary -o $O; gcc -Wall -Werror -O2 use.c $O -o use.exe
+          [ "$(./use.exe | tr -d '\r')" = "100 HELLO, WORLD 295 295 13 HELLO, WORLD 8" ]
+      - shell: bash
+        run: humboldt/${{ matrix.humboldt }} run tests/places.txt --read . --steps 10000000000
+      - name: The library in rows, accepted for both processors, and its judges on both
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq gcc-aarch64-linux-gnu qemu-user
+          sh library/judge/build.sh ./canary x86-64 lib-x86-64 && lib-x86-64/judge && lib-x86-64/threads
+          sh library/judge/build.sh ./canary arm64 lib-arm64 && qemu-aarch64 lib-arm64/judge && qemu-aarch64 lib-arm64/threads 20000
+      # Judges from outside, only on Linux: known attacks, random functions against a model of the page on both processors, and lies about honest functions
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq gcc-aarch64-linux-gnu qemu-user llvm
+          pip install --break-system-packages unicorn capstone
+          python3 attacks/judges/calls.py humboldt/humboldt ./canary 60 ${{ github.run_number }}
+          for m in x86-64 arm64; do
+            python3 attacks/judges/command.py ./canary attacks/$m.txt
+            python3 attacks/judges/meaning.py ./canary $m 90 ${{ github.run_number }}000
+            python3 attacks/judges/lies.py humboldt/humboldt ./canary $m 60 ${{ github.run_number }}
+            python3 attacks/judges/stale.py humboldt/humboldt ./canary $m 60 ${{ github.run_number }}
+          done
   proof:
     runs-on: ubuntu-24.04
     steps:

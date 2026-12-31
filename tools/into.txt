@@ -1,0 +1,64 @@
+# The humboldt command with another last part of its archive. Its headers say how long the archive is, so they change too.
+const FUNCTIONS_ = 10
+fn executable(c, d) {
+    if len(c) < 1024 { no_command() }
+    if get4(c, 0) == 0x464c457f { return for_linux(c, d) }
+    if get2(c, 0) == 0x5a4d { return for_windows(c, d) }
+    no_command()
+}
+fn no_command() { stop("canary: this is no humboldt command of version 0.6 or later") }
+# Where the last part begins, with its length. 0 if there is no archive at `at`
+fn last_part(c, at) {
+    if at + 4 > len(c) { return 0 }
+    if get4(c, at) != FUNCTIONS_ + 1 { return 0 }
+    at += 4
+    for i in 0 .. FUNCTIONS_ { if at + 4 > len(c) { return 0 } at += 4 + get4(c, at) }
+    if at + 4 > len(c) { return 0 }
+    if at + 4 + get4(c, at) > len(c) { return 0 }
+    return at
+}
+fn for_linux(c, d) {
+    begin = get8(c, 184)
+    if get2(c, 56) != 4 or begin < 288 or begin > len(c) { no_command() }
+    at = last_part(c, begin)
+    if at == 0 { no_command() }
+    if at + 4 + get4(c, at) != len(c) or get8(c, 208) != len(c) - begin { no_command() }
+    h = bytes(begin)
+    paste(h, 0, c[0 : begin])
+    n = at + 4 - begin + len(d)
+    set8(h, 208, n)
+    set8(h, 216, n)
+    put(h, c[begin : at], size4(len(d)), d)
+    return 0
+}
+fn size4(n) { b = bytes(4) set4(b, 0, n) return b }
+# The third section holds the imports, the archive and an empty list of places
+fn for_windows(c, d) {
+    if get4(c, 64) != 0x4550 or c[408 : 414] != ".rdata" { no_command() }
+    raw = get4(c, 428)
+    rest = get4(c, 416)
+    if raw + rest > len(c) or raw < 512 or rest < 512 { no_command() }
+    # Behind the imports. Their length is not written down, and it is a multiple of 4
+    begin = raw + 64
+    at = 0
+    while begin < raw + 4096 {
+        at = last_part(c, begin)
+        if at { e = at + 4 + get4(c, at) if upto(e - raw, 4) + 12 == rest { break } }
+        at = 0
+        begin += 4
+    }
+    if at == 0 { no_command() }
+    n = at + 4 - raw + len(d)
+    pad = upto(n, 4) - n
+    rest = n + pad + 12
+    h = bytes(raw)
+    paste(h, 0, c[0 : raw])
+    set4(h, 96, upto(rest, 512))
+    set4(h, 144, 0x23000 + upto(rest, 4096))
+    set4(h, 240, 0x23000 + rest - 12)
+    set4(h, 416, rest)
+    set4(h, 424, upto(rest, 512))
+    put(h, c[raw : at], size4(len(d)), d, bytes(pad), "\x00\x10\0\0\x0c\0\0\0\0\0\0\0", bytes(upto(rest, 512) - rest))
+    return 0
+}
+fn upto(n, size) { return (n + size - 1) / size * size }

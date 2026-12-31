@@ -1,0 +1,27 @@
+# The inner loop of the solver: row = row * a - pivot * b, for rows of 1000 numbers. With the look at sizes that a language needs
+# whose overflow ends the program: 0 if a number is too large to go on with 64 bits.
+fn main(times) {
+    row = bytes(8000)
+    p = bytes(8000)
+    for i in 0 .. 1000 { set8(row, i * 8, i * 7 % 1000 - 500) set8(p, i * 8, i * 13 % 1000 - 500) }
+    bad = 0
+    for k in 0 .. number(times) { if pivot(row, p, 1, (k & 1) * 2 - 1) == 0 { bad += 1 } }
+    x = 0
+    for i in 0 .. 1000 { x += get8(row, i * 8) }
+    put(decimal(x), " ", decimal(bad), "\n")
+    return 0
+}
+fn pivot(row, p, a, b) {
+    i = 0
+    n = len(row)
+    while i < n {
+        v = get8(row, i)
+        q = get8(p, i)
+        if v != 0 or q != 0 {
+            if v + 0x40000000 >> 31 != 0 or q + 0x40000000 >> 31 != 0 { return 0 }
+            set8(row, i, v * a - q * b)
+        }
+        i += 8
+    }
+    return 1
+}

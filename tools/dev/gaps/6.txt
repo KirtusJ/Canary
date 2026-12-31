@@ -1,0 +1,10 @@
+fn f(a: read u8[6*n], n)
+    i = 0
+  link more
+    if i >= n -> done
+    j = i * 6
+    x = a[j]
+    i += 1
+    -> more
+  link done
+    return

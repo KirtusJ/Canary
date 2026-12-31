@@ -1,0 +1,168 @@
+# Runs functions of Canary's library through the command `canary` and compares the answers with its own, as tests/library.py does.
+# Input 0: the canary command. Input 1: the module. Input 2: rounds. Input 3: `each` starts it once for each case, `all` starts the
+# tool server once and hands it all cases.   Needs --allow commands
+const JOBS = 9
+data NAMES = "sum_u32\0find_u8\0count_u8\0hex_write\0crc32c\0sort_u32\0number_write\0below_u32\0same\0"
+# A growing text: the bytes and how many there are
+fn text(n) { t = list(2) t[0] = bytes(n) t[1] = 0 return t }
+fn add(t, d) {
+    n = t[1]
+    if n + len(d) > len(t[0]) { b = bytes(len(t[0]) * 2 + len(d)) paste(b, 0, t[0]) t[0] = b }
+    paste(t[0], n, d)
+    t[1] = n + len(d)
+    return 0
+}
+fn num(t, v) { return add(t, decimal(v)) }
+fn whole(t) { return t[0][0 : t[1]] }
+fn rnd(r, n) {
+    s = get8(r, 0)
+    s = s ^ s << 13
+    s = s ^ s >> 7
+    s = s ^ s << 17
+    set8(r, 0, s)
+    return (s >> 1) % n
+}
+fn size(r) { k = rnd(r, 4) if k == 0 { return rnd(r, 4) } if k == 1 { return rnd(r, 40) } return rnd(r, 250) }
+fn numbers(r, n, most) { b = bytes(n * 4) for i in 0 .. n { set4(b, i * 4, rnd(r, most)) } return b }
+fn letters(r, n, most) { b = bytes(n) for i in 0 .. n { b[i] = rnd(r, most) } return b }
+fn four(t, b) { add(t, "[") for i in 0 .. len(b) / 4 { if i > 0 { add(t, ",") } num(t, get4(b, i * 4)) } return add(t, "]") }
+fn single(t, b) { add(t, "[") for i in 0 .. len(b) { if i > 0 { add(t, ",") } num(t, b[i]) } return add(t, "]") }
+
+fn main(command_, module, rounds, how) {
+    r = bytes(8)
+    set8(r, 0, 20261224)
+    n = number(rounds)
+    q = text(1 << 16)
+    want = text(1 << 16)
+    bad = 0
+    for i in 0 .. JOBS * n {
+        a = text(4096)
+        w = text(4096)
+        job(i % JOBS, r, a, w)
+        if how == "each" { bad += one(command_, module, i % JOBS, pair(a, w)) }
+        else {
+            add(q, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"call\",\"arguments\":{\"name\":\"canary_")
+            add(q, nth(NAMES, i % JOBS)) add(q, "\",\"arguments\":") add(q, whole(a)) add(q, "}}}\n")
+            add(want, whole(w)) add(want, "\n")
+        }
+    }
+    if how != "each" { bad = compare(ask(command_, module, whole(q)), whole(want)) }
+    put(decimal(JOBS), " functions, ", decimal(n), " rounds each, ", decimal(bad), " wrong\n")
+    return bad > 0
+}
+fn pair(a, b) { l = list(2) l[0] = whole(a) l[1] = whole(b) return l }
+fn nth(d, i) { at = 0 while i > 0 { at = find(d, 0, at) + 1 i -= 1 } return d[at : find(d, 0, at)] }
+fn one(c, module, k, l) {
+    t = text(256)
+    add(t, c) add(t, "\0call\0") add(t, module) add(t, "\0canary_") add(t, nth(NAMES, k)) add(t, "\0") add(t, l[0])
+    o = command(whole(t), "")
+    if o[len(o) - 1] == 0 and starts(o, 0, l[1]) { return 0 }
+    return wrong(nth(NAMES, k), l[1], o)
+}
+fn wrong(name, want, got) { put(name, ": wanted ", want[0 : least(len(want), 100)], " got ", got[0 : least(len(got), 100)], "\n") return 1 }
+fn least(a, b) { if a < b { return a } return b }
+fn ask(c, module, q) {
+    t = text(256)
+    add(t, c) add(t, "\0mcp\0") add(t, module)
+    return command(whole(t), q)
+}
+# Each answer is a line. The part behind structuredContent is what `canary call` writes.
+fn compare(o, want) {
+    a = 0
+    b = 0
+    bad = 0
+    while b < len(want) {
+        e = find(want, '\n', b)
+        f = find(o, '\n', a)
+        w = want[b : e]
+        k = seek(o[0 : f], a, "structuredContent\":")
+        if starts(o, k, w) == 0 { bad += wrong("a function", w, o[a : f]) }
+        b = e + 1
+        a = least(f + 1, len(o))
+    }
+    return bad
+}
+fn starts(o, k, w) { if k + len(w) > len(o) { return 0 } return o[k : k + len(w)] == w }
+# The place behind w in o, from a on, or the end
+fn seek(o, a, w) {
+    loop {
+        a = find(o, w[0], a)
+        if a + len(w) > len(o) { return len(o) }
+        if o[a : a + len(w)] == w { return a + len(w) }
+        a += 1
+    }
+}
+# A case: its arguments go to a and the answer to w.
+fn job(k, r, a, w) {
+    add(a, "[")
+    n = size(r)
+    if k == 0 or k == 5 or k == 7 { words(k, r, a, w) return 0 }
+    if k == 6 {
+        v = rnd(r, 1 << 60) >> rnd(r, 60)
+        add(a, "\"") num(a, v) add(a, "\",{\"zero\":20}]")
+        d = bytes(20)
+        paste(d, 0, decimal(v))
+        add(w, "{\"result\":") num(w, len(decimal(v))) add(w, ",\"a1\":") single(w, d) return add(w, "}")
+    }
+    most = 256
+    if k == 1 or k == 2 { most = 9 }
+    b = letters(r, n, most)
+    if k == 3 {
+        single(a, b) add(a, ",") num(a, n) add(a, ",{\"zero\":") num(a, n * 2) add(a, "}]")
+        h = bytes(n * 2)
+        for i in 0 .. n { h[i * 2] = "0123456789abcdef"[b[i] >> 4] h[i * 2 + 1] = "0123456789abcdef"[b[i] & 15] }
+        add(w, "{\"a2\":") single(w, h) return add(w, "}")
+    }
+    add(w, "{\"result\":")
+    if k == 4 { add(a, "0,") single(a, b) add(a, ",") num(a, n) num(w, crc(b)) }
+    if k == 1 or k == 2 {
+        c = rnd(r, 11)
+        single(a, b) add(a, ",") num(a, n) add(a, ",") num(a, c)
+        if k == 1 { num(w, find(b, c, 0)) } else { num(w, count(b, c)) }
+    }
+    if k == 8 {
+        c = bytes(n)
+        paste(c, 0, b)
+        if n > 0 and rnd(r, 2) { i = rnd(r, n) c[i] = c[i] ^ 1 }
+        single(a, b) add(a, ",") single(a, c) add(a, ",") num(a, n)
+        num(w, b == c)
+    }
+    add(a, "]")
+    return add(w, "}")
+}
+fn words(k, r, a, w) {
+    n = size(r) / 2
+    b = numbers(r, n, 1 << 32)
+    if k > 0 { sort(b) }
+    if k == 5 {
+        x = bytes(n * 4)
+        for i in 0 .. n { set4(x, i * 4, get4(b, (n - 1 - i) * 4)) }
+        four(a, x) add(a, ",") num(a, n) add(a, ",{\"zero\":") num(a, n) add(a, "}]")
+        # What the working memory holds afterwards is not promised: only a0 is compared
+        add(w, "{\"a0\":") four(w, b)
+        return 0
+    }
+    four(a, b) add(a, ",") num(a, n)
+    v = 0
+    if k == 0 { for i in 0 .. n { v += get4(b, i * 4) } }
+    else { x = rnd(r, 1 << 32) add(a, ",") num(a, x) for i in 0 .. n { v += get4(b, i * 4) < x } }
+    add(a, "]")
+    add(w, "{\"result\":") num(w, v)
+    return add(w, "}")
+}
+fn sort(b) {
+    i = 4
+    while i < len(b) {
+        v = get4(b, i)
+        j = i
+        while j > 0 { if get4(b, j - 4) <= v { break } set4(b, j, get4(b, j - 4)) j -= 4 }
+        set4(b, j, v)
+        i += 4
+    }
+    return 0
+}
+fn crc(b) {
+    c = 0xffffffff
+    for i in 0 .. len(b) { c = c ^ b[i] for k in 0 .. 8 { c = c >> 1 ^ (c & 1) * 0x82f63b78 } }
+    return c ^ 0xffffffff
+}
