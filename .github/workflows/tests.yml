@@ -22,7 +22,7 @@ jobs:
           git -C ../splendida checkout -q FETCH_HEAD
           cargo build -q --release --offline --locked --manifest-path ../splendida/Cargo.toml --bin splendida-order
           echo "SPLENDIDA=$(realpath ../splendida/target/release/splendida-order)" >> "$GITHUB_ENV"
-      - name: The checker is the one published in Emperor, at a fixed commit of its branch canary
+      - name: The checker is the one published in Emperor, at a fixed commit
         run: |
           git init -q ../emperor && git -C ../emperor fetch -q --depth 1 https://github.com/KirtusJ/Emperor c88ac2c467fa3cdbe0b496390b3f6229c35b317c
           git -C ../emperor checkout -q FETCH_HEAD
@@ -77,6 +77,12 @@ jobs:
           [ "$(./use.exe | tr -d '\r')" = "100 HELLO, WORLD 295 295 13 HELLO, WORLD 8" ]
       - shell: bash
         run: humboldt/${{ matrix.humboldt }} run tests/places.txt --read . --steps 10000000000
+      - name: The library in rows, accepted for both processors, and its judges on both
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq gcc-aarch64-linux-gnu qemu-user
+          sh library/judge/build.sh ./canary x86-64 lib-x86-64 && lib-x86-64/judge && lib-x86-64/threads
+          sh library/judge/build.sh ./canary arm64 lib-arm64 && qemu-aarch64 lib-arm64/judge && qemu-aarch64 lib-arm64/threads 20000
       # Judges from outside, only on Linux: known attacks, random functions against a model of the page on both processors, and lies about honest functions
       - if: runner.os == 'Linux'
         run: |

@@ -1,6 +1,6 @@
 # Tools, in Humboldt
 
-The checker of [the rules](../rules/README.md) and what will feed it. Being built. What has attacked it so far is in [attacks](../attacks/README.md).
+Canary 0.2.0-alpha: the checker of [the rules](../rules/README.md) and what feeds it. What has attacked it so far is in [attacks](../attacks/README.md).
 
 | | |
 |---|---|
@@ -29,4 +29,14 @@ humboldt run tests/command.txt =./canary =humboldt --read . --allow commands --s
 
 The first two lines take a fifth of a second and need nothing but the `humboldt` command and its `build.hb`. The result is one file of 1.4 MB: 5 KB of it is Humboldt's gate, which is assembly, and the rest is made from the texts in this folder, the page and the two lists of instructions. Before a tool runs, Humboldt's receiver looks at its machine code, so nobody has to trust the translator either. No Rust, C, Python or shell takes part.
 
-They need Humboldt 0.6, for now its branch `functions`: `canary call` and `canary humboldt` use what the gate can do there.
+They need Humboldt 0.6 or later: `canary call` and `canary humboldt` use what the gate can do there.
+
+## Known limits
+
+None of these lets anything bad through: the checker refuses, or a tool stops.
+
+- The translator has fixed tables. A function can have up to 511 links, about 2,100 jumps and about 64 KiB of code, and a text up to 4,096 functions. Beyond that it says "canary has a mistake: one of its tools stopped with reason 33" ([issue 15](https://github.com/KirtusJ/Canary/issues/15)).
+- The scout can give up on a very long honest function and name a reason that is not the real one. Split the function.
+- A module does not say for which rules it was made. One that an earlier state of the rules accepted can be refused now ([issue 13](https://github.com/KirtusJ/Canary/issues/13)). Make it again.
+- It has no `adopt` for object files. A function from a compiler goes in as bytes: `on x86-64` and its code. It [accepts fewer of them](https://github.com/KirtusJ/Canary/issues/16) than 0.1.
+- `canary humboldt` leaves functions out that want memory of a fixed size above 65,535 elements ([issue 14](https://github.com/KirtusJ/Canary/issues/14)).

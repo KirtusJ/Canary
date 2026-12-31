@@ -80,7 +80,8 @@ fn canary_queue_start(at: shared u64[9], cells: shared u64[2*c], c) needs c >= 2
     if i < c -> more
     return
 
-# 1: done. 0: full. -1: others were faster `tries` times, try again.
+# 1: done. 0: full, or someone has begun to take out of the next cell and is not done yet. Then others may have made room behind it.
+# -1: others were faster `tries` times, try again.
 fn canary_queue_put(at: shared u64[9], cells: shared u64[2*c], c, v, tries: u32) -> i32 needs c >= 2 gives result >= -1, result <= 1
     left: u32 = tries
   link again
@@ -108,7 +109,8 @@ fn canary_queue_put(at: shared u64[9], cells: shared u64[2*c], c, v, tries: u32)
   link tired
     return -1
 
-# 1: done. 0: empty, and out stays as it was. -1: others were faster `tries` times, try again.
+# 1: done. 0: empty, or someone has begun to put into the next cell and is not done yet. Then there may be finished ones behind it,
+# even one that the caller has put in. out stays as it was. -1: others were faster `tries` times, try again.
 fn canary_queue_take(at: shared u64[9], cells: shared u64[2*c], c, out: write u64[1], tries: u32) -> i32 needs c >= 2 gives result >= -1, result <= 1
     left: u32 = tries
   link again

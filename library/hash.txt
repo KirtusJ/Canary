@@ -680,7 +680,8 @@ fn canary_crc32c(start: u32, a: read u8[n], n) -> u32
     c = c ^ 0xffffffff
     return c
 
-# A number for a table. Not for secrets: whoever knows the seed can make two texts with the same number.
+# A number for a table. Not for secrets, and no protection against chosen keys: anybody can make texts that have the same number
+# with every seed. A block of 16 that begins with the constant q below wipes out the seed and all that came before it.
 fn canary_hash(a: read u8[n], n, seed) -> u64
     q = 0xe7037ed1a0b428db
     h = seed ^ 0xa0761d6478bd642f

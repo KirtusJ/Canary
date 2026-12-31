@@ -4,7 +4,7 @@ For every rule of [CN02](../rules/README.md) a function that breaks it, and a go
 
 | | |
 |---|---|
-| [`x86-64.txt`](x86-64.txt) [`arm64.txt`](arm64.txt) | 139 pairs of functions as bytes, with a contract, what goes wrong and with which inputs |
+| [`x86-64.txt`](x86-64.txt) [`arm64.txt`](arm64.txt) | 147 pairs of functions as bytes, with a contract, what goes wrong and with which inputs |
 | `judges/forms.py FOLDER` | writes 152 pairs of whole modules, one for each sentence about the form of a file |
 | [`judges`](judges) | programs in Python that try all of this from outside. Nothing of Canary needs them |
 

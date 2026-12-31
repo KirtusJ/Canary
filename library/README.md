@@ -2,7 +2,7 @@
 
 The functions of Canary 0.1's library, written in the rows of Canary 0.2: one text for x86-64 and ARM64. The checker accepts all of them on both processors and says of each that it always ends. Each contract is as strong as in 0.1 or stronger.
 
-**Status:** new, of 24 December 2026. Tried by the judges [below](#judges), used by nobody yet. The checker shows that memory is used as promised, that the numbers under `gives` hold and that a function ends. It does not show that `sort` sorts. That is what the judges are for, and they only try.
+**Status:** new, of 24 December 2026. Tried by the judges [below](#judges) and by [another review](https://github.com/KirtusJ/Canary/issues/13), which found no wrong result in 503,360 calls, three sentences that said too much, repaired since, and one wrong test, repaired too. Used by nobody yet. The checker shows that memory is used as promised, that the numbers under `gives` hold and that a function ends. It does not show that `sort` sorts. That is what the judges are for, and they only try.
 
 ## Use
 

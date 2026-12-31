@@ -21,7 +21,7 @@ fn canary_alive(life: read i64[2*n], n, t: i64, out: write u32[n]) -> size gives
   link done
     return k
 
-# The nodes that are there at time t and touch a box, which is given like a node. Gives how many.
+# The nodes that are there at time t and overlap a box, which is given like a node. Gives how many. An edge in common is not enough.
 fn canary_within(place: read f32[6*n], life: read i64[2*n], n, box: read f32[6], t: i64, out: write u32[n]) -> size gives result <= n
     # The box from its low to its high corner
     x: f32 = box[0]
@@ -285,6 +285,7 @@ fn canary_reach(first: read u32[n + 1], n, to: read u32[m], m, distance: write u
     return tail
 
 # Gives each node a place by its layer: side by side in x, layers in y, groups in z. count is for working.
+# Nodes without a layer (2^32 - 1, in a circle or behind one) are not counted: those of one group all get the same place, far away.
 fn canary_place(layer: read u32[n], group: read u32[n], n, count: write u32[n], place: write f32[6*n])
     i = 0
   link clear

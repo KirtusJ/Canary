@@ -1,6 +1,6 @@
 # What the scout does not see, and what helps
 
-Collected while the library was written, and tried again with the `canary` command of the branch `compiled` (33f10b3), with Humboldt 35907d0. Every text here is honest: it stays inside of its memory, keeps its contract and ends. Each is the smallest I found. The checker accepted nothing wrong; it refuses, or says "may never end".
+Collected while the library was written, and tried again with the `canary` command at commit 33f10b3, with Humboldt 35907d0. Every text here is honest: it stays inside of its memory, keeps its contract and ends. Each is the smallest I found. The checker accepted nothing wrong; it refuses, or says "may never end".
 
 The order is by how often a case hurt while 61 functions were written.
 

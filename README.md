@@ -8,6 +8,27 @@
 
 You say which memory a function gets and what it may do with it. Canary follows every way through the machine code and accepts the function only if it touches nothing but that and its own stack, whatever its input is, as long as its caller keeps the contract. The bytes that were checked are the bytes that run, with only the distances of calls filled in. There is no compiler behind them and no runtime around them, and being checked costs nothing while they run.
 
+## Two versions, both here
+
+| | **0.2.0-alpha, the current one** | 0.1.2 |
+|---|---|---|
+| What it does | You write functions in [rows](tools/PAGE.md), one text for x86-64 and ARM64, or give them as bytes. It makes machine code and checks it | It checks what gcc, clang or an assembler made (`adopt`) |
+| Where it is | [`tools`](tools/README.md), [`rules`](rules/README.md), a [library in rows](library/README.md) | [`src`](src), [`docs`](docs/contracts.md), the [standard library](std/std.json) as machine code |
+| Made with | [Humboldt](https://github.com/KirtusJ/Humboldt) 0.6 or later | Rust |
+| Its modules | CN02 | CN01, also a [profile of Emperor](https://github.com/KirtusJ/Emperor/tree/main/languages/contracts) |
+| Used by | Tailorbird OS, Doom Canary | whoever has compiled code to check |
+
+Take 0.2 for new work. 0.1.2 stays until 0.2 can do everything it does: 0.2 has no `adopt` and no `graph`, and [accepts less of what compilers write](https://github.com/KirtusJ/Canary/issues/16). Both commands are called `canary`, and neither reads the modules of the other. `canary version` tells which one you have.
+
+Version 0.2, from this folder, with Humboldt's repository beside it:
+
+```sh
+sh tools/dev/build.sh ../Humboldt/humboldt ../Humboldt canary
+./canary page
+```
+
+Version 0.1.2, which the rest of this page is about:
+
 ```sh
 cargo build --release
 ./target/release/canary call std canary_sum_u32 '[[1,2,3],3]'
@@ -32,7 +53,7 @@ The array can be empty, and this function writes to it anyway. With `<` instead 
 
 [Write for it](docs/contracts.md) · [What is safe](docs/safety.md) · [The file](docs/format.md) · [The reviews](acr/README.md) · [The proof](proof/Canary.lean) · [Tests](tests/README.md) · [Artwork](design/README.md) · [License](LICENSE)
 
-This is an alpha, version 0.1.2. The [first reviews by others](acr/07_Reviews.md) found serious holes in 0.1, and they are closed. A [second review](acr/second/README.md) looked at ordinary use and at what is said here. As far as we know, all of these reviews were made by AI models, and no person has examined the checker yet. The next version is [being planned](https://github.com/KirtusJ/Canary/tree/foundation/plan). Do not rely on this one where a mistake would hurt.
+Both versions are alphas. The [first reviews by others](acr/07_Reviews.md) found serious holes in 0.1, and they are closed. A [second review](acr/second/README.md) looked at ordinary use and at what is said here, and a [third](acr/third/README.md) at the rules of 0.2 before most of it was built. As far as we know, all of these reviews were made by AI models, and no person has examined either checker yet. [What 0.2 still lacks](plan/07_Work.md#where-it-stands-31-december-2026) is in its plan, and its [known limits](tools/README.md#known-limits) beside the tools. Do not rely on either where a mistake would hurt. The current state is on `main`; the other branches are earlier work that it contains.
 
 ## How it works
 
@@ -61,7 +82,7 @@ The main rules are [proven in Lean](proof/Canary.lean) for a small processor: wh
 
 **A graph** of what calls what, `canary graph`. Every function in it has a position in space, a size and a life: from when it was there, and until when. In a module, time is the order of its functions. In the tool server it counts what was adopted and dropped. `--at` shows a moment. The same functions are in the library for your own graphs, which have nothing to do with this one.
 
-**Its relatives.** Canary belongs to [the Emperor family](https://github.com/KirtusJ/Emperor-Family). [Humboldt](https://github.com/KirtusJ/Humboldt) is a small language for programs that machines write. [Emperor](https://github.com/KirtusJ/Emperor) is a protocol that decides from exact bytes whether a function is *right*, for the few shapes it knows. [Splendida](https://github.com/KirtusJ/Splendida) proves such claims, or finds the smallest input that contradicts them. Canary decides whether a function of any shape can do *harm*. In [`examples/family`](examples/family/README.md) all four answer their question about the same eight bytes. Splendida also gave a [second opinion](examples/family/README.md#a-second-opinion-on-canary-itself) on the arithmetic in Canary's library. The five files of Canary's checker are also a [profile of Emperor](https://github.com/KirtusJ/Emperor/tree/canary/languages/contracts), a set of rules with a receiver of its own, still on a branch there.
+**Its relatives.** Canary belongs to [the Emperor family](https://github.com/KirtusJ/Emperor-Family). [Humboldt](https://github.com/KirtusJ/Humboldt) is a small language for programs that machines write. [Emperor](https://github.com/KirtusJ/Emperor) is a protocol that decides from exact bytes whether a function is *right*, for the few shapes it knows. [Splendida](https://github.com/KirtusJ/Splendida) proves such claims, or finds the smallest input that contradicts them. Canary decides whether a function of any shape can do *harm*. In [`examples/family`](examples/family/README.md) all four answer their question about the same eight bytes. Splendida also gave a [second opinion](examples/family/README.md#a-second-opinion-on-canary-itself) on the arithmetic in Canary's library. The five files of Canary's checker are also a [profile of Emperor](https://github.com/KirtusJ/Emperor/tree/main/languages/contracts), a set of rules with a receiver of its own.
 
 ## Numbers
 

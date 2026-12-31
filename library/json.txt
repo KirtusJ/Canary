@@ -118,7 +118,8 @@ fn canary_part_number_end(keep a: read u8[n], keep n, i) -> u64 needs i < n
 # Reads JSON into a flat list. Each entry has four numbers: kind, from, to, and the entry after everything inside of it.
 # Kinds: 1 object, 2 list, 3 text, 4 number, 5 true, 6 false, 7 null. In an object names and values alternate.
 # Texts stand there without their marks and as they are written, with every \. Gives the number of entries, or -(place + 1) of the first
-# mistake, or -(n + 2) if there is no room. It goes as deep as there is room, for what is open is kept in the list itself.
+# mistake (of a wrong word like nul: where it begins), or -(n + 2) if there is no room. Whether texts are UTF-8 is not looked at: canary_utf8 does that.
+# It goes as deep as there is room, for what is open is kept in the list itself.
 fn canary_json(keep a: read u8[n], keep n, keep entries: write u32[4*room], keep room) -> i64 needs n <= 4294967294 gives result <= room
     own: local u64[3]
     # own[0]: the innermost open entry, or none = 2^32 - 1. Its fourth number is the one around it.

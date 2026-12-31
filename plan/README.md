@@ -1,6 +1,6 @@
 # The plan for Canary 0.2
 
-*Kirtus Justus agreed to it on 24 December 2026. What is built stands on this branch until it has passed, and not on `main`.*
+*Kirtus Justus agreed to it on 24 December 2026. What was built stood on branches of its own until 31 December 2026. Since then it is on `main`, as 0.2.0-alpha beside 0.1.2, so that there is one place to look. The plan is not finished: [where it stands](07_Work.md#where-it-stands-31-december-2026).*
 
 Canary 0.1 showed that machine code can be checked before it runs, at no cost while it runs, whoever wrote it. It was built with Rust, C, Python and shell, its library came from gcc and clang, and its contracts were JSON. Kirtus Justus set the course for the next version: the whole language stands on **Emperor**, scripts are **Humboldt**, and the three need nobody else.
 

@@ -43,4 +43,4 @@ This is all the checker ever believes. It never searches. Where the way of a jum
 
 The checker goes through the code once, from the start and from each landing, as far as a jump, a return or the next landing. It keeps what is known about registers, places in the stack and flags as sums and facts. At a jump it has to show what the landing says. Between two ways nothing may stand but the byte that stops the program (`cc` on x86-64, `00` on ARM64). A module of 54 functions takes 10 to 30 milliseconds.
 
-[`src/check.rs`](../src/check.rs) is the definition, with a comment for each rule. [`src/x86.rs`](../src/x86.rs) and [`src/arm.rs`](../src/arm.rs) say what the instructions mean. The same files are a [profile of Emperor](https://github.com/KirtusJ/Emperor/tree/canary/languages/contracts).
+[`src/check.rs`](../src/check.rs) is the definition, with a comment for each rule. [`src/x86.rs`](../src/x86.rs) and [`src/arm.rs`](../src/arm.rs) say what the instructions mean. The same files are a [profile of Emperor](https://github.com/KirtusJ/Emperor/tree/main/languages/contracts).

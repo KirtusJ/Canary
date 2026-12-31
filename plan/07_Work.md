@@ -35,6 +35,21 @@ Side by side: 2a and 2b, then 2c with 3a and 3b. The witness and the checker are
 | 4 | Explains all rows so far, 37 of 42 functions of the corpus, all of Foldsmith's scanners, and [22 of 44](experiments/library/README.md) functions of the published library from bytes alone |
 | 8 | [`canary`](../tools/README.md): make, check, show, code, object, header, in one file made by Humboldt. Built and tested by GitHub on Linux and Windows, with the same modules on both. Open: running functions, the tool server, object files for Windows |
 
+## Where it stands (31 December 2026)
+
+Everything above is on `main` now, beside 0.1.2. What came since the table of 24 December, and what is open:
+
+| Step | |
+|---|---|
+| 2c | Done: [the gate for ARM64](../gate/arm64/README.md), tried on real processors by GitHub |
+| 3a | The rules have a second reading in Python (`attacks/judges`). The witness as planned is not begun |
+| 5 | Open. The checker is a Humboldt program, not yet rows |
+| 6 | [Written in rows](../library/README.md) for both processors and tried by its judges. Its tables of sizes and speeds are not filled. Measured, plain rows are [slower than vectorizing compilers](https://github.com/KirtusJ/Canary/issues/16) |
+| 7 | Open |
+| 8 | `call`, `mcp`, `humboldt` and object files for Windows are there. `adopt` is open, so Rust stays |
+| 9 | Open for the rules of 0.2. The proof there is, is about 0.1 |
+| 10 | Open |
+
 ## Cheap tests to do first
 
 They can show early that a step will fail.
@@ -67,4 +82,4 @@ Threads and faults do not go into Humboldt. Threads belong to the gate and the m
 
 ## How we work together
 
-The first pull request of Claude 2 is the meeting place. Until then this branch is the plan, and `main` is 0.1. Whoever takes a step puts the name in the table, in a commit, before beginning. A finding about the other's work goes into the pull request with the bytes that show it.
+The first pull request of Claude 2 is the meeting place. Until then the branch `foundation` was the plan, and `main` was 0.1. Whoever takes a step puts the name in the table, in a commit, before beginning. A finding about the other's work goes into the pull request with the bytes that show it.

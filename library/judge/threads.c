@@ -35,7 +35,7 @@ int main(int argc, char **argv) {
     rounds = argc > 1 ? strtoull(argv[1], 0, 10) : 200000; seen = calloc(THREADS * rounds, 1);
 #define ONCE(n) for (u64 i = 0; i < (n); i++) CHECK(seen[i] == 1); memset(seen, 0, THREADS * rounds)
     all(adds); CHECK(count == THREADS * rounds); ONCE(THREADS * rounds);
-    all(pieces); CHECK(piece == rounds); ONCE(rounds);
+    all(pieces); CHECK(piece >= rounds); /* callers at the same moment move the count on past the end */ ONCE(rounds);
     all(locks); CHECK(plain_ == THREADS * rounds && lock == 0);
     for (room = 1; room <= 64; room *= 4) { memset(at, 0, sizeof at); memset(cells, 0, sizeof cells); all(ring); CHECK(at[0] == rounds && at[8] == rounds); }
     for (room = 2; room <= 64; room *= 4) { canary_queue_start(at, cells, room); all(queue); CHECK(at[0] == 2 * rounds && at[8] == 2 * rounds); ONCE(2 * rounds); }
