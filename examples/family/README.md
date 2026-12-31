@@ -37,7 +37,7 @@ Canary would accept the function for 26 as well: it stays inside its contract ju
 
 ## A program in C that uses all three
 
-[`run.sh`](run.sh) builds [`host.c`](host.c). A rule written in Humboldt, [`rule.hn`](rule.hn), decides what happens. It can be replaced without building anything again. Canary's functions add and sort for it. Emperor's first example is linked in as one more function.
+[`run.sh`](run.sh) builds [`host.c`](host.c). A rule written in Humboldt, [`rule.hn`](rule.hn), decides what happens. It can be replaced without building anything again. It runs in Humboldt's portable machine for chips ([`device`](https://github.com/KirtusJ/Humboldt/tree/main/device), written in Rust), not in the `humboldt` command. Canary's functions add and sort for it. Emperor's first example is linked in as one more function, and the program checks it on two inputs. The comparisons with the average are made by the rule.
 
 ```sh
 examples/family/run.sh ./target/release/canary ../Emperor ../Humboldt
