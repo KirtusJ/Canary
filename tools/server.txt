@@ -104,13 +104,14 @@ fn answered(o, k, j) {
         return good_(id, join("{\"protocolVersion\":", string(u), ",\"capabilities\":{\"tools\":{}},", join(myself(), ",\"instructions\":", string(ABOUT_), "}")))
     }
     if m == "server/discover" {
-        return good_(id, join("{\"resultType\":\"complete\",\"supportedVersions\":[", string(VERSION), "],\"capabilities\":{\"tools\":{}},\"ttlMs\":0,\"cacheScope\":\"private\",\"_meta\":{\"io.modelcontextprotocol/", join(myself(), "},\"instructions\":", string(ABOUT_), "}")))
+        return good_(id, join("{\"resultType\":\"complete\",\"supportedVersions\":[", string(VERSION), "],\"capabilities\":{\"tools\":{}},\"ttlMs\":0,\"cacheScope\":\"private\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{", join(name_(), "},\"instructions\":", string(ABOUT_), "}")))
     }
     if m == "tools/list" { return good_(id, join("{\"resultType\":\"complete\",\"ttlMs\":0,\"cacheScope\":\"private\",\"tools\":[", one_line(TOOLS_), "]}")) }
     if m == "tools/call" { return tool(o, k, id, j[blank(j, smaller(p, len(j)) * (p >= 0)) : len(j)]) }
     return failed(id, "-32601", join("there is no method ", m))
 }
-fn myself() { return join("\"serverInfo\":{\"name\":\"canary\",\"version\":", string(VERSION_), "}") }
+fn myself() { return join("\"serverInfo\":{", name_(), "") }
+fn name_() { return join("\"name\":\"canary\",\"version\":", string(VERSION_), "}") }
 fn one_line(t) { t = copied(t) for i in 0 .. len(t) { if t[i] == '\n' { t[i] = ' ' } } return t }
 fn good_(id, d) { return join(join("{\"jsonrpc\":\"2.0\",\"id\":", id), ",\"result\":", d, "}\n") }
 fn failed(id, code, why) { return join(join("{\"jsonrpc\":\"2.0\",\"id\":", id, ",\"error\":{\"code\":"), code, ",\"message\":", join(string(why), "}}\n")) }
