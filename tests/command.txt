@@ -11,6 +11,8 @@ fn main(canary, humboldt) {
     files(s)
     calls(s)
     server(s)
+    itself(s, ASK, SELF)
+    itself(s, OLD, OLDSELF)
     if kind(humboldt) == 2 { into(s, humboldt) }
     put(decimal(s[1]), " uses of the command, ", decimal(s[2]), " wrong\n")
     return s[2] > 0
@@ -254,4 +256,18 @@ fn server(s) {
     if r[n] == 0 and r[0 : n] == ANSWERS { return 0 }
     s[2] = s[2] + 1
     put("--- mcp answers\n", r[0 : n], "---\n")
+}
+# What it says about itself, in the way of July 2026 and in the older one. Up to its instructions, which are long
+data ASK = "{\"id\":1,\"method\":\"server/discover\"}
+"
+data SELF = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"resultType\":\"complete\",\"supportedVersions\":[\"2026-07-28\"],\"capabilities\":{\"tools\":{}},\"ttlMs\":0,\"cacheScope\":\"private\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"canary\",\"version\":\"0.2.0-alpha\"}},\"instructions\":\""
+data OLD = "{\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}
+"
+data OLDSELF = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"canary\",\"version\":\"0.2.0-alpha\"},\"instructions\":\""
+fn itself(s, ask, want) {
+    r = command(three(s[0], "\0mcp", ""), ask)
+    s[1] = s[1] + 1
+    if len(r) > len(want) { if r[0 : len(want)] == want { return 0 } }
+    s[2] = s[2] + 1
+    put("--- mcp about itself\n", r[0 : len(r) - 1], "---\n")
 }
