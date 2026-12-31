@@ -1,0 +1,138 @@
+# What threads share. Each row on shared memory is one step that nothing can come between, in one order for all threads.
+# Nothing here waits: who gets no turn is told so and decides. So everything ends.
+
+# Adds, and gives what was there before.
+fn canary_add(p: shared u64[1], v) -> u64
+    old = add p[0] v
+    return old
+
+# Shares out 0 to n in pieces: gives where the next piece begins, or n if none is left. No two callers get the same. at begins with 0.
+# Each caller moves the count on by no more than was left when it looked. So with n up to 2^48 it would take 65535 callers at the same
+# moment before the count could go around and give out a piece twice.
+fn canary_next(at: shared u64[1], step, n) -> size needs step >= 1, n <= 281474976710656 gives result <= n
+    seen = at[0]
+    if seen >= n -> none
+    left = n - seen
+    left = step if step < left else left
+    i = add at[0] left
+    if i > n -> none
+    return i
+  link none
+    return n
+
+# 1 if the lock is ours now, else 0. A lock begins with 0.
+fn canary_try_lock(lock: shared u32[1]) -> i32 gives result >= 0, result <= 1
+    x = lock[0]
+    if x != 0 -> no
+    y: u32 = 1
+    z = exchange lock[0] y
+    if z != 0 -> no
+    return 1
+  link no
+    return 0
+
+# Gives the lock back.
+fn canary_unlock(lock: shared u32[1])
+    lock[0] = 0
+    return
+
+# A ring from one thread to one other. at[0] counts what was put in, at[8] what was taken out; both begin with 0.
+# c must be a power of two. 1 if it is done, 0 if the ring is full.
+fn canary_ring_put(at: shared u64[9], cells: shared u64[c], c, v) -> i32 needs c >= 1 gives result >= 0, result <= 1
+    h = at[0]
+    t = at[8]
+    d = h - t
+    if d >= c -> full
+    i = c - 1
+    i = i & h
+    cells[i] = v
+    h += 1
+    at[0] = h
+    return 1
+  link full
+    return 0
+
+# 1 if something was taken out, 0 if the ring is empty. Then out stays as it was.
+fn canary_ring_take(at: shared u64[9], cells: shared u64[c], c, out: write u64[1]) -> i32 needs c >= 1 gives result >= 0, result <= 1
+    t = at[8]
+    h = at[0]
+    if h == t -> empty
+    i = c - 1
+    i = i & t
+    v = cells[i]
+    out[0] = v
+    t += 1
+    at[8] = t
+    return 1
+  link empty
+    return 0
+
+# A queue from any number of threads to any number (after Dmitry Vyukov). Each cell is a turn and a value. at[0] and at[8] count.
+# c must be a power of two and at least 2: with one cell, full and empty look the same. canary_queue_start comes first, once.
+fn canary_queue_start(at: shared u64[9], cells: shared u64[2*c], c) needs c >= 2
+    at[0] = 0
+    at[8] = 0
+    i = 0
+  link more
+    j = i << 1
+    cells[j] = i
+    i += 1
+    if i < c -> more
+    return
+
+# 1: done. 0: full. -1: others were faster `tries` times, try again.
+fn canary_queue_put(at: shared u64[9], cells: shared u64[2*c], c, v, tries: u32) -> i32 needs c >= 2 gives result >= -1, result <= 1
+    left: u32 = tries
+  link again
+    if left == 0 -> tired
+    left -= 1
+    h = at[0]
+    i = c - 1
+    i = i & h
+    i = i << 1
+    turn = cells[i]
+    if turn == h -> ours
+    # A turn behind h: the cell still holds what nobody took. Counted around 2^64.
+    d = turn - h
+    if d >= 0x8000000000000000 -> full
+    -> again
+  link ours
+    next_ = h + 1
+    was = compare at[0] h next_
+    if was != h -> again
+    cells[i + 1] = v
+    cells[i] = next_
+    return 1
+  link full
+    return 0
+  link tired
+    return -1
+
+# 1: done. 0: empty, and out stays as it was. -1: others were faster `tries` times, try again.
+fn canary_queue_take(at: shared u64[9], cells: shared u64[2*c], c, out: write u64[1], tries: u32) -> i32 needs c >= 2 gives result >= -1, result <= 1
+    left: u32 = tries
+  link again
+    if left == 0 -> tired
+    left -= 1
+    h = at[8]
+    i = c - 1
+    i = i & h
+    i = i << 1
+    turn = cells[i]
+    next_ = h + 1
+    d = turn - next_
+    if d == 0 -> ours
+    if d >= 0x8000000000000000 -> empty
+    -> again
+  link ours
+    was = compare at[8] h next_
+    if was != h -> again
+    v = cells[i + 1]
+    out[0] = v
+    next_ = h + c
+    cells[i] = next_
+    return 1
+  link empty
+    return 0
+  link tired
+    return -1
