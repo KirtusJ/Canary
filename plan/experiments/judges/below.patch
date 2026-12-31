@@ -1,0 +1,209 @@
+diff --git a/src/check.rs b/src/check.rs
+index 563ffbe..6aa8839 100644
+--- a/src/check.rs
++++ b/src/check.rs
+@@ -125,7 +125,7 @@ pub enum Kind {
+     /// In a register for fractions: 4 or 8 bytes
+     Fraction(u32),
+     /// The size of an element, the number of bytes as a sum of the function's names, what may be done with it
+-    Memory { element: u32, bytes: Sum, mode: Mode },
++    Memory { element: u32, bytes: Sum, mode: Mode, /** No element is larger than this */ most: Option<Sum> },
+     /// Only as an output: the address that was given as this input
+     Same(u32),
+ }
+@@ -240,7 +240,7 @@ pub struct State {
+     pub parts: Vec<(Sum, u32, u32)>,
+ }
+ #[derive(Clone, Debug)]
+-pub struct Region { pub base: Sum, pub bytes: Sum, pub element: u32, pub mode: Mode }
++pub struct Region { pub base: Sum, pub bytes: Sum, pub element: u32, pub mode: Mode, pub most: Option<Sum> }
+ /// The names every place in a function shares: the stack pointer, the registers to be kept, the inputs, the free names.
+ pub struct Frame {
+     pub start: State,
+@@ -279,7 +279,7 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
+         Some(k) => matches!(k, Kind::Number(..)),
+         None => t.0 < inputs + c.free || out && t.0 == inputs + c.free && matches!(c.output, Some(Kind::Number(..))),
+     });
+-    let bytes = |k: &Kind| match k { Kind::Memory { bytes, .. } => number(bytes, false), _ => true };
++    let bytes = |k: &Kind| match k { Kind::Memory { bytes, most, .. } => number(bytes, false) && most.as_ref().is_none_or(|m| number(m, false)), _ => true };
+     if inputs > 64 || c.free > 64 || !c.inputs.iter().all(bytes) || !c.needs.iter().all(|x| number(x, false)) || !c.gives.iter().all(|x| number(x, true)) { return None }
+     if let Some(Kind::Memory { .. } | Kind::Number(0..=7 | 9..=15 | 17..=31 | 33..=63 | 65.., _)) = c.output { return None }
+     if let Some(Kind::Same(i)) = c.output { if !matches!(c.inputs.get(i as usize), Some(Kind::Memory { .. })) { return None } }
+@@ -318,13 +318,14 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
+     let own = |x: &Sum| x.replace(|n| names.get(n as usize).cloned());
+     let mut regions = Vec::new();
+     for (k, base) in c.inputs.iter().zip(&names) {
+-        if let Kind::Memory { element, bytes, mode } = k {
+-            if !matches!(element, 1 | 2 | 4 | 8 | 16 | 32 | 64) { return None }
++        if let Kind::Memory { element, bytes, mode, most } = k {
++            if !matches!(element, 1 | 2 | 4 | 8 | 16 | 32 | 64) || most.is_some() && *element > 8 { return None }
++            let most = match most { Some(m) => Some(own(m)?), None => None };
+             let bytes = own(bytes)?;
+             s.know(bytes.clone())?;
+             s.know(Sum::number(LONGEST).sub(&bytes)?)?;
+             s.know(Sum::number(FULL).sub(base)?.sub(&bytes)?)?;
+-            regions.push(Region { base: base.clone(), bytes, element: *element, mode: *mode });
++            regions.push(Region { base: base.clone(), bytes, element: *element, mode: *mode, most });
+         }
+     }
+     for n in &c.needs { let n = own(n)?; s.know(n)? }
+@@ -340,8 +341,8 @@ pub fn frame(m: &Machine, c: &Contract, b: &Body) -> Option<Frame> {
+     let (from, to) = b.locals;
+     if !(from <= to && to <= 0) || from < -b.stack || from & 15 != -m.entry & 15 && from != to { return None }
+     let place = match round { Some((x, zero)) if to > zero || from > zero => { if from != to { return None } Sum::name(x) } Some((x, zero)) => Sum::name(x).shift((from - zero) as i128)?, None => stack.shift(from as i128)? };
+-    regions.push(Region { base: place, bytes: Sum::number((to - from) as i128), element: 16, mode: Mode::Write });
+-    regions.push(Region { base: data, bytes: Sum::number(b.data.len() as i128), element: 64, mode: Mode::Read });
++    regions.push(Region { base: place, bytes: Sum::number((to - from) as i128), element: 16, mode: Mode::Write, most: None });
++    regions.push(Region { base: data, bytes: Sum::number(b.data.len() as i128), element: 64, mode: Mode::Read, most: None });
+     Some(Frame { start: s, regions, names, round })
+ }
+ 
+@@ -685,8 +686,9 @@ impl<'a, H: Helper> Checker<'a, H> {
+         names.extend(free);
+         let own = |x: &Sum, names: &[Sum]| x.replace(|n| names.get(n as usize).cloned());
+         for (k, base) in c.inputs.iter().zip(names.clone()) {
+-            let Kind::Memory { element, bytes, mode } = k else { continue };
++            let Kind::Memory { element, bytes, mode, most } = k else { continue };
+             let bytes = self.sum(own(bytes, &names))?;
++            let most = match most { Some(m) => Some(self.sum(own(m, &names))?), None => None };
+             let Some((i, t)) = self.h.memory(&self.s, &base, 0, *mode == Mode::Write).filter(|m| self.knows(&m.1)) else { return self.no(Why::Memory) };
+             let Some(r) = self.frame.regions.get(i).cloned() else { return self.no(Why::Memory) };
+             if i + 2 == self.frame.regions.len() && sp > self.body.locals.0 { return self.no(Why::Stack) }
+@@ -696,6 +698,9 @@ impl<'a, H: Helper> Checker<'a, H> {
+             self.show(&offset)?;
+             self.show(&bytes)?;
+             self.show(&rest)?;
++            // What the function believes about the elements has to be true, and what it writes has to keep what is promised here.
++            if let Some(m) = &most { let Some(have) = &r.most else { return self.no(Why::Permission) }; if r.element != *element { return self.no(Why::Permission) } let d = self.sum(m.sub(have))?; self.show(&d)? }
++            if let (Some(have), Mode::Write | Mode::Shared) = (&r.most, *mode) { let Some(m) = &most else { return self.no(Why::Permission) }; let d = self.sum(have.sub(m))?; self.show(&d)? }
+             let z = *element as i128 - 1;
+             if r.element < *element || offset.c & z != 0 || offset.t.iter().any(|t| t.1 & z != 0) { return self.no(Why::Aligned) }
+         }
+@@ -825,7 +830,7 @@ impl<'a, H: Helper> Checker<'a, H> {
+                 let Some((k, t)) = self.h.memory(&self.s, &a, 0, write).filter(|m| self.knows(&m.1)) else { return self.no(Why::Memory) };
+                 let Some(r) = self.frame.regions.get(k).cloned() else { return self.no(Why::Memory) };
+                 if k + 2 == self.frame.regions.len() && self.stack()? - self.m.red > self.body.locals.0 { return self.no(Why::Stack) }
+-                if r.mode == Mode::Shared || write && r.mode == Mode::Read { return self.no(Why::Permission) }
++                if r.mode == Mode::Shared || write && (r.mode == Mode::Read || r.most.is_some()) { return self.no(Why::Permission) }
+                 let offset = self.sum(a.sub(&r.base).and_then(|o| o.plus(&t, -(1 << 64))))?;
+                 let rest = self.sum(r.bytes.sub(&offset).and_then(|x| x.sub(&bytes)))?;
+                 self.show(&offset)?;
+@@ -834,7 +839,9 @@ impl<'a, H: Helper> Checker<'a, H> {
+             Op::Load(r, a, size, sign) => {
+                 let a = self.lin(&a)?;
+                 let n = self.natural(&a, size);
+-                let v = match self.reach(&a, size, false, n, false)? {
++                let place = self.reach(&a, size, false, n, false)?;
++                let reached = place.as_ref().err().cloned();
++                let v = match place {
+                     Ok(at) => match self.s.slots.iter().find(|s| s.at == at && s.size == size) {
+                         Some(s) if size == 8 => Some(s.value.clone()),
+                         // Four bytes are known as the lowest 32 bits of a sum.
+@@ -857,27 +864,37 @@ impl<'a, H: Helper> Checker<'a, H> {
+                     },
+                     Err(_) => None,
+                 };
++                let bound = match (reached, sign) { (Some((k, offset)), 0) => { let r = &self.frame.regions[k]; let z = r.element as i128 - 1; if size == r.element && offset.c & z == 0 && offset.t.iter().all(|t| t.1 & z == 0) { r.most.clone() } else { None } } _ => None };
+                 let v = match v {
+                     Some(v) => v,
+                     None if sign == 64 => { let h = 1i128 << (size * 8 - 1); let v = self.s.fresh(-h, h - 1); self.sum(v)? }
+                     None => { let v = self.s.fresh(0, if sign == 32 { (1 << 32) - 1 } else { (1i128 << (size * 8)) - 1 }); self.sum(v)? }
+                 };
++                if let Some(m) = bound { let d = self.sum(m.sub(&v))?; let _ = self.s.know(d); }
+                 self.put(r, v)?;
+             }
+             Op::Store(a, size, v) => {
+                 let a = self.lin(&a)?;
+                 let v = match v { Some(v) => Some(self.lin(&v)?), None => None };
+                 let n = self.natural(&a, size);
+-                if let Ok(at) = self.reach(&a, size, true, n, false)? {
+-                    self.forget(at, size as i64);
+-                    if let (Some(value), 4 | 8) = (v, size) { self.s.slots.push(Slot { at, size, value }) }
++                match self.reach(&a, size, true, n, false)? {
++                    Ok(at) => { self.forget(at, size as i64); if let (Some(value), 4 | 8) = (v, size) { self.s.slots.push(Slot { at, size, value }) } }
++                    Err((k, offset)) => if let Some(m) = self.frame.regions[k].most.clone() {
++                        let r = &self.frame.regions[k];
++                        let z = r.element as i128 - 1;
++                        if size != r.element || offset.c & z != 0 || offset.t.iter().any(|t| t.1 & z != 0) { return self.no(Why::Aligned) }
++                        let Some(v) = v else { return self.no(Why::Output) };
++                        let v = self.exact_or_new(&v, size * 8)?;
++                        let d = self.sum(m.sub(&v))?;
++                        self.show(&d)?;
++                    },
+                 }
+             }
+             Op::Touch { at, size, write, align } => {
+                 let a = self.lin(&at)?;
+-                if let (Ok(at), true) = (self.reach(&a, size, write, align, false)?, write) { self.forget(at, size as i64) }
++                match self.reach(&a, size, write, align, false)? { Ok(at) if write => self.forget(at, size as i64), Err((k, _)) if write && self.frame.regions[k].most.is_some() => return self.no(Why::Permission), _ => {} }
+             }
+-            Op::Atomic(a, size) => { let a = self.lin(&a)?; let _ = self.reach(&a, size, true, size, true)?; }
++            Op::Atomic(a, size) => { let a = self.lin(&a)?; if let Err((k, _)) = self.reach(&a, size, true, size, true)? { if self.frame.regions[k].most.is_some() { return self.no(Why::Permission) } } }
+             Op::Flags(x, y, w, full) => { let (x, y) = (self.lin(&x)?, self.lin(&y)?); self.s.flags = Some((x, y, w, full)); self.s.plain = None; self.s.bit = None; self.s.also = None }
+             Op::Also(c, x, y, w, full, bits) => {
+                 self.compare(c)?;
+diff --git a/src/contract.rs b/src/contract.rs
+index 2f6385a..a1e5a6e 100644
+--- a/src/contract.rs
++++ b/src/contract.rs
+@@ -59,10 +59,11 @@ fn kind(t: &str, names: &[String]) -> Result<Kind, String> {
+     let bad = || format!("no such type: {t}. There are u8 to u64, i8 to i64, size, f32, f64, and memory: read u32[n], write u8[2*n], shared u64[1]");
+     let (mode, rest) = t.split_once(' ').ok_or_else(bad)?;
+     let mode = match mode { "read" => Mode::Read, "write" => Mode::Write, "shared" => Mode::Shared, _ => return Err(bad()) };
++    let (rest, most) = match rest.split_once(" below ") { Some((r, m)) => (r, Some(sum(m, names)?.shift(-1).ok_or("a number is too large")?)), None => (rest, None) };
+     let (e, n) = rest.trim().strip_suffix(']').and_then(|r| r.split_once('[')).ok_or_else(bad)?;
+     let element = match e.trim() { "f32" => 4, "f64" => 8, "v128" => 16, "v256" => 32, e => number(e).ok_or_else(bad)?.0 / 8 };
+     let bytes = sum(n, names)?.times(element as i128).ok_or("a number is too large")?;
+-    Ok(Kind::Memory { element, bytes, mode })
++    Ok(Kind::Memory { element, bytes, mode, most })
+ }
+ /// `a <= b`, with <, >=, > and ==
+ pub fn rule(t: &str, names: &[String]) -> Result<Vec<Sum>, String> {
+diff --git a/src/main.rs b/src/main.rs
+index 058f409..2f6a744 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -186,7 +186,7 @@ pub fn show(m: &Module, name: Option<&str>) -> Result<String, String> {
+         let label = |x: u32| if (x as usize) < c.inputs.len() { format!("a{x}") } else if x < c.inputs.len() as u32 + c.free { format!("f{}", x as usize - c.inputs.len()) } else { "result".into() };
+         let kind = |k: &Kind| match k {
+             Kind::Number(w, s) => format!("{}{w}", if *s { "i" } else { "u" }), Kind::Fraction(n) => format!("f{}", n * 8), Kind::Same(i) => format!("a{i}"),
+-            Kind::Memory { element, bytes, mode } => format!("{} {} bytes in units of {element}", match mode { Mode::Read => "read", Mode::Write => "write", Mode::Shared => "shared" }, contract::show(bytes, &label)),
++            Kind::Memory { element, bytes, mode, .. } => format!("{} {} bytes in units of {element}", match mode { Mode::Read => "read", Mode::Write => "write", Mode::Shared => "shared" }, contract::show(bytes, &label)),
+         };
+         let sums = |l: &[canary::sum::Sum]| format!("[{}]", l.iter().map(|s| quote(&format!("{} >= 0", contract::show(s, &label)))).collect::<Vec<_>>().join(","));
+         let mut s = format!("{{\"name\":{},\"in\":[{}],\"out\":{},\"needs\":{},\"gives\":{}", quote(&m.names[i]), c.inputs.iter().map(|k| quote(&kind(k))).collect::<Vec<_>>().join(","), c.output.as_ref().map_or("null".into(), |k| quote(&kind(k))), sums(&c.needs), sums(&c.gives));
+diff --git a/src/module.rs b/src/module.rs
+index e80446c..ef175cd 100644
+--- a/src/module.rs
++++ b/src/module.rs
+@@ -53,7 +53,7 @@ impl<'a> Reader<'a> {
+             1 => Kind::Number(self.byte()? as u32, true),
+             2 => Kind::Fraction(self.byte()? as u32),
+             6 => Kind::Same(self.size()? as u32),
+-            n @ 3..=5 => Kind::Memory { element: self.byte()? as u32, bytes: self.sum()?, mode: [Mode::Read, Mode::Write, Mode::Shared][n as usize - 3] },
++            n @ (3..=5 | 7..=9) => { let (element, bytes) = (self.byte()? as u32, self.sum()?); Kind::Memory { element, bytes, mode: [Mode::Read, Mode::Write, Mode::Shared][(n as usize - 3) % 4], most: if n > 6 { Some(self.sum()?) } else { None } } }
+             _ => return None,
+         })
+     }
+@@ -97,7 +97,7 @@ impl Writer {
+             Kind::Number(w, s) => self.b.extend([*s as u8, *w as u8]),
+             Kind::Fraction(n) => self.b.extend([2, *n as u8]),
+             Kind::Same(i) => { self.b.push(6); self.size(*i as usize) }
+-            Kind::Memory { element, bytes, mode } => { self.b.extend([3 + *mode as u8, *element as u8]); self.sum(bytes) }
++            Kind::Memory { element, bytes, mode, most } => { self.b.extend([3 + *mode as u8 + 4 * most.is_some() as u8, *element as u8]); self.sum(bytes); if let Some(m) = most { self.sum(m) } }
+         }
+     }
+     pub fn contract(&mut self, c: &Contract) {
+diff --git a/src/native.rs b/src/native.rs
+index e60376c..fec1f45 100644
+--- a/src/native.rs
++++ b/src/native.rs
+@@ -151,7 +151,7 @@ pub fn call(l: &Loaded, m: &Module, which: usize, args: &[Value], free: &[u64],
+             (Value::Number(v), _) => { whole[i] = *v; i += 1 }
+             (Value::F32(v), _) => { parts[j] = v.to_bits() as u64; j += 1 }
+             (Value::F64(v), _) => { parts[j] = v.to_bits(); j += 1 }
+-            (Value::Memory(b), Kind::Memory { element, bytes, mode }) => {
++            (Value::Memory(b), Kind::Memory { element, bytes, mode, .. }) => {
+                 if value(bytes, &names) != b.len() as i128 { return Err(bad(&format!("memory of {} bytes where the contract says {}", b.len(), value(bytes, &names)))) }
+                 let mut x = Fenced::new(b.len(), *element as usize, at_end);
+                 x.bytes().copy_from_slice(b);

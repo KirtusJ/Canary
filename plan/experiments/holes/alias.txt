@@ -1,0 +1,6 @@
+fn bad(next: read u32[n] below n, other: write u32[n], n, at: u32) -> u64 needs at < n
+    big = 0xffffffff
+    other[at] = big
+    x = next[at]
+    y = next[x]
+    return y

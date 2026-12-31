@@ -1,0 +1,16 @@
+fn f(a: read u8[n], n)
+    i = 0
+  link next
+    if i >= n -> done
+    x = a[i]
+    e = i + 1
+    if x == 7 -> one
+    left = n - i
+    if left < 5 -> done
+    e = i + 4
+  link one
+    y = 3
+    i = e
+    -> next
+  link done
+    return

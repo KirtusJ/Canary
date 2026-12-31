@@ -1,0 +1,156 @@
+# The one sum everything rests on, after `holds` in src/check.rs of Canary 0.1:
+# times * goal - (how often * fact, for each fact) has no names left and is above -times.
+# A number lies in two values: low, 0 to 2^56 - 1, and high, with a sign. It is high * 2^56 + low, and below 2^100.
+# A factor stays as it is written, seven bits in each byte. So no product is above 2^63, where Humboldt would stop.
+const LOW = 0xffffffffffffff
+const HIGH = 0x100000000000     # 2^44
+# Places in w
+const POS = 0       # where to read next in b
+const FROM = 8      # the factor: first and last byte
+const TO = 16
+const XL = 24       # the number read last
+const XH = 32
+const PL = 40       # the product
+const PH = 48
+const NAMES = 56    # how many names there are
+const SUM = 64      # the constant so far, and from 80 on for each name its number, low and high
+const ROOM = 64
+
+fn workplace() { return bytes(80 + ROOM * 24) }
+fn factor(b, w) {
+    at = get8(w, POS)
+    set8(w, FROM, at)
+    while b[at] > 127 { at += 1 }
+    set8(w, TO, at)
+    set8(w, POS, at + 1)
+}
+fn small(b, w) {
+    at = get8(w, POS)
+    v = b[at]
+    if v > 127 { v = v & 127 k = 0 loop { at += 1 k += 7 c = b[at] v = v | (c & 127) << k if c < 128 { break } } }
+    set8(w, POS, at + 1)
+    return v
+}
+# A number with a sign: 0, -1, 1, -2 are 0, 1, 2, 3
+fn whole(b, w) {
+    at = get8(w, POS)
+    low = b[at]
+    high = 0
+    if low > 127 {
+        low = low & 127
+        k = 7
+        loop {
+            at += 1
+            c = b[at]
+            if k < 56 { low = low | (c & 127) << k } else { high = high | (c & 127) << k - 56 }
+            if c < 128 { break }
+            k += 7
+        }
+    }
+    set8(w, POS, at + 1)
+    odd = low & 1
+    low = low >> 1 | (high & 1) << 55
+    high = high >> 1
+    if odd { low = LOW - low high = -1 - high }
+    set8(w, XL, low)
+    set8(w, XH, high)
+}
+# The product of the number and the factor. 0 if it is far too large.
+fn product(b, w) {
+    x = get8(w, XL)
+    y = get8(w, XH)
+    at = get8(w, TO)
+    from = get8(w, FROM)
+    if at == from {
+        k = b[at]
+        x = x * k
+        set8(w, PL, x & LOW)
+        set8(w, PH, y * k + (x >> 56))
+        return 1
+    }
+    low = 0
+    high = 0
+    while at >= from {
+        k = b[at] & 127
+        low = low << 7
+        high = high * 128 + (low >> 56) + y * k
+        low = (low & LOW) + (x * k & LOW)
+        high += (x * k >> 56) + (low >> 56)
+        low = low & LOW
+        if high > HIGH * 8 or high < HIGH * -8 { return 0 }
+        at -= 1
+    }
+    set8(w, PL, low)
+    set8(w, PH, high)
+    return 1
+}
+# The product comes to what stands at a, or goes away from it. 0 if that is 2^100 or more.
+fn come(w, a) {
+    low = get8(w, a) + get8(w, PL)
+    high = get8(w, a + 8) + get8(w, PH) + (low >> 56)
+    return store(w, a, low & LOW, high)
+}
+fn go(w, a) {
+    low = get8(w, a) - get8(w, PL)
+    high = get8(w, a + 8) - get8(w, PH) + sar(low, 56)
+    return store(w, a, low & LOW, high)
+}
+fn store(w, a, low, high) {
+    set8(w, a, low)
+    set8(w, a + 8, high)
+    return high < HIGH and (high > -HIGH or high == -HIGH and low > 0)
+}
+# The place of a name
+fn named(w, x) {
+    n = 80 + get8(w, NAMES) * 24
+    i = 80
+    while i < n { if get8(w, i) == x { return i + 8 } i += 24 }
+    set8(w, NAMES, get8(w, NAMES) + 1)
+    set8(w, i, x)
+    set8(w, i + 8, 0)
+    set8(w, i + 16, 0)
+    return i + 8
+}
+# The sum that comes next, so often. 0 if a number becomes too large.
+fn count_(b, w, away) {
+    good = 1
+    whole(b, w)
+    a = SUM
+    n = small(b, w)
+    loop {
+        if product(b, w) == 0 { good = 0 }
+        else if away { if go(w, a) == 0 { good = 0 } }
+        else if come(w, a) == 0 { good = 0 }
+        if n == 0 { return good }
+        n -= 1
+        a = named(w, small(b, w))
+        whole(b, w)
+    }
+}
+# A case: times, goal, how many facts, and for each how often and the fact. 1 if the reason holds.
+fn holds(b, w) {
+    set8(w, NAMES, 0)
+    set8(w, SUM, 0)
+    set8(w, SUM + 8, 0)
+    factor(b, w)
+    times = get8(w, FROM)
+    last = get8(w, TO)
+    good = count_(b, w, 0)
+    for i in 0 .. small(b, w) {
+        factor(b, w)
+        if count_(b, w, 1) == 0 { good = 0 }
+    }
+    if good == 0 or b[times] == 0 { return 0 }
+    # No name may be left
+    for i in 0 .. get8(w, NAMES) { if get8(w, 88 + i * 24) != 0 or get8(w, 96 + i * 24) != 0 { return 0 } }
+    if get8(w, SUM + 8) >= 0 { return 1 }
+    # The rest is below zero. Is it above -times?
+    set8(w, FROM, times)
+    set8(w, TO, last)
+    set8(w, XL, 1)
+    set8(w, XH, 0)
+    if product(b, w) == 0 { return 1 }
+    come(w, SUM)
+    high = get8(w, SUM + 8)
+    return high > 0 or high == 0 and get8(w, SUM) > 0
+}

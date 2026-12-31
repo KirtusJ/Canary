@@ -1,0 +1,7 @@
+# Does a job of so many nanoseconds fit in one tick of 128 Hz? 1 if so, else 0.
+fn budget(d: u32) -> u32
+  gives result <= 1, 7812501*result + d >= 7812501, 4287154795*result + d <= 4294967295
+    if d > 7812500 -> late
+    return 1
+  link late
+    return 0

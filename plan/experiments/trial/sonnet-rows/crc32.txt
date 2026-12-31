@@ -1,0 +1,24 @@
+fn crc32(a: read u8[n], n) -> u32
+    crc: u32 = 0xffffffff
+    poly: u32 = 0xedb88320
+    i = 0
+  link more
+    if i >= n -> done
+    c: u32 = a[i]
+    crc ^= c
+    k = 0
+  link bit
+    if k >= 8 -> next
+    low: u32 = crc & 1
+    crc: u32 = crc >> 1
+    k += 1
+    if low == 0 -> bit
+    crc ^= poly
+    -> bit
+  link next
+    i += 1
+    -> more
+  link done
+    ones: u32 = 0xffffffff
+    crc ^= ones
+    return crc

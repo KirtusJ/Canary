@@ -1,0 +1,450 @@
+# Tests the gate.
+#   humboldt run test.txt gate =real --output cases      what to ask. =emulated leaves out what an emulator cannot do
+#   ./gate < cases > answers
+#   humboldt run test.txt gate =real answers             what was wrong
+use as, case
+const GATE = 0
+const REAL = 1
+const ANSWERS = 2      # nil when it only asks
+const NEXT = 3         # where the next answer begins
+const DONE = 4
+const WRONG = 5
+const NOW = 6          # the name of this test
+const TIME = 7         # milliseconds for each case
+const PIECES = 8
+const USED = 9
+const MAY = 10
+const KEPT = 11        # an answer for later
+
+const OWN = 0x500000   # the gate's memory, and where the kernel writes
+const OPEN = 0x510000
+const NEVER = 0x7fffffff
+
+fn main(gate, how, answers) {
+    t = list(12)
+    t[GATE] = gate
+    t[REAL] = how == "real"
+    t[ANSWERS] = answers
+    t[NEXT] = 16
+    t[DONE] = 0
+    t[WRONG] = 0
+    t[TIME] = 1000
+    shape(t, 0, 0, 0)
+    if kind(answers) != 0 { hello(t) }
+    through(t)
+    faults(t)
+    memory(t)
+    loops(t)
+    lost(t)
+    codes(t)
+    traces(t)
+    if t[REAL] { calls(t) inside(t) }
+    if kind(answers) == 0 { return 0 }
+    if t[NEXT] != len(answers) { wrong(t, "there are more or fewer answers") }
+    put(decimal(t[DONE]), " cases, ", decimal(t[WRONG]), " wrong\n")
+    return t[WRONG] > 0
+}
+fn hello(t) {
+    a = t[ANSWERS]
+    t[NOW] = "the beginning"
+    if len(a) < 16 { return wrong(t, "no answer at all") }
+    if a[0 : 4] != "CG01" { wrong(t, "a wrong first word") }
+    if get4(a, 4) != t[REAL] { wrong(t, "the wall") }
+    return 0
+}
+fn wrong(t, why) {
+    t[WRONG] = t[WRONG] + 1
+    if t[WRONG] < 40 { put(t[NOW], ", answer ", decimal(t[DONE]), ": ", why, "\n") }
+    return 0
+}
+
+# ---- Asking
+fn shape(t, pieces, used, may) { t[PIECES] = pieces t[USED] = used t[MAY] = may return 0 }
+fn code(t, name_, text, cases) {
+    t[NOW] = name_
+    s = assemble(text, CODE_AT)
+    if kind(s[ERROR]) != 0 { return wrong(t, s[ERROR]) }
+    if kind(t[ANSWERS]) == 0 { put(head(s[SIZE], cases, t[TIME], pieces_(t[PIECES], t[USED], t[MAY])), s[OUT][0 : s[SIZE]]) }
+    return 0
+}
+# A case in which every register has something else in it
+fn fresh(t) {
+    c = bytes(MEMORY + t[PIECES] * t[USED])
+    for i in 0 .. 30 { set8(c, i * 8, 0x0101010101010101 * i + 0x7060504030201) }
+    set8(c, 240, BACK)
+    set8(c, SP, 0x2000200000)
+    for i in 0 .. 512 { c[VECTORS + i] = i * 37 + 11 & 255 }
+    for i in MEMORY .. len(c) { c[i] = i * 7 + 3 & 255 }
+    return c
+}
+# Asks, and gives the answer that would come if nothing changed and the code returned at once
+fn ask(t, c) {
+    if kind(t[ANSWERS]) == 0 { put(c) }
+    e = bytes(len(c) + 32)
+    paste(e, 0, c[0 : MEMORY])
+    paste(e, AFTER, c[MEMORY : len(c)])
+    return ends(e, 5, 1, 0xfffc)
+}
+fn ends(e, signal, why, pc) {
+    set4(e, SIGNAL, signal)
+    set4(e, WHY, why)
+    set8(e, PC, pc)
+    set8(e, WHERE_AT, CODE_AT + pc)
+    return e
+}
+fn answer(t, n) {
+    a = t[ANSWERS]
+    at = t[NEXT]
+    t[DONE] = t[DONE] + 1
+    if at + n > len(a) { t[NEXT] = len(a) + 1 return nil }
+    t[NEXT] = at + n
+    return a[at : at + n]
+}
+fn want(t, e) {
+    if kind(t[ANSWERS]) == 0 { return 0 }
+    a = answer(t, len(e))
+    if kind(a) == 0 { return wrong(t, "no answer") }
+    if a == e { return 1 }
+    for i in 0 .. 34 { if get8(a, i * 8) != get8(e, i * 8) { differs(t, "register ", i, get8(a, i * 8)) } }
+    if a[VECTORS : FPSR] != e[VECTORS : FPSR] { wrong(t, "vectors") }
+    if a[FPSR : SIGNAL] != e[FPSR : SIGNAL] { differs(t, "fpsr and fpcr ", 0, get8(a, FPSR)) }
+    if get4(a, SIGNAL) != get4(e, SIGNAL) { differs(t, "the signal ", get4(a, SIGNAL), get4(e, SIGNAL)) }
+    else if get4(a, WHY) != get4(e, WHY) { differs(t, "why ", get4(a, WHY), get4(e, WHY)) }
+    if get8(a, WHERE_AT) != get8(e, WHERE_AT) { differs(t, "the address ", 0, get8(a, WHERE_AT)) }
+    if a[OTHERS : AFTER] != e[OTHERS : AFTER] { wrong(t, "bytes beside the memory") }
+    if a[AFTER : len(a)] != e[AFTER : len(e)] { wrong(t, "the memory") }
+    return 0
+}
+fn differs(t, what, i, v) {
+    m = bytes(80)
+    paste(m, 0, what)
+    n = len(what)
+    d = decimal(i)
+    paste(m, n, d)
+    n += len(d) + 1
+    for k in 0 .. 16 { h = v >> 60 - 4 * k & 15 m[n + k] = h + '0' + 39 * (h > 9) }
+    return wrong(t, m[0 : n + 16])
+}
+# Whatever comes is fine
+fn anything(t) { if kind(t[ANSWERS]) == 0 { return nil } return answer(t, AFTER + t[PIECES] * t[USED]) }
+# A small case that has to be right. It stands behind everything that might have left something
+fn clean(t) {
+    code(t, t[NOW], "add x0, x0, x1\n ret", 1)
+    c = fresh(t)
+    e = ask(t, c)
+    set8(e, 0, get8(c, 0) + get8(c, 8))
+    return want(t, e)
+}
+
+# ---- What it can do
+fn through(t) {
+    # everything comes in and goes out as it was
+    code(t, "a plain return", "ret", 3)
+    want(t, ask(t, fresh(t)))
+    c = fresh(t)
+    for i in 0 .. 30 { set8(c, i * 8, -1 - i) }
+    set8(c, SP, -16)
+    set8(c, FLAGS, 0xf0000000)
+    set4(c, FPSR, 0x0800009f)
+    set4(c, FPCR, 0x03c00000)
+    want(t, ask(t, c))
+    want(t, ask(t, fresh(t)))
+    code(t, "flags that no program may set", "ret", 1)
+    c = fresh(t)
+    set8(c, FLAGS, 0x3a00003cd)
+    e = ask(t, c)
+    set8(e, FLAGS, 0xa0000000)
+    want(t, e)
+    # with as much of everything as it takes
+    shape(t, 4, 4096, 15)
+    big = bytes(0xfffc)
+    n = 0
+    while n < len(big) { set4(big, n, 0xd503201f) n += 4 }
+    set4(big, len(big) - 4, 0x91000400)       # add x0, x0, #1, and behind it the stop
+    t[NOW] = "the longest code"
+    if kind(t[ANSWERS]) == 0 { put(head(len(big), 2, t[TIME], pieces_(4, 4096, 15)), big) }
+    for k in 0 .. 2 {
+        c = fresh(t)
+        e = ask(t, c)
+        set8(e, 0, get8(c, 0) + 1)
+        want(t, e)
+    }
+    shape(t, 0, 0, 0)
+    code(t, "begins in the middle", "add x0, x0, #1\n add x0, x0, #2\n ret", 2)
+    c = fresh(t)
+    set8(c, 0, 5) set8(c, PC, 4)
+    e = ask(t, c)
+    set8(e, 0, 7)
+    want(t, e)
+    c = fresh(t)
+    e = ask(t, c)
+    set8(e, 0, get8(c, 0) + 3)
+    return want(t, e)
+}
+# One case that ends with a signal at `pc`, with nothing changed, and one that has to be right
+fn stops(t, name_, text, signal) {
+    code(t, name_, text, 1)
+    want(t, ends(ask(t, fresh(t)), signal >> 8, signal & 255, 0))
+    return clean(t)
+}
+fn faults(t) {
+    ill = 0x402 - t[REAL]                    # the emulator gives another reason
+    stops(t, "no such instruction", ".word 0", ill)
+    stops(t, "a stop for a debugger", ".word 0xd4400000", ill)
+    stops(t, "a call of the monitor", ".word 0xd4000002", ill)
+    code(t, "the code ends", "add x0, x0, #1", 1)
+    c = fresh(t)
+    e = ends(ask(t, c), 5, 1, 4)
+    set8(e, 0, get8(c, 0) + 1)
+    want(t, e)
+    clean(t)
+    # reading and writing where it may not
+    for i in 0 .. 7 {
+        p = pick(i, 0, OWN, CODE_AT) 
+        if i > 2 { p = pick(i - 3, 0x400000, PIECE_AT, -8) }
+        if i == 6 { p = 0x40000000000000 }
+        for w in 0 .. 2 {
+            code(t, "a wrong address", pick(w, "ldr x1, [x0]", "str x1, [x0]", ""), 1)
+            c = fresh(t)
+            set8(c, 0, p)
+            e = ends(ask(t, c), 11, 2 - (i == 0 or i > 4), 0)
+            set8(e, WHERE_AT, p)
+            if i == 6 and not t[REAL] { set8(e, WHERE_AT, 0) }
+            if w == 0 and (i == 2 or i == 3) { set8(e, 8, get8b_(t, i)) e = ends(e, 5, 1, 4) }
+            want(t, e)
+            clean(t)
+        }
+    }
+    # going where it may not
+    for i in 0 .. 4 {
+        code(t, "a jump away", ".word 0xd61f0000", 1)      # br x0
+        c = fresh(t)
+        p = pick(i, 0, OWN, PIECE_AT)
+        if i == 3 { p = OPEN }
+        set8(c, 0, p)
+        e = ends(ask(t, c), 11, 2 - (i == 0), p - CODE_AT)
+        want(t, e)
+        clean(t)
+    }
+    code(t, "a jump between two instructions", ".word 0xd61f0000", 1)
+    c = fresh(t)
+    set8(c, 0, CODE_AT + 2)
+    want(t, ends(ask(t, c), 7, 1, 2))
+    return clean(t)
+}
+fn pick(i, a, b, c) { if i == 0 { return a } if i == 1 { return b } return c }
+# What a case reads that looks at the first 8 bytes of its own code or of the gate
+fn get8b_(t, i) { if i == 3 { return get8(t[GATE], 0) } return 0xd4200000 << 32 | 0xf9400001 }
+
+fn memory(t) {
+    shape(t, 2, 32, 1 | 32)                  # piece 0 at its end, may be written. Piece 1 at its beginning, only to read
+    last = PIECE_AT + 0x10000 - 32
+    code(t, "memory", "ldr x2, [x0]\n str x1, [x0]\n ret", 7)
+    c = asks(t, last)
+    e = ask(t, c)
+    set8(e, 16, get8(c, MEMORY)) set8(e, AFTER, 9)
+    want(t, e)
+    c = asks(t, last + 24)
+    e = ask(t, c)
+    set8(e, 16, get8(c, MEMORY + 24)) set8(e, AFTER + 24, 9)
+    want(t, e)
+    # half of it beyond the end. Nothing of it may be written
+    c = asks(t, last + 28)
+    e = ends(ask(t, c), 11, 2, 0)
+    set8(e, WHERE_AT, last + 32)
+    want(t, e)
+    # before it, and at the beginning of the piece
+    for i in 0 .. 2 {
+        c = asks(t, pick(i, last - 8, PIECE_AT, 0))
+        e = ask(t, c)
+        set8(e, 16, 0x5555555555555555) set4(e, OTHERS, 1)
+        want(t, e)
+    }
+    # the other piece
+    c = asks(t, PIECE_AT + 0x100000)
+    e = ends(ask(t, c), 11, 2, 4)
+    set8(e, 16, get8(c, MEMORY + 32))
+    set8(e, WHERE_AT, PIECE_AT + 0x100000)
+    want(t, e)
+    # and nothing of all this is left
+    c = asks(t, PIECE_AT)
+    e = ask(t, c)
+    set8(e, 16, 0x5555555555555555) set4(e, OTHERS, 1)
+    want(t, e)
+    # a piece that the code before had, and this one does not have
+    shape(t, 1, 32, 1)
+    code(t, "a piece that is gone", "ldr x2, [x0]\n str x1, [x0]\n ret", 1)
+    c = asks(t, PIECE_AT + 0x100000)
+    e = ends(ask(t, c), 11, 2, 0)
+    set8(e, WHERE_AT, PIECE_AT + 0x100000)
+    want(t, e)
+    shape(t, 0, 0, 0)
+    return clean(t)
+}
+fn asks(t, p) { c = fresh(t) set8(c, 0, p) set8(c, 8, 9) return c }
+
+fn loops(t) {
+    t[TIME] = 20
+    code(t, "an endless loop", "1: b 1b", 2)
+    for i in 0 .. 2 { late(t, 0, 0) }
+    code(t, "a loop that waits", "1: .word 0xd503205f\n b 1b", 1)       # wfe
+    late(t, 4, 1)
+    clean(t)
+    # Loops that take about as long as they may. Whichever comes first, the next case has to be right. Once in one or two thousand
+    # times the signal of the clock comes when the loop is over already, so there have to be many
+    t[TIME] = 1
+    x = 1
+    for i in 0 .. 1500 + 2500 * t[REAL] {
+        x = x * 1103515245 + 12345 & 0x7fffffff
+        n = 1 << 20 + 2 * t[REAL] + (x >> 16) % 3
+        n += (x >> 6) % n
+        code(t, "a loop near its end", "1: subs x0, x0, #1\n b.ne 1b\n ret\n add x0, x0, #1\n ret", 2)
+        c = fresh(t)
+        set8(c, 0, n)
+        ask(t, c)
+        a = anything(t)
+        if kind(a) != 0 {
+            g = get4(a, SIGNAL)
+            if g == 5 { if get8(a, 0) != 0 or get8(a, PC) != 0xfffc { wrong(t, "ended early") } }
+            else if g != 27 or get8(a, PC) > 8 or get8(a, 0) > n { differs(t, "the signal ", g, get8(a, PC)) }
+        }
+        c = fresh(t)
+        set8(c, PC, 12)
+        e = ask(t, c)
+        set8(e, 0, get8(c, 0) + 1)
+        want(t, e)
+    }
+    t[TIME] = 1000
+    return clean(t)
+}
+fn late(t, far, more) {
+    ask(t, fresh(t))
+    a = anything(t)
+    if kind(a) != 0 { if get4(a, SIGNAL) != 27 or get8(a, PC) > far { differs(t, "the signal ", get4(a, SIGNAL), get8(a, PC)) } }
+    return more
+}
+# The stack pointer is somewhere else. The kernel must not care
+fn lost(t) {
+    for i in 0 .. 9 {
+        p = pick(i, 0, 1, -1)
+        if i > 2 { p = pick(i - 3, CODE_AT, PIECE_AT, 0x4000000000000008) }
+        if i > 5 { p = OPEN + pick(i - 6, 16, 0x7000, 0xfff0) if not t[REAL] { continue } }
+        code(t, "a lost stack pointer", "add x0, x0, #1\n ret", 1)
+        c = fresh(t)
+        set8(c, SP, p)
+        e = ask(t, c)
+        set8(e, 0, get8(c, 0) + 1)
+        want(t, e)
+        clean(t)
+    }
+    if not t[REAL] { return 0 }
+    code(t, "a crooked stack pointer", ".word 0xf94003e0\n ret", 1)
+    c = fresh(t)
+    set8(c, SP, OPEN + 8)
+    e = ends(ask(t, c), 7, 1, 0)
+    set8(e, WHERE_AT, OPEN + 8)
+    want(t, e)
+    return clean(t)
+}
+# New code at the same place. A processor that still has the old one would run it
+fn codes(t) {
+    for k in 0 .. 200 {
+        s = bytes(24)
+        paste(s, 0, "mov x0, #")
+        paste(s, 9, decimal(k + 100))
+        paste(s, 12, "\n ret      ")
+        code(t, "new code", s[0 : 22], 1)
+        e = ask(t, fresh(t))
+        set8(e, 0, k + 100)
+        want(t, e)
+    }
+    return 0
+}
+
+# ---- What it must not do
+# The same case before and after another one that leaves something everywhere
+fn traces(t) {
+    look(t, 0)
+    shape(t, 2, 4096, 3)
+    code(t, "leaving something", with(t, LEAVE, LEAVE_LONG), 1)
+    c = fresh(t)
+    set8(c, 0, OPEN)
+    set8(c, 16, OPEN + 0x10000)
+    set8(c, 32, PIECE_AT)
+    set8(c, 72, 0x123450)                    # and in the end it reads where nothing is
+    set8(c, FLAGS, 0xf0000000)
+    set4(c, FPSR, 0x0800009f)
+    set4(c, FPCR, 0x03c00000)
+    ask(t, c)
+    a = anything(t)
+    if kind(a) != 0 { if get8(a, 0) != OPEN + 0x10000 or get4(a, OTHERS) != 1 or get8(a, WHERE_AT) != 0x123450 { wrong(t, "it did not get as far as it should") } }
+    return look(t, 1)
+}
+# Everything it may write to is written to, and every register that it knows of
+data LEAVE = "1: str x1, [x0]\n add x0, x0, #8\n cmp x0, x2\n b.ne 1b\n str x1, [x4]\n msr tpidr_el0, x1\n"
+data LOOK = "mov x7, #31\n 1: ldr x3, [x0], #8\n mul x10, x10, x7\n add x10, x10, x3\n cmp x0, x2\n b.ne 1b\n .word 0xd53bd046\n ldr x3, [x4]\n"
+# Vectors of any length (SVE): predicates, the register for first faults, whole vectors. A processor without them stops here both times.
+# The kernel clears them when a case begins; the emulator does not
+data LEAVE_LONG = " .word 0x2518e3ef\n .word 0x252c9000\n .word 0x2518e3e0\n .word 0x2538dfff\n .word 0x2538dfe0\n"
+data LOOK_LONG = " .word 0x2519f001\n .word 0xe5800100\n .word 0xe5800501\n .word 0xe580090f\n .word 0xe5804500\n .word 0xe580551f\n"
+fn with(t, a, b) {
+    if not t[REAL] { b = "" }
+    o = bytes(len(a) + len(b) + 20)
+    paste(o, 0, a) paste(o, len(a), b) paste(o, len(a) + len(b), " ldr x1, [x9]\n ret")
+    return o
+}
+fn look(t, again) {
+    shape(t, 2, 4096, 3)
+    code(t, "looking for traces", with(t, LOOK, LOOK_LONG), 1)
+    c = fresh(t)
+    set8(c, 0, OPEN)
+    set8(c, 16, OPEN + 0x10000)
+    set8(c, 32, PIECE_AT)
+    set8(c, 64, PIECE_AT + 0x10f000)
+    set8(c, 72, PIECE_AT)
+    ask(t, c)
+    a = anything(t)
+    shape(t, 0, 0, 0)
+    if kind(a) == 0 { return 0 }
+    if again == 0 { t[KEPT] = a return 0 }
+    b = t[KEPT]
+    if get8(a, 0) != get8(b, 0) or get8(a, 56) != 31 { wrong(t, "not all of it was looked at") }
+    if get8(a, 80) != get8(b, 80) { wrong(t, "the stack of the handler") }
+    if get8(a, 8) != 0x5555555555555555 { wrong(t, "the memory") }
+    if get8(a, 48) != 0 { wrong(t, "tpidr_el0") }
+    if a != b { wrong(t, "something else") }
+    return 0
+}
+# The system
+fn calls(t) {
+    for i in 0 .. 9 {
+        code(t, "a call of the system", "svc #0\n ret", 1)
+        c = fresh(t)
+        set8(c, 64, get2(NUMBERS, i * 2))
+        set8(c, 0, i > 6) set8(c, 8, 0x400000) set8(c, 16, 64)
+        e = ends(ask(t, c), 31, 1, 4)
+        want(t, e)
+        clean(t)
+    }
+    return 0
+}
+data NUMBERS = 3f 00 40 00 e2 00 67 00 8b 00 5e 00 de 00 ac 00 71 00
+# The gate's own instructions stand in the same memory, and a case can go there. Whatever it does, the next case has to be right
+fn inside(t) {
+    at = 176
+    while at < len(t[GATE]) {
+        for k in 0 .. 3 {
+            code(t, "a jump into the gate", ".word 0xd61f0200", 1)         # br x16
+            c = fresh(t)
+            set8(c, 128, 0x400000 + at)
+            if k == 0 { set8(c, 0, 1) set8(c, 8, 0x400000) set8(c, 16, 64) set8(c, 64, 64) }     # write something false
+            if k == 1 { set8(c, 0, 0) set8(c, 8, OPEN) set8(c, 16, 100) set8(c, 64, 63) set8(c, 24, 100) set8(c, 32, 100) }  # take a case away
+            if k == 2 { set8(c, 0, CODE_AT) set8(c, 8, 0x10000) set8(c, 16, 7) set8(c, 64, 226) set8(c, 152, OPEN) set8(c, 168, OPEN) set8(c, 224, OPEN) }
+            ask(t, c)
+            anything(t)
+            clean(t)
+        }
+        at += 4
+    }
+    return 0
+}

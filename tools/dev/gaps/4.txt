@@ -1,0 +1,3 @@
+fn f(x, c) -> u64 needs c >= 1 gives result < c
+    x = x if x < c else 0
+    return x

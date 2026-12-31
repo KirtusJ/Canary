@@ -1,0 +1,28 @@
+use asm, decode
+# Assembles, reads the result again with the reader of a, and compares where instructions begin.
+fn main(t, what) {
+    s = assembler(t)
+    c = assemble(s)
+    if kind(c) == 0 { log(s[ERROR]) log(" in line ") log(decimal(s[LINE])) log("\n") return 1 }
+    if again(s, c) == 0 { return 2 }
+    put(c)
+    return 0
+}
+fn again(s, code) {
+    c = bytes(len(code) + 32)
+    paste(c, 0, code)
+    x = rows()
+    d = bytes(160)
+    q = s[STARTS]
+    n = get8(s[VAL], NS)
+    at = 0
+    i = 0
+    while i < n {
+        if get4(q, i * 4) != at { log("another start: ") log(decimal(i)) log("\n") return 0 }
+        k = decode(c, at, d, x)
+        if k == 0 { log("not an instruction for the reader: ") log(decimal(i)) log("\n") return 0 }
+        at += k
+        i += 1
+    }
+    return at == len(code)
+}

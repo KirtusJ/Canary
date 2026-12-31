@@ -1,0 +1,68 @@
+fn sum(a: read u64[n], n) -> u64
+    i = 0
+    s = 0
+  link more
+    if i >= n -> out
+    x = a[i]
+    s += x
+    i += 1
+    -> more
+  link out
+    return s
+
+# Bytes in capital letters
+fn capital(a: write u8[n], n)
+    i = 0
+  link more
+    if i >= n -> out
+    c = a[i]
+    d = c - 97
+    e = c - 32
+    c = e if d < 26 else c
+    a[i] = c
+    i += 1
+    -> more
+  link out
+    return
+
+fn mix(a: write i16[n], n, x: i8, y: u16) -> i32
+    i = 0
+    z: i32 = x
+    w: i32 = y
+    z += w
+  link more
+    if i >= n -> out
+    a[i] = z
+    i += 1
+    -> more
+  link out
+    return z
+
+fn copied(a: read u8[n], n, b: write u8[m], m) -> u64 needs m >= n gives result <= m
+    i = 0
+  link more
+    if i >= n -> out
+    c = a[i]
+    b[i] = c
+    i += 1
+    -> more
+  link out
+    return i
+
+fn places(a: write u32[n] below n, n) needs n <= 1000000
+    i: u32 = 0
+    k: u32 = n
+  link more
+    if i >= k -> out
+    a[i] = i
+    i += 1
+    -> more
+  link out
+    return
+
+fn big(x) -> u64
+    y = x + x
+    return y
+fn sign(x: i64) -> i64
+    y = 0 - x
+    return y

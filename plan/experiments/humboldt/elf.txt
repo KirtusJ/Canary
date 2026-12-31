@@ -1,0 +1,26 @@
+use asm
+# Assembles input 0, puts it into a program for Linux, starts it and says how it ended. No compiler, linker or shell.
+# Needs --write FOLDER --allow commands, and in input 1 the same folder.
+fn main(t, folder) {
+    c = assemble(assembler(t))
+    if kind(c) == 0 { put("a mistake in the text\n") return 1 }
+    e = bytes(120 + len(c))
+    paste(e, 0, "\x7fELF\x02\x01\x01")
+    set2(e, 16, 2) set2(e, 18, 62) set4(e, 20, 1) set8(e, 24, 0x400078) set8(e, 32, 64) set2(e, 52, 64) set2(e, 54, 56) set2(e, 56, 1)
+    set4(e, 64, 1) set4(e, 68, 5) set8(e, 80, 0x400000) set8(e, 88, 0x400000) set8(e, 96, len(e)) set8(e, 104, len(e)) set8(e, 112, 4096)
+    paste(e, 120, c)
+    if kind(host(4, "judge", e)) == 0 { put("cannot write\n") return 1 }
+    name = bytes(len(folder) + 6)
+    paste(name, 0, folder) paste(name, len(folder), "/judge")
+    say("as written", name, "")
+    say("after chmod", name, "chmod\0+x\0")
+    return 0
+}
+fn say(what, name, before) {
+    w = bytes(len(before) + len(name))
+    paste(w, 0, before) paste(w, len(before), name)
+    o = command(w, "")
+    if len(before) > 0 { o = command(name, "") }
+    put(what, ": status ", decimal(o[len(o) - 1]), "\n")
+    return 0
+}

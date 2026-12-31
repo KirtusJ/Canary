@@ -1,0 +1,19 @@
+fn unlink(next: write u32[n] below n, n, head: u32, x: u32) -> u64 needs head < n, x < n
+    p = head
+    k = 0
+  link walk
+    if k >= n -> missing
+    q = next[p]
+    if q == x -> cut
+    p = q
+    k = k + 1
+    -> walk
+  link cut
+    r = next[x]
+    next[p] = r
+    next[x] = x
+    t = 1
+    return t
+  link missing
+    t = 0
+    return t

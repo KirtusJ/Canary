@@ -1,0 +1,8 @@
+fn f(a: read u8[1], b: read u8[1]) -> i32 gives result <= 255
+    x: i32 = a[0]
+    y: i32 = b[0]
+    x -= y
+    if x == 0 -> on
+    return x
+  link on
+    return 0

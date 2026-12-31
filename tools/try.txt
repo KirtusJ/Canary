@@ -1,0 +1,20 @@
+# From a module without answers to one with them: humboldt run try.hb table.bin draft --output module.canary
+use x86, arm, fill
+fn main(table, d) {
+    s = list(8)
+    w = bytes(SIZE)
+    b = bytes(len(d) * 8 + 1048576)
+    n = get4(d, 12)
+    s[0] = w s[1] = b s[2] = table s[3] = bytes(20480) s[4] = bytes(n * 16) s[5] = 0 s[6] = 400
+    number_start(w)
+    size_ = draft(s, d)
+    if size_ == 0 {
+        put("refused: rule ", decimal(get8(w, WHY)), " function ", decimal(get8(w, FUN)), " at ", decimal(get8(w, WHERE)), "\n")
+        if get8(w, WHY) == 18 or get8(w, WHY) == 16 or get8(w, WHY) == 11 { put("needed: ") say_total(w, A) put(" >= 0\n") }
+        return 1
+    }
+    put(b[0 : size_])
+}
+fn meets(s, place) { return 0 }
+fn want(s, what) { return answer(s, what) }
+fn complete(s, f, at) { return one_function(s, f, get8(s[0], NOTESEND)) }

@@ -1,0 +1,26 @@
+# The file of a gate from its text
+use as
+const HERE = 0x400000        # where the file stands in memory
+const START = 176            # the head of the file, then the code
+data HEAD = 7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00 02 00 b7 00 01 00 00 00
+fn built(text) {
+    s = assemble(text, HERE + START)
+    if kind(s[ERROR]) != 0 { put("line ", decimal(s[LINE]), ": ", s[ERROR], "\n") return 1 }
+    n = s[SIZE]
+    f = bytes(START + n)
+    paste(f, 0, HEAD)
+    set8(f, 24, HERE + START)
+    set8(f, 32, 64)          # the two pieces of memory are described from here on
+    set2(f, 52, 64)
+    set2(f, 54, 56)
+    set2(f, 56, 2)
+    piece(f, 64, 5, START + n)
+    set8(f, 80, HERE) set8(f, 88, HERE)
+    set8(f, 96, START + n)
+    piece(f, 120, 6, 0x20000)
+    set8(f, 136, 0x500000) set8(f, 144, 0x500000)
+    paste(f, START, s[OUT][0 : n])
+    return f
+}
+# rights: 1 to run, 2 to write, 4 to read
+fn piece(f, at, rights, n) { set4(f, at, 1) set4(f, at + 4, rights) set8(f, at + 40, n) set8(f, at + 48, 0x10000) }

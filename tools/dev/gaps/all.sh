@@ -1,0 +1,1 @@
+cd "$(dirname "$0")"; for f in $(ls [0-9]*.txt | sort -n); do for a in x86-64 arm64; do "$1" make $f -o /dev/null --for $a > /tmp/gap.txt 2>&1 && echo "$f $a ok" || { echo "$f $a"; cat /tmp/gap.txt; }; done; done

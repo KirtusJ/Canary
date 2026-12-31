@@ -1,0 +1,28 @@
+# The checker on many modules: humboldt run many.hb table.bin modules
+# modules: 4 bytes how many, and for each 4 bytes its length and its bytes. Comes out: one byte for each, 0 if it is refused, otherwise 1 and the marks
+# of its last function times 2
+use x86, arm
+fn want(s, what) { return 1 }
+fn meets(s, place) { return 0 }
+fn main(table, d) {
+    k = get4(d, 0)
+    at = 4
+    o = bytes(k)
+    for i in 0 .. k { n = get4(d, at) o[i] = one(table, d[at + 4 : at + 4 + n]) at += 4 + n }
+    put(o)
+}
+fn one(table, b) {
+    s = list(8)
+    w = bytes(SIZE)
+    s[0] = w
+    s[1] = b
+    s[2] = table
+    s[3] = bytes(20480)
+    n = 0
+    if len(b) > 64 { n = get4(b, 12) if n * 16 > len(b) { n = 0 } }
+    s[4] = bytes(n * 16)
+    number_start(w)
+    if not module(s) { return 0 }
+    # and what it says about the last function: 1 may not end, 2 shared, 4 doors
+    return 1 | get4(s[4], n * 16 - 8) << 1
+}
