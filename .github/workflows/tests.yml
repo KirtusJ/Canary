@@ -24,7 +24,7 @@ jobs:
           echo "SPLENDIDA=$(realpath ../splendida/target/release/splendida-order)" >> "$GITHUB_ENV"
       - name: The checker is the one published in Emperor, at a fixed commit
         run: |
-          git init -q ../emperor && git -C ../emperor fetch -q --depth 1 https://github.com/KirtusJ/Emperor c88ac2c467fa3cdbe0b496390b3f6229c35b317c
+          git init -q ../emperor && git -C ../emperor fetch -q --depth 1 https://github.com/KirtusJ/Emperor f18b7c72b7c6783db863a0cecd4f602c5e980312
           git -C ../emperor checkout -q FETCH_HEAD
           for f in check sum x86 arm module; do cmp "src/$f.rs" "../emperor/languages/contracts/$f.rs"; done
       - run: tests/run.sh
@@ -63,7 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
-        with: { repository: KirtusJ/Humboldt, ref: 72bd860c23cdb67ddddd577dd570610327f2d071, path: humboldt }
+        with: { repository: KirtusJ/Humboldt, ref: 3ded683c4575443fe18b5a186da3fb5565a9a6ab, path: humboldt }
       - shell: bash
         run: |
           H=humboldt/${{ matrix.humboldt }}
